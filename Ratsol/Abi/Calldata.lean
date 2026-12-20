@@ -11,6 +11,9 @@ argument. Only static `uint256`/`address`-like arguments are covered so far.
 For a call with one argument, the lemmas below give what the Yul dispatcher reads, for any argument
 `n`: `calldatasize()` is 36, `calldataload(4)` is `n`, and `shr(224, calldataload(0))` is the
 selector (the first word also holds the argument's top 28 bytes).
+
+For any calldata of at least 4 bytes, `selector_eq` gives `shr(224, calldataload(0))` as
+`selectorOf`, its first 4 bytes.
 -/
 
 namespace Ratsol.Abi
@@ -24,6 +27,9 @@ def beBytes (len n : Nat) : List UInt8 :=
 /-- Calldata for a call to the function with `selector`, with static arguments `args`. -/
 def calldataOf (selector : Nat) (args : List Nat) : ByteArray :=
   ⟨⟨beBytes 4 selector ++ (args.map (beBytes 32)).flatten⟩⟩
+
+/-- The function selector of calldata `cd` with at least 4 bytes: its first 4 bytes, big-endian. -/
+def selectorOf (cd : ByteArray) : Nat := fromBytes' (cd.data.toList.take 4).reverse
 
 /-! ## Bytes and their values -/
 
@@ -66,6 +72,20 @@ theorem fromBytes'_append (xs ys : List UInt8) :
   | cons x xs ih =>
     simp only [List.cons_append, fromBytes', ih, List.length_cons]
     ring
+
+/-- A little-endian byte list is below `2 ^ (8 * length)`. -/
+theorem fromBytes'_lt (xs : List UInt8) : fromBytes' xs < 2 ^ (8 * xs.length) := by
+  induction xs with
+  | nil => simp [fromBytes']
+  | cons x xs ih =>
+    simp only [fromBytes', List.length_cons]
+    have hx : x.toFin.val < 2 ^ 8 := x.toFin.isLt
+    rw [Nat.mul_add, Nat.pow_add, Nat.mul_one]
+    calc x.toFin.val + 2 ^ 8 * fromBytes' xs
+        < 2 ^ 8 + 2 ^ 8 * fromBytes' xs := by omega
+      _ = 2 ^ 8 * (fromBytes' xs + 1) := by ring
+      _ ≤ 2 ^ 8 * 2 ^ (8 * xs.length) := Nat.mul_le_mul_left _ ih
+      _ = 2 ^ (8 * xs.length) * 2 ^ 8 := Nat.mul_comm _ _
 
 /-- `readBytes` within bounds is a slice of the underlying list. -/
 theorem readBytes_mk (l : List UInt8) (s k : Nat) (h : s + k ≤ l.length) (hs : s < 2 ^ 64)
@@ -120,5 +140,58 @@ theorem calldataload_word0 (sel n : Nat) :
   congr 1
   rw [Nat.shiftRight_eq_div_pow, show 224 % 2 ^ 256 = 224 from rfl]
   omega
+
+/-! ## Any calldata: the selector -/
+
+/-- `calldataload(0)` reads the calldata padded with zeros. -/
+theorem readBytes_zero_32 (cd : ByteArray) :
+    (cd.readBytes 0 32).data.toList = (cd.data.toList ++ List.replicate 32 0).take 32 := by
+  rcases cd with ⟨⟨l⟩⟩
+  rw [List.take_append, List.take_replicate]
+  simp [ByteArray.readBytes, ByteArray.copySlice, ffi.ByteArray.zeroesNat, ByteArray.size]
+  omega
+
+
+
+/-- For 32 bytes, `shr(224, word)` keeps the value of the first 4. -/
+theorem fromBytes'_reverse_div (l : List UInt8) (h : l.length = 32) :
+    fromBytes' l.reverse / 2 ^ 224 = fromBytes' (l.take 4).reverse := by
+  conv => lhs; rw [← List.take_append_drop 4 l]
+  rw [List.reverse_append, fromBytes'_append, List.length_reverse, List.length_drop, h]
+  have hlt := fromBytes'_lt (l.drop 4).reverse
+  rw [List.length_reverse, List.length_drop, h] at hlt
+  rw [Nat.add_mul_div_left _ _ (by positivity), Nat.div_eq_of_lt hlt, Nat.zero_add]
+
+/-- `shr(224, calldataload(0))` is the selector, for any calldata of at least 4 bytes. -/
+theorem selector_eq (cd : ByteArray) (h : 4 ≤ cd.size) :
+    (uInt256OfByteArray (cd.readBytes 0 32)).shiftRight (UInt256.ofNat 224)
+      = UInt256.ofNat (selectorOf cd) := by
+  have hw : uInt256OfByteArray (cd.readBytes 0 32)
+      = UInt256.ofNat (fromBytes' (cd.readBytes 0 32).data.toList.reverse) := rfl
+  have hlen : (cd.readBytes 0 32).data.toList.length = 32 := by
+    rw [readBytes_zero_32]; simp
+  have hb := fromBytes'_lt (cd.readBytes 0 32).data.toList.reverse
+  rw [List.length_reverse, hlen] at hb
+  rw [hw, Ratsol.UInt256.shiftRight_ofNat]
+  rw [ite_eq_right (by norm_num)]
+  congr 1
+  rw [show 224 % 2 ^ 256 = 224 from rfl, Nat.mod_eq_of_lt hb, Nat.shiftRight_eq_div_pow,
+    fromBytes'_reverse_div _ hlen, readBytes_zero_32, List.take_take, selectorOf,
+    List.take_append_of_le_length (by rw [Array.length_toList]; exact h)]
+  rfl
+
+
+theorem selectorOf_lt (cd : ByteArray) : selectorOf cd < 2 ^ 32 := by
+  have h := fromBytes'_lt (cd.data.toList.take 4).reverse
+  rw [List.length_reverse, List.length_take] at h
+  exact Nat.lt_of_lt_of_le h (Nat.pow_le_pow_right (by decide) (by omega))
+
+/-- `selectorOf` agrees with the encoding. -/
+theorem selectorOf_calldataOf (sel : Nat) (args : List Nat) :
+    selectorOf (calldataOf sel args) = sel % 2 ^ 32 := by
+  simp only [selectorOf, calldataOf]
+  rw [List.take_append_of_le_length (by simp), List.take_of_length_le (by simp),
+    fromBytes'_reverse_beBytes]
+  rfl
 
 end Ratsol.Abi
