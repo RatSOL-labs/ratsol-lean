@@ -81,7 +81,7 @@ theorem uInt256OfByteArray_mk (l : List UInt8) :
 
 /-! ## Calldata with one static argument -/
 
-theorem size_calldataOf_one (sel n : Nat) : (calldataOf sel [n]).size = 36 := by
+@[simp] theorem size_calldataOf_one (sel n : Nat) : (calldataOf sel [n]).size = 36 := by
   simp [calldataOf, ByteArray.size]
 
 theorem readBytes_calldataOf_arg (sel n : Nat) :
@@ -96,7 +96,7 @@ theorem readBytes_calldataOf_word0 (sel n : Nat) :
   rw [← List.append_assoc, List.take_left' (by simp)]
 
 /-- `calldataload(4)`: the argument, for any `n` (reduced modulo `2 ^ 256`, as `UInt256.ofNat` does). -/
-theorem calldataload_arg (sel n : Nat) :
+@[simp] theorem calldataload_arg (sel n : Nat) :
     uInt256OfByteArray ((calldataOf sel [n]).readBytes 4 32) = UInt256.ofNat n := by
   rw [readBytes_calldataOf_arg, uInt256OfByteArray_mk, fromBytes'_reverse_beBytes]
   exact Ratsol.UInt256.ofNat_mod n
@@ -112,7 +112,7 @@ theorem calldataload_word0 (sel n : Nat) :
   omega
 
 /-- `shr(224, calldataload(0))`: the selector, whatever the argument. -/
-theorem selector_calldataOf (sel n : Nat) :
+@[simp] theorem selector_calldataOf (sel n : Nat) :
     (uInt256OfByteArray ((calldataOf sel [n]).readBytes 0 32)).shiftRight (UInt256.ofNat 224)
       = UInt256.ofNat (sel % 2 ^ 32) := by
   rw [calldataload_word0, Ratsol.UInt256.shiftRight_ofNat]

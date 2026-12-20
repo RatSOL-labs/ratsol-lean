@@ -24,6 +24,9 @@ theorem size_eq : UInt256.size = 2 ^ 256 := rfl
 
 theorem val_ofNat (n : Nat) : (UInt256.ofNat n).val.val = n % 2 ^ 256 := rfl
 
+/-- `calldataload(p)` reads from byte `p.toNat`; with this, a literal offset becomes a number. -/
+@[simp] theorem toNat_ofNat (n : Nat) : (UInt256.ofNat n).toNat = n % 2 ^ 256 := rfl
+
 theorem ext' {a b : UInt256} (h : a.val.val = b.val.val) : a = b := by
   cases a; cases b; simp only [UInt256.mk.injEq]; exact Fin.ext h
 
