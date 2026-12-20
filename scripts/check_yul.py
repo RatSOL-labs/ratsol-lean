@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""Check that the Yul embedded in test/RatsolTest/Owner/Code.lean matches solc's output.
+"""Check that the Yul embedded in the example harnesses under test/RatsolTest matches solc's output.
 
-Usage: python3 scripts/check_owner_yul.py <path-to-ratsol-examples>
+Usage: python3 scripts/check_yul.py <path-to-ratsol-examples>
 
 Runs `forge inspect <contract> irOptimized` in ratsol-examples (which pins the solc version and
 options), takes the runtime object's code block, applies the documented manual edits (strip
@@ -14,10 +14,15 @@ import subprocess
 import sys
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
-LEAN_FILE = ROOT / "test" / "RatsolTest" / "Owner" / "Code.lean"
-CASES = [  # (forge target, runtime object name pattern, Lean definition)
-    ("src/Owner.sol:Owner", r'object "Owner_\d+_deployed"', "ownerCode"),
-    ("src/mutants/OwnerBuggy.sol:OwnerBuggy", r'object "OwnerBuggy_\d+_deployed"', "ownerBuggyCode"),
+TEST = ROOT / "test" / "RatsolTest"
+CASES = [  # (forge target, runtime object name pattern, Lean file, Lean definition)
+    ("src/Owner.sol:Owner", r'object "Owner_\d+_deployed"', TEST / "Owner" / "Code.lean", "ownerCode"),
+    ("src/mutants/OwnerBuggy.sol:OwnerBuggy", r'object "OwnerBuggy_\d+_deployed"',
+     TEST / "Owner" / "Code.lean", "ownerBuggyCode"),
+    ("src/Receiver.sol:Receiver", r'object "Receiver_\d+_deployed"',
+     TEST / "Receiver" / "Code.lean", "receiverCode"),
+    ("src/mutants/ReceiverBuggy.sol:ReceiverBuggy", r'object "ReceiverBuggy_\d+_deployed"',
+     TEST / "Receiver" / "Code.lean", "receiverBuggyCode"),
 ]
 
 
@@ -52,8 +57,8 @@ def solc_runtime(examples: pathlib.Path, target: str, obj: str) -> list[str]:
     return tokens(inner.replace("memoryguard(0x80)", "0x80"))
 
 
-def lean_dispatcher(name: str) -> list[str]:
-    text = LEAN_FILE.read_text()
+def lean_dispatcher(lean_file: pathlib.Path, name: str) -> list[str]:
+    text = lean_file.read_text()
     d = text[text.index(f"def {name}"):]
     return tokens(block(d, d.index("<s")))
 
@@ -64,8 +69,8 @@ def main() -> int:
         return 2
     examples = pathlib.Path(sys.argv[1]).resolve()
     failed = False
-    for target, obj, name in CASES:
-        ok = solc_runtime(examples, target, obj) == lean_dispatcher(name)
+    for target, obj, lean_file, name in CASES:
+        ok = solc_runtime(examples, target, obj) == lean_dispatcher(lean_file, name)
         print(f"{'OK  ' if ok else 'DIFF'} {name} == irOptimized({target})")
         failed |= not ok
     return 1 if failed else 0

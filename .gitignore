@@ -4,3 +4,8 @@ build/
 
 # macOS
 .DS_Store
+
+# Differential test (difftest/run.sh)
+difftest/out/
+difftest/cache/
+difftest/generated/

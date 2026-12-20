@@ -13,7 +13,7 @@ Manual edits to the `solc` output, required until Ratsol has its own Yul parser:
 - `memoryguard(0x80)` replaced by `0x80` (EVMYulLean's notation does not support `memoryguard`);
 - source comments removed.
 
-`scripts/check_owner_yul.py` checks that the code below is token-for-token identical to the current
+`scripts/check_yul.py` checks that the code below is token-for-token identical to the current
 `solc` output after these two edits.
 
 `txState` builds the state for one transaction: the contract with storage slot 0 set, a caller, a value,
