@@ -2,6 +2,7 @@ import EvmYul.Yul.Interpreter
 import EvmYul.Yul.YulNotation
 import Ratsol.Abi.Calldata
 import Ratsol.Yul.Harness
+import RatsolTest.Addresses
 
 /-!
 # Owner example: Yul code and a transaction harness
@@ -83,9 +84,6 @@ def ownerBuggyCode : YulContract :=
     revert(0, 0)
   } >,
   functions := ∅ }
-
-def alice : Nat := 0xA11CE
-def bob : Nat := 0xB0B
 
 def selSetOwner : Nat := 0x13af4035
 def selOwner : Nat := 0x8da5cb5b
