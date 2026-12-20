@@ -8,7 +8,7 @@ Run with `lake exe ownerScenarios`; it exits with a non-zero code if any scenari
 -/
 
 
-open RatsolTest.Owner
+open RatsolTest.Owner Ratsol.Abi
 
 def check (failures : IO.Ref Nat) (name got expected : String) : IO Unit := do
   let ok := got = expected

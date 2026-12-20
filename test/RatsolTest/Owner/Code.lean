@@ -1,5 +1,6 @@
 import EvmYul.Yul.Interpreter
 import EvmYul.Yul.YulNotation
+import Ratsol.Abi.Calldata
 
 /-!
 # Owner example: Yul code and a transaction harness
@@ -21,7 +22,7 @@ and calldata. `run` executes the dispatcher and summarises the outcome.
 
 namespace RatsolTest.Owner
 
-open EvmYul EvmYul.Yul EvmYul.Yul.Ast
+open EvmYul EvmYul.Yul EvmYul.Yul.Ast Ratsol.Abi
 
 /-- Runtime object `Owner_30_deployed`, default optimizer sequence. -/
 def ownerCode : YulContract :=
@@ -84,13 +85,6 @@ def ownerBuggyCode : YulContract :=
 def contractAddr : AccountAddress := AccountAddress.ofUInt256 (.ofNat 0xC0DE)
 def alice : Nat := 0xA11CE
 def bob : Nat := 0xB0B
-
-/-- Big-endian bytes of `n`, `len` bytes long. -/
-def beBytes (len n : Nat) : List UInt8 :=
-  (List.range len).reverse.map (fun i => UInt8.ofNat (n / 256 ^ i % 256))
-
-def calldataOf (selector : Nat) (args : List Nat) : ByteArray :=
-  ⟨⟨beBytes 4 selector ++ (args.map (beBytes 32)).flatten⟩⟩
 
 def selSetOwner : Nat := 0x13af4035
 def selOwner : Nat := 0x8da5cb5b
