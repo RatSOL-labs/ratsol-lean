@@ -6,7 +6,7 @@ import EvmYul.Yul.Interpreter
 `txStateWith` builds the Yul state for one call: a single account at `contractAddr` holding the
 contract's code and storage, a caller, a value and calldata. Everything else is default. The proofs
 run `callDispatcher` on this state, so the storage, the caller, the value and the calldata can all be
-symbolic.
+symbolic. `callReverted` and `returnData` read the outcome of such a call.
 -/
 
 namespace Ratsol.Yul
@@ -53,5 +53,17 @@ def txStateWith (code : YulContract) (storage : Storage) (caller : AccountAddres
     , returnData := ByteArray.mk #[]
     , H_return := ByteArray.mk #[] }
   .Ok shared ∅
+
+/-! ## Outcomes of a call -/
+
+/-- `true` iff the call ended in `Revert`. -/
+def callReverted : Except EvmYul.Yul.Exception (EvmYul.Yul.State × List EvmYul.Literal) → Bool
+  | .error .Revert => true
+  | _ => false
+
+/-- The return data, if the call returned (`return` halts with `YulHalt`). -/
+def returnData : Except EvmYul.Yul.Exception (EvmYul.Yul.State × List EvmYul.Literal) → Option ByteArray
+  | .error (.YulHalt s _) => some s.toSharedState.H_return
+  | _ => none
 
 end Ratsol.Yul

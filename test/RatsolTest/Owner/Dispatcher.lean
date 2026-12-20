@@ -85,11 +85,6 @@ theorem and_addr_of_lt (n : Nat) (hn : n < 2 ^ 160) :
 
 /-! ## Outcomes -/
 
-/-- `true` iff the call ended in `Revert`. -/
-def callReverted : Except EvmYul.Yul.Exception (EvmYul.Yul.State × List EvmYul.Literal) → Bool
-  | .error .Revert => true
-  | _ => false
-
 /-- The owner stored in the contract's slot 0 after the call; `none` if the call failed. -/
 def ownerAfter : Except EvmYul.Yul.Exception (EvmYul.Yul.State × List EvmYul.Literal) → Option AccountAddress
   | .error (.YulHalt s _) =>
@@ -105,11 +100,6 @@ def slot0After : Except EvmYul.Yul.Exception (EvmYul.Yul.State × List EvmYul.Li
   | .ok (s, _) =>
       (s.toSharedState.accountMap.find? contractAddr).map
         (fun acc => (acc.storage.find? (UInt256.ofNat 0)).getD (UInt256.ofNat 0))
-  | _ => none
-
-/-- The return data, if the call returned (`return` halts with `YulHalt`). -/
-def returnData : Except EvmYul.Yul.Exception (EvmYul.Yul.State × List EvmYul.Literal) → Option ByteArray
-  | .error (.YulHalt s _) => some s.toSharedState.H_return
   | _ => none
 
 /-- `mstore(64, 0x80)`, `mstore(0x80, v)`, `return(0x80, 32)` from empty memory returns exactly the
