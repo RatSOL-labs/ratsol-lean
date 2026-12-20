@@ -11,3 +11,4 @@ import RatsolTest.Vault.Withdraw
 import RatsolTest.Vault.Getter
 import RatsolTest.Vault.Calldata
 import RatsolTest.Parser.Lexer
+import RatsolTest.Parser.Parser
