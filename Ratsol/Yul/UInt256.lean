@@ -39,6 +39,10 @@ theorem ext' {a b : UInt256} (h : a.val.val = b.val.val) : a = b := by
 theorem ofNat_mod (a : Nat) : UInt256.ofNat (a % 2 ^ 256) = UInt256.ofNat a :=
   ext' (by simp [val_ofNat])
 
+/-- Any word is the literal of its value; used to bring a symbolic word into `ofNat` form. -/
+theorem ofNat_toNat (a : UInt256) : UInt256.ofNat a.toNat = a :=
+  ext' (by rw [val_ofNat]; exact Nat.mod_eq_of_lt a.val.isLt)
+
 set_option linter.unusedSimpArgs false in
 @[simp] theorem lt_ofNat (a b : Nat) :
     (UInt256.ofNat a).lt (UInt256.ofNat b)
@@ -126,6 +130,10 @@ set_option linter.unusedSimpArgs false in
   apply ext'
   show ((UInt256.size - (UInt256.ofNat b).val.val) + (UInt256.ofNat a).val.val) % UInt256.size = _
   rw [val_ofNat, val_ofNat, val_ofNat, size_eq, Nat.add_comm, Nat.mod_mod]
+
+/-- `sub(b, n)` for `n ≤ b`, as `sub_ofNat` leaves it. -/
+theorem sub_mod (b n : Nat) (h : n ≤ b) (hb : b < 2 ^ 256) : (b + (2 ^ 256 - n)) % 2 ^ 256 = b - n := by
+  omega
 
 /-- `iszero` of a comparison result: push it into both branches, where `isZero_ofNat` evaluates it. -/
 @[simp] theorem isZero_ite (p : Prop) [Decidable p] (a b : UInt256) :
