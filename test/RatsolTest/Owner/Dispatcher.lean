@@ -7,32 +7,25 @@ The theorems run `callDispatcher` on Owner's complete runtime Yul (selector swit
 ABI decoding and its bounds and address-cleanliness checks, the access check, the storage update and
 `return`), not a fragment.
 
-Symbolic: the contract's storage `σ` (so the owner, and the upper 96 bits of slot 0, are arbitrary)
-and the caller. Concrete: the call is `setOwner(bob)` with `msg.value = 0`, and the fuel is 100.
+Symbolic: the contract's storage `σ` (so the owner, and the upper 96 bits of slot 0, are arbitrary),
+the caller, the `setOwner` argument `n` and, where stated, `msg.value`. The calldata is
+`calldataOf selSetOwner [n]`, read through the general lemmas of `Ratsol.Abi.Calldata`. The fuel is 100.
 
-- `dispatcherNonOwnerReverts`: any caller other than the stored owner reverts.
-- `dispatcherOwnerSets`: the stored owner's call succeeds, and afterwards the stored owner is `bob`;
-  the upper 96 bits of slot 0 are preserved by the masking, whatever they were.
+- `dispatcherValueReverts`: any `msg.value ≠ 0` reverts (`setOwner` is not payable).
+- `dispatcherDirtyAddressReverts`: an argument word with a bit set above bit 159 reverts.
+- `dispatcherNonOwnerReverts`: any caller other than the stored owner reverts, for any argument word
+  and any `msg.value`.
+- `dispatcherOwnerSets`: the stored owner's call with `msg.value = 0` and a clean address `n ≠ 0`
+  succeeds, and afterwards the stored owner is `n`; the upper 96 bits of slot 0 are preserved by the
+  masking, whatever they were. (`n = 0` can erase the slot instead of writing it; not covered yet.)
 
 Control: `mutantDispatcherAnyoneSets` proves that in `OwnerBuggy` (the check removed) any caller
-sets the owner, so `dispatcherNonOwnerReverts` depends on the check in the code.
+sets the owner to any clean `n ≠ 0`, so `dispatcherNonOwnerReverts` depends on the check in the code.
 -/
 
 namespace RatsolTest.Owner
 
 open EvmYul EvmYul.Yul EvmYul.Yul.Ast Ratsol.UInt256 Ratsol.Abi
-
-/-! ## The calldata of `setOwner(bob)` (kernel-checked by `rfl`) -/
-
-@[simp] theorem cd_size : (calldataOf selSetOwner [0xB0B]).size = 36 := by rfl
-
-@[simp] theorem cd_word0 :
-    uInt256OfByteArray ((calldataOf selSetOwner [0xB0B]).readBytes (UInt256.toNat (UInt256.ofNat 0)) 32)
-      = UInt256.ofNat (0x13af4035 * 2 ^ 224) := by rfl
-
-@[simp] theorem cd_word4 :
-    uInt256OfByteArray ((calldataOf selSetOwner [0xB0B]).readBytes (UInt256.toNat (UInt256.ofNat 4)) 32)
-      = UInt256.ofNat 0xB0B := by rfl
 
 /-! ## Storage after `sstore(0, or(and(sload(0), shl(160, 0xff..ff)), b))` -/
 
@@ -108,13 +101,18 @@ def ownerAfter : Except EvmYul.Yul.Exception (EvmYul.Yul.State × List EvmYul.Li
 
 set_option maxRecDepth 200000 in
 set_option maxHeartbeats 4000000 in
-theorem dispatcherOwnerSets (σ : Storage) :
+/-- The stored owner's call with a clean, non-zero address `n` succeeds and stores `n`. -/
+theorem dispatcherOwnerSets (σ : Storage) (n : Nat) (hn : n < 2 ^ 160) (hn0 : n ≠ 0) :
     ownerAfter (callDispatcher 100 .none
-      (txStateWith ownerCode σ (storedOwner σ) ⟨0⟩ (calldataOf selSetOwner [bob])))
-      = some (AccountAddress.ofUInt256 (.ofNat bob)) := by
-  simp only [ownerAfter, callDispatcher, txStateWith, ownerCode, bob]
-  yul_exec [storedOwner, checkPassesAny]
-  exact storedOwner_after_set _ _ 0xB0B (by decide) (by decide)
+      (txStateWith ownerCode σ (storedOwner σ) ⟨0⟩ (calldataOf selSetOwner [n])))
+      = some (AccountAddress.ofUInt256 (.ofNat n)) := by
+  have h256 : n % 2 ^ 256 = n := Nat.mod_eq_of_lt (by omega)
+  have h160 : n % 2 ^ 160 = n := Nat.mod_eq_of_lt hn
+  have hm := and_addr_mod
+  simp only [Nat.reducePow] at h256 h160 hm
+  simp only [ownerAfter, callDispatcher, txStateWith, ownerCode, selSetOwner]
+  yul_exec [storedOwner, checkPassesAny, h256, h160, hm, and_addr_of_lt n hn]
+  exact storedOwner_after_set _ _ n hn hn0
 
 #assert_proved dispatcherOwnerSets
 
@@ -183,13 +181,18 @@ theorem dispatcherNonOwnerReverts (σ : Storage) (caller : AccountAddress) (valu
 
 set_option maxRecDepth 200000 in
 set_option maxHeartbeats 4000000 in
-theorem mutantDispatcherAnyoneSets (σ : Storage) (caller : AccountAddress) :
+theorem mutantDispatcherAnyoneSets (σ : Storage) (caller : AccountAddress) (n : Nat)
+    (hn : n < 2 ^ 160) (hn0 : n ≠ 0) :
     ownerAfter (callDispatcher 100 .none
-      (txStateWith ownerBuggyCode σ caller ⟨0⟩ (calldataOf selSetOwner [bob])))
-      = some (AccountAddress.ofUInt256 (.ofNat bob)) := by
-  simp only [ownerAfter, callDispatcher, txStateWith, ownerBuggyCode, bob]
-  yul_exec [storedOwner]
-  exact storedOwner_after_set _ _ 0xB0B (by decide) (by decide)
+      (txStateWith ownerBuggyCode σ caller ⟨0⟩ (calldataOf selSetOwner [n])))
+      = some (AccountAddress.ofUInt256 (.ofNat n)) := by
+  have h256 : n % 2 ^ 256 = n := Nat.mod_eq_of_lt (by omega)
+  have h160 : n % 2 ^ 160 = n := Nat.mod_eq_of_lt hn
+  have hm := and_addr_mod
+  simp only [Nat.reducePow] at h256 h160 hm
+  simp only [ownerAfter, callDispatcher, txStateWith, ownerBuggyCode, selSetOwner]
+  yul_exec [storedOwner, h256, h160, hm, and_addr_of_lt n hn]
+  exact storedOwner_after_set _ _ n hn hn0
 
 #assert_proved mutantDispatcherAnyoneSets
 
