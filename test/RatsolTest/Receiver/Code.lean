@@ -12,12 +12,12 @@ removed). `scripts/check_yul.py` checks that the code below still matches `solc`
 `default`. A call whose selector matches no case must therefore fall through the `switch` and run
 the statements after it.
 
-The transaction harness (`txStateWith`, `contractAddr`) is the one from the Owner example.
+The transaction harness (`txStateWith`, `contractAddr`) is `Ratsol.Yul.Harness`.
 -/
 
 namespace RatsolTest.Receiver
 
-open EvmYul EvmYul.Yul EvmYul.Yul.Ast RatsolTest.Owner
+open EvmYul EvmYul.Yul EvmYul.Yul.Ast RatsolTest.Owner Ratsol.Yul
 
 /-- Runtime object `Receiver_24_deployed`, default optimizer sequence. -/
 def receiverCode : YulContract :=

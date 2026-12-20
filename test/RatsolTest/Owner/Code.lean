@@ -1,6 +1,7 @@
 import EvmYul.Yul.Interpreter
 import EvmYul.Yul.YulNotation
 import Ratsol.Abi.Calldata
+import Ratsol.Yul.Harness
 
 /-!
 # Owner example: Yul code and a transaction harness
@@ -16,13 +17,14 @@ Manual edits to the `solc` output, required until Ratsol has its own Yul parser:
 `scripts/check_yul.py` checks that the code below is token-for-token identical to the current
 `solc` output after these two edits.
 
-`txState` builds the state for one transaction: the contract with storage slot 0 set, a caller, a value,
-and calldata. `run` executes the dispatcher and summarises the outcome.
+`txState` builds the state for one transaction with `Ratsol.Yul.txStateWith`: the contract with
+storage slot 0 set, a caller, a value, and calldata. `run` executes the dispatcher and summarises the
+outcome.
 -/
 
 namespace RatsolTest.Owner
 
-open EvmYul EvmYul.Yul EvmYul.Yul.Ast Ratsol.Abi
+open EvmYul EvmYul.Yul EvmYul.Yul.Ast Ratsol.Abi Ratsol.Yul
 
 /-- Runtime object `Owner_30_deployed`, default optimizer sequence. -/
 def ownerCode : YulContract :=
@@ -82,52 +84,13 @@ def ownerBuggyCode : YulContract :=
   } >,
   functions := ∅ }
 
-def contractAddr : AccountAddress := AccountAddress.ofUInt256 (.ofNat 0xC0DE)
 def alice : Nat := 0xA11CE
 def bob : Nat := 0xB0B
 
 def selSetOwner : Nat := 0x13af4035
 def selOwner : Nat := 0x8da5cb5b
 
-/-- One transaction against the contract at `contractAddr`, whose storage is `storage`:
-    `caller` calls it with `value` wei and `calldata`. Everything else in the state is default. -/
-def txStateWith (code : YulContract) (storage : Storage) (caller : AccountAddress) (value : UInt256)
-    (calldata : ByteArray) : State :=
-  let account : Account .Yul :=
-    { code := code
-    , balance := ⟨0⟩
-    , nonce := ⟨0⟩
-    , storage := storage
-    , tstorage := ∅ }
-  let shared : SharedState .Yul :=
-    { accountMap := RBTree.RBMap.insert ∅ contractAddr account
-    , σ₀ := ∅
-    , totalGasUsedInBlock := 0
-    , transactionReceipts := #[]
-    , substate := Inhabited.default
-    , executionEnv :=
-        { calldata := calldata
-        , code := code
-        , codeOwner := contractAddr
-        , source := caller
-        , weiValue := value
-        , sender := caller
-        , gasPrice := 0
-        , header := (Inhabited.default : BlockHeader)
-        , depth := 0
-        , perm := true
-        , blobVersionedHashes := [] }
-    , blocks := ∅
-    , genesisBlockHeader := Inhabited.default
-    , createdAccounts := ∅
-    , gasAvailable := ⟨0⟩
-    , activeWords := ⟨0⟩
-    , memory := ByteArray.mk #[]
-    , returnData := ByteArray.mk #[]
-    , H_return := ByteArray.mk #[] }
-  .Ok shared ∅
-
-/-- Concrete version: only storage slot 0 is set (to `slot0`); caller and value are numbers. -/
+/-- `txStateWith` with only storage slot 0 set (to `slot0`); caller and value are numbers. -/
 def txState (code : YulContract) (slot0 caller value : Nat) (calldata : ByteArray) : State :=
   txStateWith code ((∅ : Storage).insert (.ofNat 0) (.ofNat slot0))
     (AccountAddress.ofUInt256 (.ofNat caller)) (.ofNat value) calldata

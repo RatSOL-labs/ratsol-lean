@@ -13,7 +13,7 @@ corollaries. The proofs for the whole dispatcher are in `RatsolTest.Owner.Dispat
 
 namespace RatsolTest.Owner
 
-open EvmYul EvmYul.Yul EvmYul.Yul.Ast
+open EvmYul EvmYul.Yul EvmYul.Yul.Ast Ratsol.Yul
 
 /-- The 160-bit address mask. `solc` computes it as `sub(shl(160, 1), 1)`; `yul_exec` evaluates that
 to this literal. -/

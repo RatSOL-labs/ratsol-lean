@@ -12,7 +12,7 @@ manual edits as the Owner example (`memoryguard(128)` replaced by `128`, comment
 `mstore(0, a)`, `mstore(32, 0)`, `keccak256(0, 64)`: the hash of `a` and the mapping's slot, each as a
 32-byte word.
 
-The transaction harness (`txStateWith`, `contractAddr`) is the one from the Owner example.
+The transaction harness (`txStateWith`, `contractAddr`) is `Ratsol.Yul.Harness`.
 -/
 
 namespace RatsolTest.Vault

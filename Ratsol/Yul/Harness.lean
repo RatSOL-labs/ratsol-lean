@@ -1,0 +1,57 @@
+import EvmYul.Yul.Interpreter
+
+/-!
+# A transaction against one contract
+
+`txStateWith` builds the Yul state for one call: a single account at `contractAddr` holding the
+contract's code and storage, a caller, a value and calldata. Everything else is default. The proofs
+run `callDispatcher` on this state, so the storage, the caller, the value and the calldata can all be
+symbolic.
+-/
+
+namespace Ratsol.Yul
+
+open EvmYul EvmYul.Yul EvmYul.Yul.Ast
+
+/-- The address the contract under test lives at. -/
+def contractAddr : AccountAddress := AccountAddress.ofUInt256 (.ofNat 0xC0DE)
+
+/-- One transaction against the contract at `contractAddr`, whose storage is `storage`:
+    `caller` calls it with `value` wei and `calldata`. Everything else in the state is default. -/
+def txStateWith (code : YulContract) (storage : Storage) (caller : AccountAddress) (value : UInt256)
+    (calldata : ByteArray) : State :=
+  let account : Account .Yul :=
+    { code := code
+    , balance := ⟨0⟩
+    , nonce := ⟨0⟩
+    , storage := storage
+    , tstorage := ∅ }
+  let shared : SharedState .Yul :=
+    { accountMap := RBTree.RBMap.insert ∅ contractAddr account
+    , σ₀ := ∅
+    , totalGasUsedInBlock := 0
+    , transactionReceipts := #[]
+    , substate := Inhabited.default
+    , executionEnv :=
+        { calldata := calldata
+        , code := code
+        , codeOwner := contractAddr
+        , source := caller
+        , weiValue := value
+        , sender := caller
+        , gasPrice := 0
+        , header := (Inhabited.default : BlockHeader)
+        , depth := 0
+        , perm := true
+        , blobVersionedHashes := [] }
+    , blocks := ∅
+    , genesisBlockHeader := Inhabited.default
+    , createdAccounts := ∅
+    , gasAvailable := ⟨0⟩
+    , activeWords := ⟨0⟩
+    , memory := ByteArray.mk #[]
+    , returnData := ByteArray.mk #[]
+    , H_return := ByteArray.mk #[] }
+  .Ok shared ∅
+
+end Ratsol.Yul

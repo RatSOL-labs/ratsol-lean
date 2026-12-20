@@ -13,6 +13,7 @@ matching results also check `mappingSlot` against Solidity's layout.
 -/
 
 open EvmYul EvmYul.Yul EvmYul.Yul.Ast RatsolTest.Owner RatsolTest.Vault Ratsol.Abi Ratsol.Layout
+  Ratsol.Yul
 
 def check (failures : IO.Ref Nat) (name got expected : String) : IO Unit := do
   let ok := got = expected
