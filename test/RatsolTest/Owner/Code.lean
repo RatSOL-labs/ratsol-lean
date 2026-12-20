@@ -1,5 +1,6 @@
 import EvmYul.Yul.Interpreter
-import EvmYul.Yul.YulNotation
+import Ratsol.Yul.Elab
+import Ratsol.Tactic.KernelRfl
 import Ratsol.Abi.Calldata
 import Ratsol.Yul.Harness
 import RatsolTest.Addresses
@@ -11,12 +12,9 @@ Runtime Yul (`irOptimized`) of `src/Owner.sol` and `src/mutants/OwnerBuggy.sol` 
 produced by `solc` 0.8.39 with the settings in that repository's `foundry.toml` (via-IR, optimizer on,
 200 runs, default optimizer sequence, `evmVersion` cancun).
 
-Manual edits to the `solc` output, required until Ratsol has its own Yul parser:
-- `memoryguard(128)` replaced by `128` (EVMYulLean's notation does not support `memoryguard`);
-- source comments removed.
-
-`scripts/check_yul.py` checks that the code below is token-for-token identical to the current
-`solc` output after these two edits.
+The code is read from snapshots of that output (`Owner.yul`, `OwnerBuggy.yul`, kept current by
+`scripts/check_yul.py`) by the Yul parser (`Ratsol.Yul.readRuntime`), with no manual edits. Each
+definition comes with a theorem, checked by the kernel, that the parser reads the snapshot as it.
 
 `txState` builds the state for one transaction with `Ratsol.Yul.txStateWith`: the contract with
 storage slot 0 set, a caller, a value, and calldata. `run` executes the dispatcher and summarises the
@@ -27,63 +25,21 @@ namespace RatsolTest.Owner
 
 open EvmYul EvmYul.Yul EvmYul.Yul.Ast Ratsol.Abi Ratsol.Yul
 
-/-- Runtime object `Owner_30_deployed`, default optimizer sequence. -/
-def ownerCode : YulContract :=
-{ dispatcher := <s {
-    let _1 := 128
-    mstore(64, _1)
-    if gt(calldatasize(), 3)
-    {
-        switch shr(224, calldataload(0))
-        case 0x13af4035 {
-            if callvalue() { revert(0, 0) }
-            if slt(add(calldatasize(), not(3)), 32) { revert(0, 0) }
-            let value := calldataload(4)
-            let _2 := and(value, sub(shl(160, 1), 1))
-            if iszero(eq(value, _2)) { revert(0, 0) }
-            let _3 := sload(0)
-            if iszero(eq(caller(), and(_3, sub(shl(160, 1), 1)))) { revert(0, 0) }
-            sstore(0, or(and(_3, shl(160, 0xffffffffffffffffffffffff)), _2))
-            return(0, 0)
-        }
-        case 0x8da5cb5b {
-            if callvalue() { revert(0, 0) }
-            if slt(add(calldatasize(), not(3)), 0) { revert(0, 0) }
-            mstore(_1, and(sload(0), sub(shl(160, 1), 1)))
-            return(_1, 32)
-        }
-    }
-    revert(0, 0)
-  } >,
-  functions := ∅ }
+/-- `solc`'s `irOptimized` output for `src/Owner.sol` in ratsol-examples. -/
+def ownerYul : String := include_str "Owner.yul"
+
+/-- Runtime object `Owner_30_deployed`. -/
+def ownerCode : YulContract := yul_runtime% ownerYul
+
+theorem ownerCode_read : readRuntime ownerYul = .ok ownerCode := by kernel_rfl
+
+/-- `solc`'s `irOptimized` output for `src/mutants/OwnerBuggy.sol` in ratsol-examples. -/
+def ownerBuggyYul : String := include_str "OwnerBuggy.yul"
 
 /-- Runtime object `OwnerBuggy_23_deployed`: the mutant without the access check. -/
-def ownerBuggyCode : YulContract :=
-{ dispatcher := <s {
-    let _1 := 128
-    mstore(64, _1)
-    if gt(calldatasize(), 3)
-    {
-        switch shr(224, calldataload(0))
-        case 0x13af4035 {
-            if callvalue() { revert(0, 0) }
-            if slt(add(calldatasize(), not(3)), 32) { revert(0, 0) }
-            let value := calldataload(4)
-            let _2 := and(value, sub(shl(160, 1), 1))
-            if iszero(eq(value, _2)) { revert(0, 0) }
-            sstore(0, or(and(sload(0), shl(160, 0xffffffffffffffffffffffff)), _2))
-            return(0, 0)
-        }
-        case 0x8da5cb5b {
-            if callvalue() { revert(0, 0) }
-            if slt(add(calldatasize(), not(3)), 0) { revert(0, 0) }
-            mstore(_1, and(sload(0), sub(shl(160, 1), 1)))
-            return(_1, 32)
-        }
-    }
-    revert(0, 0)
-  } >,
-  functions := ∅ }
+def ownerBuggyCode : YulContract := yul_runtime% ownerBuggyYul
+
+theorem ownerBuggyCode_read : readRuntime ownerBuggyYul = .ok ownerBuggyCode := by kernel_rfl
 
 def selSetOwner : Nat := 0x13af4035
 def selOwner : Nat := 0x8da5cb5b
