@@ -11,7 +11,7 @@ keyed by `AccountAddress` (both from batteries-recycling). Its lookup-after-inse
 provide. These instances let `simp` read a slot back after `sstore` on symbolic storage.
 
 `sstore` of 0 erases the slot instead. batteries-recycling has no lemma for `find?` after `erase`, so
-`RBMap.find?_erase_self` is proved here.
+`RBMap.find?_erase_self` (the erased key) and `RBMap.find?_erase_of_ne` (any other key) are proved here.
 -/
 
 namespace Ratsol.Yul
@@ -109,6 +109,96 @@ theorem RBMap.find?_erase_self {α β} {cmp : α → α → Ordering} [Std.Trans
     have he := RBNode.find?_some_eq_eq (show x ∈ RBNode.find? _ _ from h)
     rw [← RBNode.mem_toList, RBNode.setBlack_toList, RBNode.mem_toList] at hx
     exact RBNode.All_def.1 (del_cut_ne t.2.out.1) x hx he
+
+/-! ## Reading another slot after `erase` -/
+
+open RBTree in
+/-- `append`, which `del` uses to remove a node, keeps the elements in order. -/
+theorem RBNode.append_toList {α} (l r : RBNode α) : (l.append r).toList = l.toList ++ r.toList := by
+  fun_induction RBNode.append l r with
+  | case3 _ _ _ _ y d _ _ _ hbc ih | case5 _ _ _ _ y d _ _ _ hbc ih =>
+    rw [hbc, RBNode.toList_node] at ih
+    have h := congrArg (· ++ y :: d.toList) ih
+    simp only [List.append_assoc, List.cons_append] at h
+    simp only [RBNode.toList_node, List.append_assoc, List.cons_append, h]
+  | _ => simp_all
+
+
+open RBTree in
+/-- `del` keeps every element that is not at the cut. -/
+theorem RBNode.mem_del_of_mem {α} {cut : α → Ordering} {y : α} :
+    ∀ {t : RBNode α}, y ∈ t → cut y ≠ .eq → y ∈ t.del cut
+  | .nil, h, _ => by simp at h
+  | .node c a x b, h, hy => by
+    rw [← RBNode.mem_toList] at h ⊢
+    simp only [RBNode.toList_node, List.mem_append, List.mem_cons] at h
+    unfold RBNode.del
+    split
+    · have ih := fun h => RBNode.mem_del_of_mem (cut := cut) (t := a) h hy
+      split <;> simp only [RBNode.balLeft_toList, RBNode.toList_node, List.mem_append, List.mem_cons,
+        RBNode.mem_toList] <;> rcases h with h | h | h <;> simp_all
+    · have ih := fun h => RBNode.mem_del_of_mem (cut := cut) (t := b) h hy
+      split <;> simp only [RBNode.balRight_toList, RBNode.toList_node, List.mem_append, List.mem_cons,
+        RBNode.mem_toList] <;> rcases h with h | h | h <;> simp_all
+    · rename_i hx
+      rw [RBNode.append_toList, List.mem_append]
+      rcases h with h | h | h
+      · exact .inl h
+      · subst h; exact absurd hx hy
+      · exact .inr h
+
+open RBTree in
+/-- `del` adds no element. -/
+theorem RBNode.mem_of_mem_del {α} {cut : α → Ordering} {y : α} :
+    ∀ {t : RBNode α}, y ∈ t.del cut → y ∈ t
+  | .nil, h => by simp [RBNode.del] at h
+  | .node c a x b, h => by
+    rw [← RBNode.mem_toList] at h ⊢
+    simp only [RBNode.toList_node, List.mem_append, List.mem_cons]
+    unfold RBNode.del at h
+    split at h
+    · have ih := fun h => RBNode.mem_of_mem_del (cut := cut) (y := y) (t := a) h
+      split at h <;> simp only [RBNode.balLeft_toList, RBNode.toList_node, List.mem_append, List.mem_cons,
+        RBNode.mem_toList] at h <;> rcases h with h | h | h <;> simp_all
+    · have ih := fun h => RBNode.mem_of_mem_del (cut := cut) (y := y) (t := b) h
+      split at h <;> simp only [RBNode.balRight_toList, RBNode.toList_node, List.mem_append, List.mem_cons,
+        RBNode.mem_toList] at h <;> rcases h with h | h | h <;> simp_all
+    · rw [RBNode.append_toList, List.mem_append] at h
+      rcases h with h | h
+      · exact .inl h
+      · exact .inr (.inr h)
+
+
+open RBTree in
+/-- Erasing one key leaves the value of any other key. -/
+theorem RBMap.find?_erase_of_ne {α β} {cmp : α → α → Ordering} [Std.TransCmp cmp]
+    (t : RBMap α β cmp) {k k' : α} (h : cmp k' k ≠ .eq) : (t.erase k).find? k' = t.find? k' := by
+  unfold RBMap.find? RBMap.findEntry?
+  congr 1
+  refine Option.ext fun u => RBSet.findP?_some.trans <| .trans ?_ RBSet.findP?_some.symm
+  unfold RBMap.erase RBSet.erase RBSet.toList RBNode.erase
+  rw [RBNode.setBlack_toList, RBNode.mem_toList, RBNode.mem_toList]
+  constructor
+  · rintro ⟨hu, he⟩; exact ⟨RBNode.mem_of_mem_del hu, he⟩
+  · rintro ⟨hu, he⟩
+    refine ⟨RBNode.mem_del_of_mem hu fun hk => h ?_, he⟩
+    exact Std.TransCmp.eq_trans he (Std.OrientedCmp.eq_symm hk)
+
+/-- `compare` on `UInt256` is `.eq` only for equal words. -/
+theorem UInt256.compare_ne {a b : UInt256} (h : a ≠ b) : compare a b ≠ .eq := by
+  rw [UInt256.compare_eq]
+  intro he
+  exact h (Ratsol.UInt256.ext' (Nat.compare_eq_eq.1 he))
+
+/-- `sstore` at one slot leaves every other slot as it was, zero value included. -/
+theorem Account.find?_updateStorage_of_ne {τ} (acc : Account τ) {k k' : UInt256} (v : UInt256)
+    (h : k' ≠ k) : (acc.updateStorage k v).storage.find? k' = acc.storage.find? k' := by
+  by_cases hv : v = UInt256.ofNat 0
+  · subst hv
+    rw [Account.updateStorage_zero]
+    exact RBMap.find?_erase_of_ne _ (UInt256.compare_ne h)
+  · rw [Account.updateStorage_of_ne _ _ _ hv]
+    exact RBTree.RBMap.find?_insert_of_ne _ (UInt256.compare_ne h)
 
 /-- Reading a slot right after `sstore` gives the stored value, zero included (an erased slot reads
 as 0). -/
