@@ -105,16 +105,6 @@ def ownerAfter : Except EvmYul.Yul.Exception (EvmYul.Yul.State × List EvmYul.Li
 
 /-! ## Theorems -/
 
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 2000000 in
-theorem dispatcherNonOwnerReverts (σ : Storage) (caller : AccountAddress)
-    (hne : caller ≠ storedOwner σ) :
-    callReverted (callDispatcher 100 .none
-      (txStateWith ownerCode σ caller ⟨0⟩ (calldataOf selSetOwner [bob]))) = true := by
-  simp only [callReverted, callDispatcher, txStateWith, ownerCode, bob]
-  yul_exec [checkFiresAny _ _ hne]
-
-#assert_proved dispatcherNonOwnerReverts
 
 set_option maxRecDepth 200000 in
 set_option maxHeartbeats 4000000 in
@@ -158,6 +148,36 @@ theorem dispatcherDirtyAddressReverts (σ : Storage) (caller : AccountAddress) (
   yul_exec [h256, hm, hdirty]
 
 #assert_proved dispatcherDirtyAddressReverts
+
+set_option maxRecDepth 200000 in
+set_option maxHeartbeats 4000000 in
+/-- With `msg.value = 0` and a clean address argument, a caller other than the stored owner reverts. -/
+theorem dispatcherNonOwnerRevertsClean (σ : Storage) (caller : AccountAddress) (n : Nat)
+    (hn : n < 2 ^ 160) (hne : caller ≠ storedOwner σ) :
+    callReverted (callDispatcher 100 .none
+      (txStateWith ownerCode σ caller ⟨0⟩ (calldataOf selSetOwner [n]))) = true := by
+  have h256 : n % 2 ^ 256 = n := Nat.mod_eq_of_lt (by omega)
+  have h160 : n % 2 ^ 160 = n := Nat.mod_eq_of_lt hn
+  have hm := and_addr_mod
+  simp only [Nat.reducePow] at h256 h160 hm
+  simp only [callReverted, callDispatcher, txStateWith, ownerCode, selSetOwner]
+  yul_exec [checkFiresAny _ _ hne, h256, h160, hm]
+
+#assert_proved dispatcherNonOwnerRevertsClean
+
+/-- Any caller other than the stored owner reverts, for any argument word and any `msg.value`. -/
+theorem dispatcherNonOwnerReverts (σ : Storage) (caller : AccountAddress) (value : UInt256) (n : Nat)
+    (hn : n < 2 ^ 256) (hne : caller ≠ storedOwner σ) :
+    callReverted (callDispatcher 100 .none
+      (txStateWith ownerCode σ caller value (calldataOf selSetOwner [n]))) = true := by
+  by_cases hv : value = UInt256.ofNat 0
+  · subst hv
+    by_cases hc : n < 2 ^ 160
+    · exact dispatcherNonOwnerRevertsClean σ caller n hc hne
+    · exact dispatcherDirtyAddressReverts σ caller n hn (by omega)
+  · exact dispatcherValueReverts σ caller value n hv
+
+#assert_proved dispatcherNonOwnerReverts
 
 /-! ## Control: the mutant -/
 
