@@ -46,6 +46,7 @@ macro_rules
     GetElem?.getElem!, GetElem?.getElem?, decidableGetElem?, Ratsol.Yul.State.default_eq,
     Option.option,
     EvmYul.Yul.State.mkOk, EvmYul.Yul.State.setStore, EvmYul.Yul.State.reviveJump,
+    EvmYul.Yul.State.setBreak, EvmYul.Yul.State.setContinue, EvmYul.Yul.State.setLeave,
     EvmYul.Yul.State.overwrite?, EvmYul.Yul.callDispatcher, flip, EvmYul.State.calldataload,
     Finmap.lookup_insert_of_ne, Option.get!_some, RBTree.RBMap.find?_insert,
     EvmYul.State.sstore, EvmYul.Yul.State.setState, EvmYul.State.setAccount, RBTree.RBMap.find!])
