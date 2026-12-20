@@ -9,8 +9,9 @@ package «ratsol-lean» where
 
 -- Pinned Yul/EVM semantics: RatSOL-labs fork of Nethermind's EVMYulLean (Apache-2.0).
 -- `ratsol-v0.3` = upstream 047f630 + kernel-provable zero padding + switch runs only the matching case
--- + port to Lean and Mathlib v4.37.1.
-require evmyul from git "https://github.com/RatSOL-labs/EVMYulLean" @ "ratsol-v0.3"
+-- + port to Lean and Mathlib v4.37.1. Pinned here: `ratsol-v0.3` + a block stops at break, continue
+-- and leave + a switch without default gets an empty default + more builtins in the Yul notation.
+require evmyul from git "https://github.com/RatSOL-labs/EVMYulLean" @ "1d4a05ee13891aae3daf0802b61e5753d7a714e1"
 
 @[default_target]
 lean_lib Ratsol
