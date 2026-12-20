@@ -38,11 +38,11 @@ macro_rules
     EvmYul.Yul.execBinOp, EvmYul.Yul.execUnOp, EvmYul.Yul.executionEnvOp, EvmYul.Yul.unaryStateOp,
     EvmYul.Yul.binaryStateOp, EvmYul.Yul.binaryMachineStateOp,
     EvmYul.State.sload, EvmYul.State.lookupAccount, EvmYul.State.addAccessedStorageKey,
-    EvmYul.Account.lookupStorage, Batteries.RBMap.findD, GetElem.getElem, Finmap.lookup_insert,
+    EvmYul.Account.lookupStorage, RBTree.RBMap.findD, GetElem.getElem, Finmap.lookup_insert,
     Option.option,
     EvmYul.Yul.State.mkOk, EvmYul.Yul.State.setStore, EvmYul.Yul.State.reviveJump,
     EvmYul.Yul.State.overwrite?, EvmYul.Yul.callDispatcher, flip, EvmYul.State.calldataload,
-    Finmap.lookup_insert_of_ne, Option.get!_some, Batteries.RBMap.find?_insert,
-    EvmYul.State.sstore, EvmYul.Yul.State.setState, EvmYul.State.setAccount, Batteries.RBMap.find!])
+    Finmap.lookup_insert_of_ne, Option.get!_some, RBTree.RBMap.find?_insert,
+    EvmYul.State.sstore, EvmYul.Yul.State.setState, EvmYul.State.setAccount, RBTree.RBMap.find!])
 
 end Ratsol.Yul

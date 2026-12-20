@@ -5,7 +5,7 @@ import Ratsol.Yul.UInt256
 /-!
 # Comparators for storage and account maps
 
-EVMYulLean keeps storage in `Batteries.RBMap UInt256 UInt256 compare` and accounts in an `RBMap`
+EVMYulLean keeps storage in `RBTree.RBMap UInt256 UInt256 compare` and accounts in an `RBMap`
 keyed by `AccountAddress`. Batteries' lookup-after-insert lemmas (`RBMap.find?_insert` and friends)
 need `Std.TransCmp` for the comparator, which EVMYulLean does not provide. These instances let
 `simp` read a slot back after `sstore` on symbolic storage.
@@ -57,10 +57,10 @@ theorem Account.updateStorage_of_ne {τ} (acc : Account τ) (k v : UInt256) (h :
 
 /-- Reading a slot right after writing it, for any storage. -/
 example (σ : Storage) (v : UInt256) : (σ.insert (UInt256.ofNat 0) v).find? (UInt256.ofNat 0) = some v := by
-  simp [Batteries.RBMap.find?_insert]
+  simp [RBTree.RBMap.find?_insert]
 
 /-- Writing one slot leaves another unchanged, for any storage. -/
 example (σ : Storage) (v : UInt256) : (σ.insert (UInt256.ofNat 1) v).find? (UInt256.ofNat 0) = σ.find? (UInt256.ofNat 0) := by
-  simp [Batteries.RBMap.find?_insert]
+  simp [RBTree.RBMap.find?_insert]
 
 end Ratsol.Yul

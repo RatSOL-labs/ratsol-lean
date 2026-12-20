@@ -106,7 +106,7 @@ def txStateWith (code : YulContract) (storage : Storage) (caller : AccountAddres
     , storage := storage
     , tstorage := ∅ }
   let shared : SharedState .Yul :=
-    { accountMap := Batteries.RBMap.insert ∅ contractAddr account
+    { accountMap := RBTree.RBMap.insert ∅ contractAddr account
     , σ₀ := ∅
     , totalGasUsedInBlock := 0
     , transactionReceipts := #[]
