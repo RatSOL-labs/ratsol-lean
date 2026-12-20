@@ -10,3 +10,11 @@ import RatsolTest.Vault.Code
 import RatsolTest.Vault.Withdraw
 import RatsolTest.Vault.Getter
 import RatsolTest.Vault.Calldata
+import RatsolTest.Parser.Lexer
+import RatsolTest.Parser.Parser
+import RatsolTest.Parser.Print
+import RatsolTest.Parser.RoundTrip
+import RatsolTest.Tactic.KernelRfl
+import RatsolTest.Parser.Lower
+import RatsolTest.Parser.DiffPrograms
+import RatsolTest.Parser.Elab

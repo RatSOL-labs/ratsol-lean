@@ -1,79 +1,57 @@
 #!/usr/bin/env python3
-"""Check that the Yul embedded in the example harnesses under test/RatsolTest matches solc's output.
+"""Check that the Yul snapshots under test/RatsolTest match solc's current output.
 
-Usage: python3 scripts/check_yul.py <path-to-ratsol-examples>
+Usage: python3 scripts/check_yul.py <path-to-ratsol-examples> [--update]
 
-Runs `forge inspect <contract> irOptimized` in ratsol-examples (which pins the solc version and
-options), takes the runtime object's code block, applies the documented manual edits (strip
-comments, replace `memoryguard(x)` by `x`), and compares it token by token with the Lean
-definition. Exits non-zero on any difference.
+Each example has a snapshot of `solc`'s `irOptimized` output (a `.yul` file next to its
+`Code.lean`), and a theorem checked by the Lean kernel states that the Lean Yul parser reads the
+snapshot as the example's Lean code. This script runs
+`forge inspect <contract> irOptimized` in ratsol-examples (which pins the solc version and options)
+and compares the output with the snapshot byte for byte, except that the snapshot ends with exactly
+one newline (`forge inspect` prints an extra one). Exits non-zero on any difference.
+With --update it writes the current output to the snapshots instead.
 """
 import pathlib
-import re
 import subprocess
 import sys
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 TEST = ROOT / "test" / "RatsolTest"
-CASES = [  # (forge target, runtime object name pattern, Lean file, Lean definition)
-    ("src/Owner.sol:Owner", r'object "Owner_\d+_deployed"', TEST / "Owner" / "Code.lean", "ownerCode"),
-    ("src/mutants/OwnerBuggy.sol:OwnerBuggy", r'object "OwnerBuggy_\d+_deployed"',
-     TEST / "Owner" / "Code.lean", "ownerBuggyCode"),
-    ("src/Receiver.sol:Receiver", r'object "Receiver_\d+_deployed"',
-     TEST / "Receiver" / "Code.lean", "receiverCode"),
-    ("src/mutants/ReceiverBuggy.sol:ReceiverBuggy", r'object "ReceiverBuggy_\d+_deployed"',
-     TEST / "Receiver" / "Code.lean", "receiverBuggyCode"),
-    ("src/Vault.sol:Vault", r'object "Vault_\d+_deployed"', TEST / "Vault" / "Code.lean", "vaultCode"),
-    ("src/mutants/VaultBuggy.sol:VaultBuggy", r'object "VaultBuggy_\d+_deployed"',
-     TEST / "Vault" / "Code.lean", "vaultBuggyCode"),
+CASES = [  # (forge target, snapshot)
+    ("src/Owner.sol:Owner", TEST / "Owner" / "Owner.yul"),
+    ("src/mutants/OwnerBuggy.sol:OwnerBuggy", TEST / "Owner" / "OwnerBuggy.yul"),
+    ("src/Receiver.sol:Receiver", TEST / "Receiver" / "Receiver.yul"),
+    ("src/mutants/ReceiverBuggy.sol:ReceiverBuggy", TEST / "Receiver" / "ReceiverBuggy.yul"),
+    ("src/Vault.sol:Vault", TEST / "Vault" / "Vault.yul"),
+    ("src/mutants/VaultBuggy.sol:VaultBuggy", TEST / "Vault" / "VaultBuggy.yul"),
 ]
 
 
-def block(text: str, start: int) -> str:
-    """Return the balanced {...} block that opens at or after `start`."""
-    i = text.index("{", start)
-    depth = 0
-    for j in range(i, len(text)):
-        if text[j] == "{":
-            depth += 1
-        elif text[j] == "}":
-            depth -= 1
-            if depth == 0:
-                return text[i : j + 1]
-    raise ValueError("unbalanced braces")
-
-
-def tokens(text: str) -> list[str]:
-    return re.findall(r"[A-Za-z_][A-Za-z0-9_]*|0x[0-9a-fA-F]+|\d+|:=|\S", text)
-
-
-def solc_runtime(examples: pathlib.Path, target: str, obj: str) -> list[str]:
+def ir_optimized(examples: pathlib.Path, target: str) -> bytes:
     out = subprocess.run(
         ["forge", "inspect", target, "irOptimized"],
-        cwd=examples, check=True, capture_output=True, text=True,
+        cwd=examples, check=True, capture_output=True,
     ).stdout
-    out = re.sub(r"/\*\*.*?\*/", "", out, flags=re.S)
-    out = re.sub(r"///[^\n]*", "", out)
-    runtime = out[re.search(obj, out).start():]
-    code = block(runtime, runtime.index("code"))
-    inner = block(code, 1)  # solc wraps the code in an extra block
-    return tokens(re.sub(r"memoryguard\((\w+)\)", r"\1", inner))
-
-
-def lean_dispatcher(lean_file: pathlib.Path, name: str) -> list[str]:
-    text = lean_file.read_text()
-    d = text[text.index(f"def {name}"):]
-    return tokens(block(d, d.index("<s")))
+    return out.rstrip(b"\n") + b"\n"
 
 
 def main() -> int:
-    if len(sys.argv) != 2:
+    args = sys.argv[1:]
+    update = "--update" in args
+    args = [a for a in args if a != "--update"]
+    if len(args) != 1:
         print(__doc__)
         return 2
-    examples = pathlib.Path(sys.argv[1]).resolve()
+    examples = pathlib.Path(args[0]).resolve()
     failed = False
-    for target, obj, lean_file, name in CASES:
-        ok = solc_runtime(examples, target, obj) == lean_dispatcher(lean_file, name)
+    for target, snapshot in CASES:
+        current = ir_optimized(examples, target)
+        name = snapshot.relative_to(ROOT)
+        if update:
+            snapshot.write_bytes(current)
+            print(f"WROTE {name}")
+            continue
+        ok = snapshot.exists() and snapshot.read_bytes() == current
         print(f"{'OK  ' if ok else 'DIFF'} {name} == irOptimized({target})")
         failed |= not ok
     return 1 if failed else 0

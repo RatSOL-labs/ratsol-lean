@@ -4,7 +4,7 @@ The trusted core of Ratsol, written in Lean 4.
 
 Ratsol aims to give Solidity smart contracts, including contracts written by AI, a machine-checked proof that they meet their specification. It verifies the Yul IR that `solc` produces (via-IR pipeline), without a new programming language and without replacing `solc`.
 
-> **Status:** early. There is no CLI or specification language yet. What works today: the Yul semantics dependency, a `yul_exec` tactic for symbolic execution, an axiom-policy checker, and machine-checked proofs about the whole runtime dispatcher of two examples, Owner and Vault (a mapping, so storage slots computed with keccak256), with symbolic storage and caller (see below).
+> **Status:** early. There is no CLI or specification language yet. What works today: the Yul semantics dependency, a Yul parser that reads `solc`'s output, a `yul_exec` tactic for symbolic execution, an axiom-policy checker, and machine-checked proofs about the whole runtime dispatcher of two examples, Owner and Vault (a mapping, so storage slots computed with keccak256), with symbolic storage and caller (see below).
 
 ## What lives here
 
@@ -33,6 +33,7 @@ lake exe ownerScenarios     # runs the Owner example's concrete scenarios
 lake exe receiverScenarios  # runs the Receiver example's concrete scenarios
 lake exe vaultScenarios     # runs the Vault example's concrete scenarios
 ./difftest/run.sh           # differential test against the EVM (also needs Foundry and solc 0.8.39)
+python3 scripts/check_yul.py ../ratsol-examples  # checks the Yul snapshots against solc (needs Foundry)
 ```
 
 `lake build` fails if any proof stops checking or if a theorem marked with `#assert_proved` depends on an axiom outside the policy below.
@@ -53,11 +54,16 @@ A result counts as `PROVED` only if the theorem depends on Lean's standard axiom
 | `Ratsol/Yul/Memory.lean` | The return data of `mstore` followed by `return`: a word written to memory reads back as the same word. The bytes `keccak256(0, 64)` hashes after `mstore(0, k)` and `mstore(32, p)`, the way `solc` computes a mapping slot |
 | `Ratsol/Layout/Mapping.lean` | `mappingSlot p k`, the slot of `m[k]` for a mapping at slot `p`, and `MappingSlotsInjective`, the collision freedom of keccak256 that proofs about mappings take as a hypothesis (see "Assumption: keccak256" below) |
 | `Ratsol/Yul/Exec.lean` | `yul_exec` and `yul_exec [extra lemmas]`: one `simp` call that unfolds the interpreter and state operations |
+| `Ratsol/Yul/Cst.lean`, `Lexer.lean`, `Parser.lean` | The Yul parser: `solc`'s Yul text (code blocks and the `object` notation) to a syntax tree that keeps everything the text says (see "Reading `solc`'s Yul" below) |
+| `Ratsol/Yul/Print.lean`, `RoundTrip.lean` | The tree printed back as Yul; `readBlock` and `readObject` parse and check that the tree prints back as the text |
+| `Ratsol/Yul/Lower.lean` | From the tree to EVMYulLean's AST; `readRuntime` goes from `irOptimized` text to the runtime `YulContract` |
+| `Ratsol/Yul/Elab.lean` | `yul_runtime%`: defines a contract from `solc`'s output while elaborating |
+| `Ratsol/Tactic/KernelRfl.lean` | `kernel_rfl`: an equality checked by the kernel alone, for claims such as "the parser reads this text as this contract" |
 | `Ratsol/Yul/Harness.lean` | `txStateWith`: the state for one call to a contract at `contractAddr`, with any storage, caller, value and calldata; `callReverted` and `returnData` read the outcome |
 | `test/RatsolTest/Addresses.lean` | `alice` and `bob`, the callers in the concrete scenarios (the same addresses as the Foundry tests) |
 | `test/RatsolTest/Semantics/Switch.lean` | Regression proofs for the `switch` fix |
 | `test/RatsolTest/Semantics/Jumps.lean` | Regression proofs: a block stops after `break`, `continue` and `leave`, and a `switch` without `default` that matches nothing falls through |
-| `test/RatsolTest/Owner/Code.lean` | Owner's runtime Yul (and a mutant without the access check) and a concrete version of the transaction harness |
+| `test/RatsolTest/Owner/Code.lean` | Owner's runtime Yul (and a mutant without the access check), read from snapshots of `solc`'s output (`Owner.yul`, `OwnerBuggy.yul`), and a concrete version of the transaction harness |
 | `test/RatsolTest/Owner/Scenarios.lean` | Seven concrete scenarios, the same as the Foundry tests in `ratsol-examples` |
 | `test/RatsolTest/Owner/AccessCheck.lean`, `AccessCheckAny.lean` | Proofs about the access-check fragment alone |
 | `test/RatsolTest/Owner/Dispatcher.lean` | Proofs about the whole runtime dispatcher (see below) |
@@ -66,7 +72,8 @@ A result counts as `PROVED` only if the theorem depends on Lean's standard axiom
 | `test/RatsolTest/Vault/Withdraw.lean`, `Getter.lean`, `Calldata.lean` | Proofs about Vault's whole runtime dispatcher (see below) |
 | `test/RatsolTest/Diff/` | The EVMYulLean side of the differential test: Yul programs with their source text (`<yul ... >`), and `lake exe yulDiff` |
 | `difftest/` | The EVM side of the differential test (see below) |
-| `scripts/check_yul.py` | Checks that the Owner, Receiver and Vault Yul in Lean is token-for-token identical to `solc`'s output in `ratsol-examples` (after the documented manual edits) |
+| `test/RatsolTest/Parser/` | Tests of each stage of the parser, and the check that it agrees with EVMYulLean's notation on the 43 differential test programs |
+| `scripts/check_yul.py` | Checks that the snapshots of `solc`'s output (`test/RatsolTest/*/*.yul`) are current, byte for byte, against `forge inspect` in `ratsol-examples`; `--update` rewrites them |
 
 ### Owner: proofs about the whole dispatcher
 
@@ -84,7 +91,7 @@ The fragment proofs (`AccessCheck*.lean`) cover the same check in isolation, wit
 
 Limits, stated plainly:
 - The fuel is fixed at 100.
-- The Yul was pasted by hand because there is no Yul parser yet (`scripts/check_yul.py ../ratsol-examples` confirms it still matches `solc`).
+- The Yul is read from a snapshot of `solc`'s output by the parser, with no manual edits (see "Reading `solc`'s Yul"); `scripts/check_yul.py ../ratsol-examples` confirms the snapshots are current.
 - The examples are compiled with `solc` 0.8.39 and `evmVersion` cancun, pinned in `ratsol-examples/foundry.toml`. The EVM version is not `solc`'s default (osaka) because the fork models Cancun. Moving from 0.8.26 changed two things in the Yul: `memoryguard`'s argument is printed in decimal, and the selector guard became `gt(calldatasize(), 3)`. Of the 33 theorems, two broke (the short calldata cases of Owner and Vault), and each fix restated one hypothesis.
 - The proofs trust the semantics in the EVMYulLean fork. Writing them found one bug there (`switch` with a reverting `default`), fixed since tag `ratsol-v0.2`; testing the semantics found more (see below).
 
@@ -103,13 +110,36 @@ Limits, stated plainly:
 - `dispatcherBalancesGetter` (`Getter.lean`): the getter `balances(a)` returns exactly the word at `mappingSlot 0 a`, so the slot the theorems call a balance is the one the contract reports.
 - Control `mutantWithdrawTooMuchWraps`: in the mutant without the balance check, withdrawing more than the balance succeeds and the balance wraps around. So `withdrawTooMuchReverts` depends on the check in the code.
 
-Limits, stated plainly: the same as for Owner (fixed fuel, hand-pasted Yul, one pinned `solc` version). The `withdraw` theorems take well-formed calldata, exactly the selector and one word (`calldataOf`); calldata with extra bytes after the argument is not covered. `deposit` is only covered by the concrete scenarios.
+Limits, stated plainly: the same as for Owner (fixed fuel, Yul read from a snapshot of one pinned `solc` version). The `withdraw` theorems take well-formed calldata, exactly the selector and one word (`calldataOf`); calldata with extra bytes after the argument is not covered. `deposit` is only covered by the concrete scenarios.
 
 ### Assumption: keccak256
 
 The semantics computes keccak256 with a C function that is opaque to the Lean kernel, so a proof knows nothing about its values. Proofs that need different keys to have different slots state what they assume as an explicit hypothesis, `MappingSlotsInjective n` (`Ratsol/Layout/Mapping.lean`): for address keys and mappings at slots below `n`, different (slot, key) pairs give different slots, and none of them is below `n`. No axiom is added, so the axiom policy is unchanged, and every theorem that relies on the assumption says so in its statement.
 
 The hypothesis is restricted on purpose. Stated for all inputs, or for 256-bit keys, it would be false for every function, and a theorem assuming it would hold for no reason. `slotsInjective_satisfiable` proves that some function does have the property as stated. Mappings with `uint256` keys will need a weaker form.
+
+## Reading `solc`'s Yul
+
+The proofs run on the Yul that `solc` actually produced. `Ratsol.Yul.readRuntime` takes `solc`'s `irOptimized` output as text, comments and object notation included, and returns the runtime contract as EVMYulLean's AST, in four steps:
+
+1. **Lex and parse** (`Lexer.lean`, `Parser.lean`) into a syntax tree (`Cst.lean`) that keeps every distinction the text makes: a declaration and an assignment differ, literals keep their spelling, function definitions stay where they are written.
+2. **Round trip** (`Print.lean`, `RoundTrip.lean`): the tree is printed again and must equal the text after removing comments and whitespace (one space is kept between two words; string literals stay byte for byte). A parser that dropped, added, reordered or regrouped code fails here.
+3. **Pick the runtime object**: the single object nested in the outer one (`C_deployed`).
+4. **Lower** (`Lower.lean`) to EVMYulLean's AST: function definitions move to the contract's function table, builtins are resolved with the table of EVMYulLean's own Yul notation, `memoryguard(n)` becomes `n` (it returns its argument), and literals become words (string literals left-aligned, at most 32 bytes).
+
+Any input outside what is supported is an error, never a partial result; lexing and parsing errors give a line and column. Not supported: types on identifiers, non-ASCII bytes outside comments, `for` loops with a non-empty initializer (`solc`'s optimizer moves initializers out of loops), and builtins that EVMYulLean's notation does not name (`create`, `create2`, `datasize`, `dataoffset`, `datacopy`, `setimmutable`, `loadimmutable`, `linkersymbol`, `verbatim`, `pc`, `difficulty`, `clz`). Calls of functions defined nowhere in the code, functions defined twice and duplicate `switch` cases are rejected too. Not checked, as `solc`'s output always gets them right: the number of arguments and return values of calls, and Yul's scoping (a call is accepted if the function is defined anywhere in the code, a variable is not checked to be declared). A builtin the notation names may still be unimplemented in the semantics (`extcodesize`, for example, is an error when run).
+
+**What is checked, and by whom.** Everything above is written with structural recursion, so the Lean kernel can run it. The examples use this:
+
+```lean
+def ownerYul : String := include_str "Owner.yul"            -- snapshot of solc's output
+def ownerCode : YulContract := yul_runtime% ownerYul        -- the parser, run while elaborating
+theorem ownerCode_read : readRuntime ownerYul = .ok ownerCode := by kernel_rfl
+```
+
+The theorem is checked by the kernel evaluating the parser on the snapshot, so neither the `yul_runtime%` elaborator nor compiled code is trusted for it. Kernel time grows faster than the text: 1–2 s for each example (2–4 KB), 5 s for a 10 KB `irOptimized` output, and 66 s for a 35 KB unoptimized output with 110 functions. What stays trusted is the parser and the lowering themselves, as definitions. They are cross-checked in two ways: the round trip above covers the parser, and the lowering is compared with EVMYulLean's notation, an independent translation from text to AST, on the six example contracts (their old hand-pasted code, removed now, was equal to the parser's result) and on all 43 differential test programs, which cover loops, `break`, `continue`, `leave` and functions with several return values (`test/RatsolTest/Parser/DiffPrograms.lean`).
+
+Snapshots (`test/RatsolTest/*/*.yul`) are compared with `solc`'s current output by `scripts/check_yul.py`, which is not part of `lake build`. Lake does not see files read with `include_str`, so `lakefile.lean` declares the snapshots as an input of the test library: changing one rebuilds the tests.
 
 ## Testing the semantics
 
