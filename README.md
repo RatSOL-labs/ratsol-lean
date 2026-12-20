@@ -54,7 +54,7 @@ A result counts as `PROVED` only if the theorem depends on Lean's standard axiom
 | `test/RatsolTest/Owner/Scenarios.lean` | Seven concrete scenarios, the same as the Foundry tests in `ratsol-examples` |
 | `test/RatsolTest/Owner/AccessCheck.lean`, `AccessCheckAny.lean` | Proofs about the access-check fragment alone |
 | `test/RatsolTest/Owner/Dispatcher.lean` | Proofs about the whole runtime dispatcher (see below) |
-| `scripts/check_owner_yul.py` | Checks that the Owner Yul in Lean is token-for-token identical to `solc`'s output in `ratsol-examples` (after the documented manual edits) |
+| `scripts/check_yul.py` | Checks that the Owner and Receiver Yul in Lean is token-for-token identical to `solc`'s output in `ratsol-examples` (after the documented manual edits) |
 
 ### Owner: proofs about the whole dispatcher
 
@@ -72,7 +72,7 @@ The fragment proofs (`AccessCheck*.lean`) cover the same check in isolation, wit
 
 Limits, stated plainly:
 - The fuel is fixed at 100.
-- The Yul was pasted by hand because there is no Yul parser yet (`scripts/check_owner_yul.py ../ratsol-examples` confirms it still matches `solc`).
+- The Yul was pasted by hand because there is no Yul parser yet (`scripts/check_yul.py ../ratsol-examples` confirms it still matches `solc`).
 - The example is compiled with `solc` 0.8.26. The MVP will pin one exact version, at least 0.8.30, and regenerate the Yul.
 - The proofs trust the semantics in the EVMYulLean fork. Writing them found one bug there (`switch` with a reverting `default`), fixed since tag `ratsol-v0.2`.
 
