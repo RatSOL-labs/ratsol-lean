@@ -1,0 +1,9 @@
+# EVM side of the differential test. The Yul programs are compiled by gen.py with the same solc version
+# and EVM version, without the optimizer, so the EVM runs the program as written.
+[profile.default]
+src = "src"
+test = "generated"
+out = "out"
+cache_path = "cache"
+solc_version = "0.8.26"
+evm_version = "cancun"
