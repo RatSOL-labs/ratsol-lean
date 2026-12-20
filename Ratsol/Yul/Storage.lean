@@ -53,7 +53,7 @@ theorem Account.updateStorage_of_ne {τ} (acc : Account τ) (k v : UInt256) (h :
       show decide (x = (0 : Fin UInt256.size)) = false
       apply decide_eq_false
       intro hx; apply h; subst hx; rfl
-  simp only [hb, Bool.false_eq_true, if_false]
+  simp only [hb, Bool.false_eq_true, ite_false]
 
 /-- Reading a slot right after writing it, for any storage. -/
 example (σ : Storage) (v : UInt256) : (σ.insert (UInt256.ofNat 0) v).find? (UInt256.ofNat 0) = some v := by
