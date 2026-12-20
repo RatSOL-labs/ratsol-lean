@@ -4,8 +4,8 @@ import RatsolTest.Owner.Code
 # Vault example: Yul code
 
 Runtime Yul (`irOptimized`) of `src/Vault.sol` and `src/mutants/VaultBuggy.sol` in ratsol-examples,
-produced by `solc` 0.8.26 with the settings in that repository's `foundry.toml`, with the same two
-manual edits as the Owner example (`memoryguard(0x80)` replaced by `0x80`, comments removed).
+produced by `solc` 0.8.39 with the settings in that repository's `foundry.toml`, with the same two
+manual edits as the Owner example (`memoryguard(128)` replaced by `128`, comments removed).
 `scripts/check_yul.py` checks that the code below still matches `solc`'s output.
 
 `balances` is a `mapping(address => uint256)` at slot 0. `solc` computes the slot of `balances[a]` as
@@ -22,9 +22,9 @@ open EvmYul EvmYul.Yul EvmYul.Yul.Ast
 /-- Runtime object `Vault_42_deployed`, default optimizer sequence. -/
 def vaultCode : YulContract :=
 { dispatcher := <s {
-    let _1 := 0x80
+    let _1 := 128
     mstore(64, _1)
-    if iszero(lt(calldatasize(), 4))
+    if gt(calldatasize(), 3)
     {
         switch shr(224, calldataload(0))
         case 0x27e235e3 {
@@ -76,9 +76,9 @@ def vaultCode : YulContract :=
 /-- Runtime object `VaultBuggy_32_deployed`: the mutant without the balance check. -/
 def vaultBuggyCode : YulContract :=
 { dispatcher := <s {
-    let _1 := 0x80
+    let _1 := 128
     mstore(64, _1)
-    if iszero(lt(calldatasize(), 4))
+    if gt(calldatasize(), 3)
     {
         switch shr(224, calldataload(0))
         case 0x27e235e3 {
