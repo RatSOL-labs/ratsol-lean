@@ -5,8 +5,9 @@ import Ratsol.Abi.Calldata
 # Memory: `mstore` then `return`
 
 Enough about EVMYulLean's memory to read the return data of `mstore(p, v)` followed by
-`return(p, 32)`, when each `mstore` writes at or past the end of memory (as `solc`'s code does from
-the free memory pointer): the 32 returned bytes are `v.toByteArray`, whose value is `v`.
+`return(p, 32)`, when each `mstore` writes at or past the current end of memory (as in Owner's
+getter, which starts from empty memory): the 32 returned bytes are `v.toByteArray`, whose value is `v`.
+Writes inside existing memory are not covered yet.
 
 EVMYulLean keeps the byte conversion `toBytes'` and its round-trip lemma private, so they are opened
 here with `open private`.
@@ -45,7 +46,6 @@ theorem uInt256OfByteArray_toByteArray (v : UInt256) : uInt256OfByteArray v.toBy
   apply Ratsol.UInt256.ext'
   rw [Ratsol.UInt256.val_ofNat]
   exact Nat.mod_eq_of_lt v.val.isLt
-
 
 /-- Writing a 32-byte word at or past the end of memory: the gap is filled with zeros. -/
 theorem write_past_end (src dest : ByteArray) (addr : Nat) (hs : src.size = 32) (hd : dest.size ≤ addr) :

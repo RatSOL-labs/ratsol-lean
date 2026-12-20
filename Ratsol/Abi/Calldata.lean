@@ -9,8 +9,8 @@ Static ABI encoding of a call: a 4-byte function selector followed by one 32-byt
 argument. Only static `uint256`/`address`-like arguments are covered so far.
 
 For a call with one argument, the lemmas below give what the Yul dispatcher reads, for any argument
-`n`: `calldatasize()` is 36, `calldataload(4)` is `n`, and `shr(224, calldataload(0))` is the
-selector (the first word also holds the argument's top 28 bytes).
+`n`: `calldatasize()` is 36, `calldataload(4)` is `n` (modulo `2 ^ 256`), and
+`shr(224, calldataload(0))` is the selector (the first word also holds the argument's top 28 bytes).
 
 For any calldata of at least 4 bytes, `selector_eq` gives `shr(224, calldataload(0))` as
 `selectorOf`, its first 4 bytes.
@@ -95,11 +95,10 @@ theorem readBytes_mk (l : List UInt8) (s k : Nat) (h : s + k ≤ l.length) (hs :
   simp [ByteArray.data_append, ffi.ByteArray.zeroesNat, ByteArray.size,
     List.take_drop, h, Nat.min_eq_left (by omega : k ≤ l.length - s)]
 
-
 theorem uInt256OfByteArray_mk (l : List UInt8) :
     uInt256OfByteArray (ByteArray.mk l.toArray) = UInt256.ofNat (fromBytes' l.reverse) := rfl
 
-/-! ## Calldata with one static argument -/
+/-! ## Calldata with no argument or one static argument -/
 
 @[simp] theorem size_calldataOf_nil (sel : Nat) : (calldataOf sel []).size = 4 := by
   simp [calldataOf, ByteArray.size]
@@ -154,8 +153,6 @@ theorem readBytes_zero_32 (cd : ByteArray) :
   simp [ByteArray.readBytes, ByteArray.copySlice, ffi.ByteArray.zeroesNat, ByteArray.size]
   omega
 
-
-
 /-- For 32 bytes, `shr(224, word)` keeps the value of the first 4. -/
 theorem fromBytes'_reverse_div (l : List UInt8) (h : l.length = 32) :
     fromBytes' l.reverse / 2 ^ 224 = fromBytes' (l.take 4).reverse := by
@@ -183,7 +180,7 @@ theorem selector_eq (cd : ByteArray) (h : 4 ≤ cd.size) :
     List.take_append_of_le_length (by rw [Array.length_toList]; exact h)]
   rfl
 
-
+/-- A selector fits in 4 bytes. -/
 theorem selectorOf_lt (cd : ByteArray) : selectorOf cd < 2 ^ 32 := by
   have h := fromBytes'_lt (cd.data.toList.take 4).reverse
   rw [List.length_reverse, List.length_take] at h

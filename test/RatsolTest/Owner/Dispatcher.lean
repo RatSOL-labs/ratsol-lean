@@ -11,18 +11,20 @@ Symbolic: the contract's storage `σ` (so the owner, and the upper 96 bits of sl
 the caller, the `setOwner` argument `n` and, where stated, `msg.value` and the whole calldata. The
 calldata is read through the general lemmas of `Ratsol.Abi.Calldata`. The fuel is 100.
 
-- `dispatcherValueReverts`: any `msg.value ≠ 0` reverts (`setOwner` is not payable).
-- `dispatcherDirtyAddressReverts`: an argument word with a bit set above bit 159 reverts.
+- `dispatcherValueReverts`: a `setOwner` call with any `msg.value ≠ 0` reverts (it is not payable).
+- `dispatcherDirtyAddressReverts`: an argument word with a bit set above bit 159 reverts, even for the
+  owner.
 - `dispatcherNonOwnerReverts`: any caller other than the stored owner reverts, for any argument word
-  and any `msg.value`.
+  and any `msg.value`. It combines the two theorems above with `dispatcherNonOwnerRevertsClean`.
 - `dispatcherShortCalldataReverts`, `dispatcherUnknownSelectorReverts`: calldata shorter than 4 bytes,
   or with a selector other than `setOwner` and `owner`, reverts (any caller, value and bytes).
 - `dispatcherOwnerSets`: the stored owner's call with `msg.value = 0` and any clean address `n`
-  succeeds, and afterwards the stored owner is `n`; the upper 96 bits of slot 0 are preserved by the
-  masking, whatever they were. This includes `n = 0`, where the new word can be 0 and `sstore`
-  erases the slot.
-- `dispatcherOwnerGetter`: `owner()` with `msg.value = 0` returns the stored owner (as a 32-byte word),
-  for any caller.
+  succeeds, and afterwards the stored owner is `n`. This includes `n = 0`, where the new word can be
+  0 and `sstore` erases the slot.
+- `dispatcherOwnerSetsSlot`: the same call leaves the whole of slot 0 as the old upper 96 bits followed
+  by `n`, so the upper bits are kept.
+- `dispatcherOwnerGetter`: `owner()` with `msg.value = 0` returns exactly the 32-byte encoding of the
+  stored owner, for any caller.
 
 Control: `mutantDispatcherAnyoneSets` proves that in `OwnerBuggy` (the check removed) any caller
 sets the owner to any clean `n`, so `dispatcherNonOwnerReverts` depends on the check in the code.
@@ -124,7 +126,6 @@ theorem return_after_mstores (ms : MachineState) (hm : ms.memory.size = 0) (v : 
     (size_toByteArray _)
 
 /-! ## Theorems -/
-
 
 set_option maxRecDepth 200000 in
 set_option maxHeartbeats 4000000 in
