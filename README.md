@@ -47,15 +47,17 @@ A result counts as `PROVED` only if the theorem depends on Lean's standard axiom
 |---|---|
 | `Ratsol/Axioms.lean` | `#assert_proved`: fails the build unless a theorem satisfies the axiom policy |
 | `Ratsol/Yul/StepLemmas.lean` | One `rfl` lemma per supported opcode, unfolding EVMYulLean's `step` |
-| `Ratsol/Yul/UInt256.lean` | `simp` lemmas that evaluate `UInt256` operations on literals (comparisons, shifts, bitwise, add, sub, signed less-than) |
-| `Ratsol/Abi/Calldata.lean` | Static ABI calldata (`calldataOf`) and what a dispatcher reads from it for any argument: `calldatasize`, `calldataload(4)`, and the selector of any calldata of at least 4 bytes |
+| `Ratsol/Yul/UInt256.lean` | `simp` lemmas that evaluate `UInt256` operations on literals (comparisons, shifts, bitwise, add, sub, signed less-than), and small facts about words (`ofNat_toNat`, `sub_mod`) |
+| `Ratsol/Abi/Calldata.lean` | Static ABI calldata (`calldataOf`) and what a dispatcher reads from it for any argument: `calldatasize`, `calldataload(4)`, and the selector of any calldata of at least 4 bytes; the result of `solc`'s check that an address argument is clean |
 | `Ratsol/Yul/Storage.lean` | `Std.TransCmp` for the storage and account map comparators, so `simp` can read a slot back after `sstore` on symbolic storage; reading the same slot or any other slot after `sstore` of 0 (which erases the slot) |
 | `Ratsol/Yul/Memory.lean` | The return data of `mstore` followed by `return`: a word written to memory reads back as the same word. The bytes `keccak256(0, 64)` hashes after `mstore(0, k)` and `mstore(32, p)`, the way `solc` computes a mapping slot |
 | `Ratsol/Layout/Mapping.lean` | `mappingSlot p k`, the slot of `m[k]` for a mapping at slot `p`, and `MappingSlotsInjective`, the collision freedom of keccak256 that proofs about mappings take as a hypothesis (see "Assumption: keccak256" below) |
 | `Ratsol/Yul/Exec.lean` | `yul_exec` and `yul_exec [extra lemmas]`: one `simp` call that unfolds the interpreter and state operations |
+| `Ratsol/Yul/Harness.lean` | `txStateWith`: the state for one call to a contract at `contractAddr`, with any storage, caller, value and calldata; `callReverted` and `returnData` read the outcome |
+| `test/RatsolTest/Addresses.lean` | `alice` and `bob`, the callers in the concrete scenarios (the same addresses as the Foundry tests) |
 | `test/RatsolTest/Semantics/Switch.lean` | Regression proofs for the `switch` fix |
 | `test/RatsolTest/Semantics/Jumps.lean` | Regression proofs: a block stops after `break`, `continue` and `leave`, and a `switch` without `default` that matches nothing falls through |
-| `test/RatsolTest/Owner/Code.lean` | Owner's runtime Yul (and a mutant without the access check) plus a transaction harness |
+| `test/RatsolTest/Owner/Code.lean` | Owner's runtime Yul (and a mutant without the access check) and a concrete version of the transaction harness |
 | `test/RatsolTest/Owner/Scenarios.lean` | Seven concrete scenarios, the same as the Foundry tests in `ratsol-examples` |
 | `test/RatsolTest/Owner/AccessCheck.lean`, `AccessCheckAny.lean` | Proofs about the access-check fragment alone |
 | `test/RatsolTest/Owner/Dispatcher.lean` | Proofs about the whole runtime dispatcher (see below) |
