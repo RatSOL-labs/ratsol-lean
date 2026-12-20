@@ -14,7 +14,8 @@ Enough about EVMYulLean's memory for two patterns of `solc`'s output.
   in that form (`write_words_0`, `write_words_32`), so `keccak256(0, 64)` hashes exactly `k` and `p`
   (`read_words_64`). The writes at 0 and 32 land inside memory that already exists.
 
-General writes into the middle of memory, at any offset and length, are not covered.
+Not covered: writes of other lengths (`mstore8`, `calldatacopy`, ...), and 32-byte writes into
+memory that is not in one of the two shapes above.
 
 EVMYulLean keeps the byte conversion `toBytes'` and its round-trip lemma private, so they are opened
 here with `open private`.
