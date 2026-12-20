@@ -241,15 +241,24 @@ def check (body : List Stmt) (fns : Fns) : Except String Unit := do
   let calls := stmtsCalls body ++ (fns.map fun (_, f) => stmtsCalls f.body).flatten
   if let some f := calls.find? (· ∉ names) then .error s!"call of undefined function '{f}'"
 
-/-- The contract for a code block: function definitions go to the function table, the rest is the
-    dispatcher. -/
-def contract (code : List Cst.Stmt) : Except String YulContract := do
-  let (body, fns) ← stmts code
+/-- The dispatcher and the function definitions of a code block, in the order they are written. -/
+def code (c : List Cst.Stmt) : Except String (Stmt × Fns) := do
+  let (body, fns) ← stmts c
   check body fns
   let dispatcher := match body with
     | [s@(.Block _)] => s
     | ss => .Block ss
-  return { dispatcher, functions := fns.foldl (fun m (f, d) => m.insert f d) ∅ }
+  return (dispatcher, fns)
+
+/-- The function table with the definitions `fns`, inserted in order. -/
+def functionTable (fns : Fns) : Finmap (fun (_ : YulFunctionName) => FunctionDefinition) :=
+  fns.foldl (fun m (f, d) => m.insert f d) ∅
+
+/-- The contract for a code block: function definitions go to the function table, the rest is the
+    dispatcher. -/
+def contract (c : List Cst.Stmt) : Except String YulContract := do
+  let (dispatcher, fns) ← code c
+  return { dispatcher, functions := functionTable fns }
 
 end Lower
 
@@ -262,6 +271,11 @@ def Cst.Object.deployed (o : Cst.Object) : Except String Cst.Object :=
 /-- A Yul code block as a contract (see `Lower.contract`). -/
 def readContract (text : String) : Except String EvmYul.Yul.Ast.YulContract := do
   Lower.contract (← readBlock text)
+
+/-- The dispatcher and the function definitions of the runtime code in `solc`'s `irOptimized`
+    output (see `Lower.code`). -/
+def readRuntimeCode (text : String) : Except String (EvmYul.Yul.Ast.Stmt × Lower.Fns) := do
+  Lower.code (← (← readObject text).deployed).code
 
 /-- The runtime code of a contract, from `solc`'s `irOptimized` output. -/
 def readRuntime (text : String) : Except String EvmYul.Yul.Ast.YulContract := do
