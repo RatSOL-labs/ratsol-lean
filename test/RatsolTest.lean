@@ -17,3 +17,4 @@ import RatsolTest.Parser.RoundTrip
 import RatsolTest.Tactic.KernelRfl
 import RatsolTest.Parser.Lower
 import RatsolTest.Parser.Contracts
+import RatsolTest.Parser.DiffPrograms
