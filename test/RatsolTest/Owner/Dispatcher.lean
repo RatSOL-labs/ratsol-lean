@@ -15,6 +15,8 @@ the caller, the `setOwner` argument `n` and, where stated, `msg.value`. The call
 - `dispatcherDirtyAddressReverts`: an argument word with a bit set above bit 159 reverts.
 - `dispatcherNonOwnerReverts`: any caller other than the stored owner reverts, for any argument word
   and any `msg.value`.
+- `dispatcherShortCalldataReverts`, `dispatcherUnknownSelectorReverts`: calldata shorter than 4 bytes,
+  or with a selector other than `setOwner` and `owner`, reverts (any caller, value and bytes).
 - `dispatcherOwnerSets`: the stored owner's call with `msg.value = 0` and any clean address `n`
   succeeds, and afterwards the stored owner is `n`; the upper 96 bits of slot 0 are preserved by the
   masking, whatever they were. This includes `n = 0`, where the new word can be 0 and `sstore`
@@ -175,6 +177,41 @@ theorem dispatcherNonOwnerReverts (σ : Storage) (caller : AccountAddress) (valu
   · exact dispatcherValueReverts σ caller value n hv
 
 #assert_proved dispatcherNonOwnerReverts
+
+set_option maxRecDepth 200000 in
+set_option maxHeartbeats 4000000 in
+/-- Calldata shorter than 4 bytes has no selector: the call reverts, for any caller, value and bytes. -/
+theorem dispatcherShortCalldataReverts (σ : Storage) (caller : AccountAddress) (value : UInt256)
+    (cd : ByteArray) (h : cd.size < 4) :
+    callReverted (callDispatcher 100 .none (txStateWith ownerCode σ caller value cd)) = true := by
+  have hmod : cd.size % 2 ^ 256 = cd.size := Nat.mod_eq_of_lt (by omega)
+  have hlt : (cd.size < 4) = True := eq_true h
+  simp only [Nat.reducePow] at hmod
+  simp only [callReverted, callDispatcher, txStateWith, ownerCode]
+  yul_exec [hmod, hlt]
+
+#assert_proved dispatcherShortCalldataReverts
+
+set_option maxRecDepth 200000 in
+set_option maxHeartbeats 4000000 in
+/-- A selector that is neither `setOwner` nor `owner` reverts (the contract has no fallback), for any
+caller, value and calldata of at least 4 bytes. -/
+theorem dispatcherUnknownSelectorReverts (σ : Storage) (caller : AccountAddress) (value : UInt256)
+    (cd : ByteArray) (h4 : 4 ≤ cd.size) (hs : cd.size < 2 ^ 256)
+    (h1 : selectorOf cd ≠ selSetOwner) (h2 : selectorOf cd ≠ selOwner) :
+    callReverted (callDispatcher 100 .none (txStateWith ownerCode σ caller value cd)) = true := by
+  have hmod : cd.size % 2 ^ 256 = cd.size := Nat.mod_eq_of_lt hs
+  have hlt : (cd.size < 4) = False := eq_false (by omega)
+  have hsm : selectorOf cd % 2 ^ 256 = selectorOf cd :=
+    Nat.mod_eq_of_lt (Nat.lt_of_lt_of_le (selectorOf_lt cd) (by decide))
+  have h1' : (selSetOwner = selectorOf cd) = False := eq_false (Ne.symm h1)
+  have h2' : (selOwner = selectorOf cd) = False := eq_false (Ne.symm h2)
+  simp only [selSetOwner, selOwner] at h1' h2'
+  simp only [Nat.reducePow] at hmod hsm
+  simp only [callReverted, callDispatcher, txStateWith, ownerCode]
+  yul_exec [hmod, hlt, selector_eq cd h4, hsm, h1', h2', List.find?_cons, List.find?_nil]
+
+#assert_proved dispatcherUnknownSelectorReverts
 
 /-! ## Control: the mutant -/
 
