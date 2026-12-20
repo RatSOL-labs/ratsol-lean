@@ -32,7 +32,7 @@ lake build               # builds the library and checks every proof in test/
 lake exe ownerScenarios     # runs the Owner example's concrete scenarios
 lake exe receiverScenarios  # runs the Receiver example's concrete scenarios
 lake exe vaultScenarios     # runs the Vault example's concrete scenarios
-./difftest/run.sh           # differential test against the EVM (also needs Foundry and solc 0.8.26)
+./difftest/run.sh           # differential test against the EVM (also needs Foundry and solc 0.8.39)
 ```
 
 `lake build` fails if any proof stops checking or if a theorem marked with `#assert_proved` depends on an axiom outside the policy below.
@@ -47,15 +47,17 @@ A result counts as `PROVED` only if the theorem depends on Lean's standard axiom
 |---|---|
 | `Ratsol/Axioms.lean` | `#assert_proved`: fails the build unless a theorem satisfies the axiom policy |
 | `Ratsol/Yul/StepLemmas.lean` | One `rfl` lemma per supported opcode, unfolding EVMYulLean's `step` |
-| `Ratsol/Yul/UInt256.lean` | `simp` lemmas that evaluate `UInt256` operations on literals (comparisons, shifts, bitwise, add, sub, signed less-than) |
-| `Ratsol/Abi/Calldata.lean` | Static ABI calldata (`calldataOf`) and what a dispatcher reads from it for any argument: `calldatasize`, `calldataload(4)`, and the selector of any calldata of at least 4 bytes |
+| `Ratsol/Yul/UInt256.lean` | `simp` lemmas that evaluate `UInt256` operations on literals (comparisons, shifts, bitwise, add, sub, signed less-than), and small facts about words (`ofNat_toNat`, `sub_mod`) |
+| `Ratsol/Abi/Calldata.lean` | Static ABI calldata (`calldataOf`) and what a dispatcher reads from it for any argument: `calldatasize`, `calldataload(4)`, and the selector of any calldata of at least 4 bytes; the result of `solc`'s check that an address argument is clean |
 | `Ratsol/Yul/Storage.lean` | `Std.TransCmp` for the storage and account map comparators, so `simp` can read a slot back after `sstore` on symbolic storage; reading the same slot or any other slot after `sstore` of 0 (which erases the slot) |
 | `Ratsol/Yul/Memory.lean` | The return data of `mstore` followed by `return`: a word written to memory reads back as the same word. The bytes `keccak256(0, 64)` hashes after `mstore(0, k)` and `mstore(32, p)`, the way `solc` computes a mapping slot |
 | `Ratsol/Layout/Mapping.lean` | `mappingSlot p k`, the slot of `m[k]` for a mapping at slot `p`, and `MappingSlotsInjective`, the collision freedom of keccak256 that proofs about mappings take as a hypothesis (see "Assumption: keccak256" below) |
 | `Ratsol/Yul/Exec.lean` | `yul_exec` and `yul_exec [extra lemmas]`: one `simp` call that unfolds the interpreter and state operations |
+| `Ratsol/Yul/Harness.lean` | `txStateWith`: the state for one call to a contract at `contractAddr`, with any storage, caller, value and calldata; `callReverted` and `returnData` read the outcome |
+| `test/RatsolTest/Addresses.lean` | `alice` and `bob`, the callers in the concrete scenarios (the same addresses as the Foundry tests) |
 | `test/RatsolTest/Semantics/Switch.lean` | Regression proofs for the `switch` fix |
 | `test/RatsolTest/Semantics/Jumps.lean` | Regression proofs: a block stops after `break`, `continue` and `leave`, and a `switch` without `default` that matches nothing falls through |
-| `test/RatsolTest/Owner/Code.lean` | Owner's runtime Yul (and a mutant without the access check) plus a transaction harness |
+| `test/RatsolTest/Owner/Code.lean` | Owner's runtime Yul (and a mutant without the access check) and a concrete version of the transaction harness |
 | `test/RatsolTest/Owner/Scenarios.lean` | Seven concrete scenarios, the same as the Foundry tests in `ratsol-examples` |
 | `test/RatsolTest/Owner/AccessCheck.lean`, `AccessCheckAny.lean` | Proofs about the access-check fragment alone |
 | `test/RatsolTest/Owner/Dispatcher.lean` | Proofs about the whole runtime dispatcher (see below) |
@@ -83,7 +85,7 @@ The fragment proofs (`AccessCheck*.lean`) cover the same check in isolation, wit
 Limits, stated plainly:
 - The fuel is fixed at 100.
 - The Yul was pasted by hand because there is no Yul parser yet (`scripts/check_yul.py ../ratsol-examples` confirms it still matches `solc`).
-- The example is compiled with `solc` 0.8.26. The MVP will pin one exact version, at least 0.8.30, and regenerate the Yul.
+- The examples are compiled with `solc` 0.8.39 and `evmVersion` cancun, pinned in `ratsol-examples/foundry.toml`. The EVM version is not `solc`'s default (osaka) because the fork models Cancun. Moving from 0.8.26 changed two things in the Yul: `memoryguard`'s argument is printed in decimal, and the selector guard became `gt(calldatasize(), 3)`. Of the 33 theorems, two broke (the short calldata cases of Owner and Vault), and each fix restated one hypothesis.
 - The proofs trust the semantics in the EVMYulLean fork. Writing them found one bug there (`switch` with a reverting `default`), fixed since tag `ratsol-v0.2`; testing the semantics found more (see below).
 
 ### Vault: a mapping, and slots computed with keccak256
@@ -101,7 +103,7 @@ Limits, stated plainly:
 - `dispatcherBalancesGetter` (`Getter.lean`): the getter `balances(a)` returns exactly the word at `mappingSlot 0 a`, so the slot the theorems call a balance is the one the contract reports.
 - Control `mutantWithdrawTooMuchWraps`: in the mutant without the balance check, withdrawing more than the balance succeeds and the balance wraps around. So `withdrawTooMuchReverts` depends on the check in the code.
 
-Limits, stated plainly: the same as for Owner (fixed fuel, hand-pasted Yul, `solc` 0.8.26). The `withdraw` theorems take well-formed calldata, exactly the selector and one word (`calldataOf`); calldata with extra bytes after the argument is not covered. `deposit` is only covered by the concrete scenarios.
+Limits, stated plainly: the same as for Owner (fixed fuel, hand-pasted Yul, one pinned `solc` version). The `withdraw` theorems take well-formed calldata, exactly the selector and one word (`calldataOf`); calldata with extra bytes after the argument is not covered. `deposit` is only covered by the concrete scenarios.
 
 ### Assumption: keccak256
 

@@ -1,5 +1,6 @@
 import RatsolTest.Vault.Code
 import Ratsol.Layout.Mapping
+import Ratsol.Abi.Calldata
 
 /-!
 # Vault example: concrete scenarios
@@ -12,7 +13,8 @@ compiled code. The Foundry tests compute the slot independently (`keccak256(abi.
 matching results also check `mappingSlot` against Solidity's layout.
 -/
 
-open EvmYul EvmYul.Yul EvmYul.Yul.Ast RatsolTest.Owner RatsolTest.Vault Ratsol.Abi Ratsol.Layout
+open EvmYul EvmYul.Yul EvmYul.Yul.Ast RatsolTest RatsolTest.Vault Ratsol.Abi Ratsol.Layout
+  Ratsol.Yul
 
 def check (failures : IO.Ref Nat) (name got expected : String) : IO Unit := do
   let ok := got = expected

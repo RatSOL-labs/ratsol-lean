@@ -17,7 +17,6 @@ The return data goes through memory: three words after the slot computation (`wr
 namespace RatsolTest.Vault
 
 open EvmYul EvmYul.Yul EvmYul.Yul.Ast Ratsol.UInt256 Ratsol.Abi Ratsol.Yul Ratsol.Layout
-  RatsolTest.Owner
 
 set_option maxRecDepth 200000 in
 set_option maxHeartbeats 4000000 in

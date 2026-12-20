@@ -64,31 +64,7 @@ theorem storedOwner_after_set {τ} (acc : Account τ) (w : UInt256) (b : Nat) (h
       = AccountAddress.ofUInt256 (UInt256.ofNat b) := by
   rw [Ratsol.Yul.Account.getD_find?_updateStorage, setLow160 w b hb]
 
-/-! ## The address argument
-
-`solc` checks that the argument is a clean address: `_2 := and(value, sub(shl(160, 1), 1))`, then
-`if iszero(eq(value, _2)) { revert(0, 0) }`. `yul_exec` evaluates powers of two to numerals before these
-facts can be used, so proofs restate them with `simp only [Nat.reducePow] at ...`. -/
-
-/-- Masking an argument word to 160 bits. -/
-theorem and_addr_mod (n : Nat) :
-    (n &&& 0xffffffffffffffffffffffffffffffffffffffff) % 2 ^ 256 = n % 2 ^ 160 := by
-  rw [show (0xffffffffffffffffffffffffffffffffffffffff : Nat) = 2 ^ 160 - 1 by decide,
-    Nat.and_two_pow_sub_one_eq_mod]
-  exact Nat.mod_eq_of_lt (Nat.lt_of_lt_of_le (Nat.mod_lt _ (by decide)) (by decide))
-
-/-- A clean address is unchanged by the mask. -/
-theorem and_addr_of_lt (n : Nat) (hn : n < 2 ^ 160) :
-    n &&& 0xffffffffffffffffffffffffffffffffffffffff = n := by
-  rw [show (0xffffffffffffffffffffffffffffffffffffffff : Nat) = 2 ^ 160 - 1 by decide,
-    Nat.and_two_pow_sub_one_eq_mod, Nat.mod_eq_of_lt hn]
-
 /-! ## Outcomes -/
-
-/-- `true` iff the call ended in `Revert`. -/
-def callReverted : Except EvmYul.Yul.Exception (EvmYul.Yul.State × List EvmYul.Literal) → Bool
-  | .error .Revert => true
-  | _ => false
 
 /-- The owner stored in the contract's slot 0 after the call; `none` if the call failed. -/
 def ownerAfter : Except EvmYul.Yul.Exception (EvmYul.Yul.State × List EvmYul.Literal) → Option AccountAddress
@@ -105,11 +81,6 @@ def slot0After : Except EvmYul.Yul.Exception (EvmYul.Yul.State × List EvmYul.Li
   | .ok (s, _) =>
       (s.toSharedState.accountMap.find? contractAddr).map
         (fun acc => (acc.storage.find? (UInt256.ofNat 0)).getD (UInt256.ofNat 0))
-  | _ => none
-
-/-- The return data, if the call returned (`return` halts with `YulHalt`). -/
-def returnData : Except EvmYul.Yul.Exception (EvmYul.Yul.State × List EvmYul.Literal) → Option ByteArray
-  | .error (.YulHalt s _) => some s.toSharedState.H_return
   | _ => none
 
 /-- `mstore(64, 0x80)`, `mstore(0x80, v)`, `return(0x80, 32)` from empty memory returns exactly the
@@ -230,10 +201,10 @@ theorem dispatcherShortCalldataReverts (σ : Storage) (caller : AccountAddress) 
     (cd : ByteArray) (h : cd.size < 4) :
     callReverted (callDispatcher 100 .none (txStateWith ownerCode σ caller value cd)) = true := by
   have hmod : cd.size % 2 ^ 256 = cd.size := Nat.mod_eq_of_lt (by omega)
-  have hlt : (cd.size < 4) = True := eq_true h
+  have hgt : (3 < cd.size) = False := eq_false (by omega)
   simp only [Nat.reducePow] at hmod
   simp only [callReverted, callDispatcher, txStateWith, ownerCode]
-  yul_exec [hmod, hlt]
+  yul_exec [hmod, hgt]
 
 #assert_proved dispatcherShortCalldataReverts
 
@@ -242,19 +213,17 @@ set_option maxHeartbeats 4000000 in
 /-- A selector that is neither `setOwner` nor `owner` reverts (the contract has no fallback), for any
 caller, value and calldata of at least 4 bytes. -/
 theorem dispatcherUnknownSelectorReverts (σ : Storage) (caller : AccountAddress) (value : UInt256)
-    (cd : ByteArray) (h4 : 4 ≤ cd.size) (hs : cd.size < 2 ^ 256)
+    (cd : ByteArray) (h4 : 4 ≤ cd.size)
     (h1 : selectorOf cd ≠ selSetOwner) (h2 : selectorOf cd ≠ selOwner) :
     callReverted (callDispatcher 100 .none (txStateWith ownerCode σ caller value cd)) = true := by
-  have hmod : cd.size % 2 ^ 256 = cd.size := Nat.mod_eq_of_lt hs
-  have hlt : (cd.size < 4) = False := eq_false (by omega)
   have hsm : selectorOf cd % 2 ^ 256 = selectorOf cd :=
     Nat.mod_eq_of_lt (Nat.lt_of_lt_of_le (selectorOf_lt cd) (by decide))
   have h1' : (selSetOwner = selectorOf cd) = False := eq_false (Ne.symm h1)
   have h2' : (selOwner = selectorOf cd) = False := eq_false (Ne.symm h2)
   simp only [selSetOwner, selOwner] at h1' h2'
-  simp only [Nat.reducePow] at hmod hsm
+  simp only [Nat.reducePow] at hsm
   simp only [callReverted, callDispatcher, txStateWith, ownerCode]
-  yul_exec [hmod, hlt, selector_eq cd h4, hsm, h1', h2', List.find?_cons, List.find?_nil]
+  yul_exec [selector_eq cd h4, hsm, h1', h2', List.find?_cons, List.find?_nil]
 
 #assert_proved dispatcherUnknownSelectorReverts
 

@@ -11,7 +11,7 @@ reverted, while the EVM stores 5 and succeeds. These theorems pin the corrected 
 
 namespace RatsolTest.Semantics
 
-open EvmYul EvmYul.Yul EvmYul.Yul.Ast RatsolTest.Owner
+open EvmYul EvmYul.Yul EvmYul.Yul.Ast RatsolTest.Owner Ratsol.Yul
 
 def matchingCaseRevertingDefault : Stmt := <s {
     switch 1

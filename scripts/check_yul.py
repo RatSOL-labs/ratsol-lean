@@ -5,7 +5,7 @@ Usage: python3 scripts/check_yul.py <path-to-ratsol-examples>
 
 Runs `forge inspect <contract> irOptimized` in ratsol-examples (which pins the solc version and
 options), takes the runtime object's code block, applies the documented manual edits (strip
-comments, replace `memoryguard(0x80)` by `0x80`), and compares it token by token with the Lean
+comments, replace `memoryguard(x)` by `x`), and compares it token by token with the Lean
 definition. Exits non-zero on any difference.
 """
 import pathlib
@@ -57,7 +57,7 @@ def solc_runtime(examples: pathlib.Path, target: str, obj: str) -> list[str]:
     runtime = out[re.search(obj, out).start():]
     code = block(runtime, runtime.index("code"))
     inner = block(code, 1)  # solc wraps the code in an extra block
-    return tokens(inner.replace("memoryguard(0x80)", "0x80"))
+    return tokens(re.sub(r"memoryguard\((\w+)\)", r"\1", inner))
 
 
 def lean_dispatcher(lean_file: pathlib.Path, name: str) -> list[str]:

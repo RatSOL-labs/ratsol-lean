@@ -1,4 +1,5 @@
 import RatsolTest.Receiver.Code
+import Ratsol.Abi.Calldata
 
 /-!
 # Receiver example: concrete scenarios

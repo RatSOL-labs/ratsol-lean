@@ -15,7 +15,7 @@ block; `difftest/` covers them inside loops and functions.
 
 namespace RatsolTest.Semantics
 
-open EvmYul EvmYul.Yul EvmYul.Yul.Ast RatsolTest.Owner
+open EvmYul EvmYul.Yul EvmYul.Yul.Ast RatsolTest.Owner Ratsol.Yul
 
 /-- The word in the contract's slot 0 after a statement that ended normally (0 if absent); `none` if
 it raised an exception or ended in `break`, `continue` or `leave`. -/

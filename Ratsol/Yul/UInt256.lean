@@ -39,6 +39,10 @@ theorem ext' {a b : UInt256} (h : a.val.val = b.val.val) : a = b := by
 theorem ofNat_mod (a : Nat) : UInt256.ofNat (a % 2 ^ 256) = UInt256.ofNat a :=
   ext' (by simp [val_ofNat])
 
+/-- Any word is the literal of its value; used to bring a symbolic word into `ofNat` form. -/
+theorem ofNat_toNat (a : UInt256) : UInt256.ofNat a.toNat = a :=
+  ext' (by rw [val_ofNat]; exact Nat.mod_eq_of_lt a.val.isLt)
+
 set_option linter.unusedSimpArgs false in
 @[simp] theorem lt_ofNat (a b : Nat) :
     (UInt256.ofNat a).lt (UInt256.ofNat b)
@@ -46,6 +50,12 @@ set_option linter.unusedSimpArgs false in
   unfold UInt256.lt UInt256.fromBool Bool.toUInt256
   have : (UInt256.ofNat a < UInt256.ofNat b) ↔ a % 2 ^ 256 < b % 2 ^ 256 := Iff.rfl
   by_cases h : a % 2 ^ 256 < b % 2 ^ 256 <;> simp [this, h]
+
+/-- `gt(a, b)` is `lt(b, a)`; stated with the operands in that order so it meets `lt_ofNat`'s form. -/
+@[simp] theorem gt_ofNat (a b : Nat) :
+    (UInt256.ofNat a).gt (UInt256.ofNat b)
+      = if b % 2 ^ 256 < a % 2 ^ 256 then UInt256.ofNat 1 else UInt256.ofNat 0 :=
+  lt_ofNat b a
 
 set_option linter.unusedSimpArgs false in
 @[simp] theorem eq_ofNat (a b : Nat) :
@@ -121,6 +131,10 @@ set_option linter.unusedSimpArgs false in
   show ((UInt256.size - (UInt256.ofNat b).val.val) + (UInt256.ofNat a).val.val) % UInt256.size = _
   rw [val_ofNat, val_ofNat, val_ofNat, size_eq, Nat.add_comm, Nat.mod_mod]
 
+/-- `sub(b, n)` for `n ≤ b`, as `sub_ofNat` leaves it. -/
+theorem sub_mod (b n : Nat) (h : n ≤ b) (hb : b < 2 ^ 256) : (b + (2 ^ 256 - n)) % 2 ^ 256 = b - n := by
+  omega
+
 /-- `iszero` of a comparison result: push it into both branches, where `isZero_ofNat` evaluates it. -/
 @[simp] theorem isZero_ite (p : Prop) [Decidable p] (a b : UInt256) :
     (if p then a else b).isZero = if p then a.isZero else b.isZero := by
@@ -158,6 +172,8 @@ theorem lor_val (w m : UInt256) : (UInt256.lor w m).val.val = w.val.val ||| m.va
 /-! Sanity checks: the lemmas evaluate typical `solc` constants. -/
 
 example : ((UInt256.ofNat 36).lt (UInt256.ofNat 4)).isZero = UInt256.ofNat 1 := by simp
+example : (UInt256.ofNat 36).gt (UInt256.ofNat 3) = UInt256.ofNat 1 := by simp
+example : (UInt256.ofNat 3).gt (UInt256.ofNat 3) = UInt256.ofNat 0 := by simp
 example : (flip UInt256.shiftLeft (UInt256.ofNat 160) (UInt256.ofNat 1)).sub (UInt256.ofNat 1)
     = UInt256.ofNat 0xffffffffffffffffffffffffffffffffffffffff := by simp [flip]
 example : (⟨0⟩ : UInt256) = UInt256.ofNat 0 := by simp

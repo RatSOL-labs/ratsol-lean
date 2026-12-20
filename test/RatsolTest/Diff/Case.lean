@@ -1,5 +1,5 @@
 import RatsolTest.Diff.Syntax
-import RatsolTest.Owner.Code
+import Ratsol.Yul.Harness
 
 /-!
 # Differential test cases: one Yul program, one transaction
@@ -11,9 +11,9 @@ the outcome together with the program text and the transaction, for the EVM side
 
 namespace RatsolTest.Diff
 
-open EvmYul EvmYul.Yul EvmYul.Yul.Ast RatsolTest.Owner Lean
+open EvmYul EvmYul.Yul EvmYul.Yul.Ast Ratsol.Yul Lean
 
-/-- The call made to the program. The contract lives at `RatsolTest.Owner.contractAddr` (`0xC0DE`). -/
+/-- The call made to the program. The contract lives at `Ratsol.Yul.contractAddr` (`0xC0DE`). -/
 structure Tx where
   caller : Nat := 0xCA11E2
   value : Nat := 0

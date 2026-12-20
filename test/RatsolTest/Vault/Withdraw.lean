@@ -1,5 +1,5 @@
 import RatsolTest.Vault.Code
-import RatsolTest.Owner.Dispatcher
+import Ratsol
 import Ratsol.Layout.Mapping
 import Ratsol.Yul.Memory
 
@@ -32,7 +32,6 @@ withdrawing more than the balance succeeds and wraps the balance around, so
 namespace RatsolTest.Vault
 
 open EvmYul EvmYul.Yul EvmYul.Yul.Ast Ratsol.UInt256 Ratsol.Abi Ratsol.Yul Ratsol.Layout
-  RatsolTest.Owner
 
 /-! ## Balances and outcomes -/
 
@@ -55,13 +54,6 @@ def slotAfter (k : UInt256) (r : Except EvmYul.Yul.Exception (EvmYul.Yul.State �
 def balanceAfter (a : AccountAddress)
     (r : Except EvmYul.Yul.Exception (EvmYul.Yul.State × List EvmYul.Literal)) : Option UInt256 :=
   slotAfter (mappingSlot (.ofNat 0) (.ofNat a.val)) r
-
-theorem ofNat_toNat (a : UInt256) : UInt256.ofNat a.toNat = a :=
-  ext' (by rw [val_ofNat]; exact Nat.mod_eq_of_lt a.val.isLt)
-
-/-- `sub(b, n)` for `n ≤ b`, as `yul_exec` leaves it. -/
-theorem sub_mod (b n : Nat) (h : n ≤ b) (hb : b < 2 ^ 256) : (b + (2 ^ 256 - n)) % 2 ^ 256 = b - n := by
-  omega
 
 /-- `yul_exec` with the memory and `keccak256` lemmas the slot computation needs. -/
 syntax (name := vaultExec) "vault_exec" " [" Lean.Parser.Tactic.simpArg,* "]" : tactic

@@ -1,30 +1,32 @@
-import RatsolTest.Owner.Code
+import EvmYul.Yul.YulNotation
+import Ratsol.Yul.Harness
+import RatsolTest.Addresses
 
 /-!
 # Receiver example: Yul code
 
 Runtime Yul (`irOptimized`) of `src/Receiver.sol` and `src/mutants/ReceiverBuggy.sol` in
-ratsol-examples, produced by `solc` 0.8.26 with the settings in that repository's `foundry.toml`, with
-the same two manual edits as the Owner example (`memoryguard(0x80)` replaced by `0x80`, comments
+ratsol-examples, produced by `solc` 0.8.39 with the settings in that repository's `foundry.toml`, with
+the same two manual edits as the Owner example (`memoryguard(128)` replaced by `128`, comments
 removed). `scripts/check_yul.py` checks that the code below still matches `solc`'s output.
 
 `solc` places `receive` (empty calldata) and `fallback` after the selector `switch`, which has no
 `default`. A call whose selector matches no case must therefore fall through the `switch` and run
 the statements after it.
 
-The transaction harness (`txStateWith`, `contractAddr`) is the one from the Owner example.
+The transaction harness (`txStateWith`, `contractAddr`) is `Ratsol.Yul.Harness`.
 -/
 
 namespace RatsolTest.Receiver
 
-open EvmYul EvmYul.Yul EvmYul.Yul.Ast RatsolTest.Owner
+open EvmYul EvmYul.Yul EvmYul.Yul.Ast Ratsol.Yul
 
 /-- Runtime object `Receiver_24_deployed`, default optimizer sequence. -/
 def receiverCode : YulContract :=
 { dispatcher := <s {
-    let _1 := 0x80
+    let _1 := 128
     mstore(64, _1)
-    if iszero(lt(calldatasize(), 4))
+    if gt(calldatasize(), 3)
     {
         switch shr(224, calldataload(0))
         case 0x6dbdf9db {
@@ -73,9 +75,9 @@ def receiverCode : YulContract :=
 /-- Runtime object `ReceiverBuggy_23_deployed`: the mutant whose `fallback` is payable. -/
 def receiverBuggyCode : YulContract :=
 { dispatcher := <s {
-    let _1 := 0x80
+    let _1 := 128
     mstore(64, _1)
-    if iszero(lt(calldatasize(), 4))
+    if gt(calldatasize(), 3)
     {
         switch shr(224, calldataload(0))
         case 0x6dbdf9db {

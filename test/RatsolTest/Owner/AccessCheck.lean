@@ -20,7 +20,7 @@ are in `RatsolTest.Owner.AccessCheckAny`.
 
 namespace RatsolTest.Owner
 
-open EvmYul EvmYul.Yul EvmYul.Yul.Ast
+open EvmYul EvmYul.Yul EvmYul.Yul.Ast Ratsol.Yul
 
 /-! ## Helper lemmas -/
 
