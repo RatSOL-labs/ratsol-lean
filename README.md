@@ -32,7 +32,7 @@ lake build               # builds the library and checks every proof in test/
 lake exe ownerScenarios     # runs the Owner example's concrete scenarios
 lake exe receiverScenarios  # runs the Receiver example's concrete scenarios
 lake exe vaultScenarios     # runs the Vault example's concrete scenarios
-./difftest/run.sh           # differential test against the EVM (also needs Foundry and solc 0.8.26)
+./difftest/run.sh           # differential test against the EVM (also needs Foundry and solc 0.8.39)
 ```
 
 `lake build` fails if any proof stops checking or if a theorem marked with `#assert_proved` depends on an axiom outside the policy below.
@@ -83,7 +83,7 @@ The fragment proofs (`AccessCheck*.lean`) cover the same check in isolation, wit
 Limits, stated plainly:
 - The fuel is fixed at 100.
 - The Yul was pasted by hand because there is no Yul parser yet (`scripts/check_yul.py ../ratsol-examples` confirms it still matches `solc`).
-- The example is compiled with `solc` 0.8.26. The MVP will pin one exact version, at least 0.8.30, and regenerate the Yul.
+- The examples are compiled with `solc` 0.8.39 and `evmVersion` cancun, pinned in `ratsol-examples/foundry.toml`. The EVM version is not `solc`'s default (osaka) because the fork models Cancun. Moving from 0.8.26 changed two things in the Yul: `memoryguard`'s argument is printed in decimal, and the selector guard became `gt(calldatasize(), 3)`. Of the 33 theorems, two broke (the short calldata cases of Owner and Vault), and each fix restated one hypothesis.
 - The proofs trust the semantics in the EVMYulLean fork. Writing them found one bug there (`switch` with a reverting `default`), fixed since tag `ratsol-v0.2`; testing the semantics found more (see below).
 
 ### Vault: a mapping, and slots computed with keccak256
@@ -101,7 +101,7 @@ Limits, stated plainly:
 - `dispatcherBalancesGetter` (`Getter.lean`): the getter `balances(a)` returns exactly the word at `mappingSlot 0 a`, so the slot the theorems call a balance is the one the contract reports.
 - Control `mutantWithdrawTooMuchWraps`: in the mutant without the balance check, withdrawing more than the balance succeeds and the balance wraps around. So `withdrawTooMuchReverts` depends on the check in the code.
 
-Limits, stated plainly: the same as for Owner (fixed fuel, hand-pasted Yul, `solc` 0.8.26). The `withdraw` theorems take well-formed calldata, exactly the selector and one word (`calldataOf`); calldata with extra bytes after the argument is not covered. `deposit` is only covered by the concrete scenarios.
+Limits, stated plainly: the same as for Owner (fixed fuel, hand-pasted Yul, one pinned `solc` version). The `withdraw` theorems take well-formed calldata, exactly the selector and one word (`calldataOf`); calldata with extra bytes after the argument is not covered. `deposit` is only covered by the concrete scenarios.
 
 ### Assumption: keccak256
 
