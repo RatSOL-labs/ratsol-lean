@@ -6,11 +6,11 @@ import Ratsol.Abi.Calldata
 # Owner example: Yul code and a transaction harness
 
 Runtime Yul (`irOptimized`) of `src/Owner.sol` and `src/mutants/OwnerBuggy.sol` in ratsol-examples,
-produced by `solc` 0.8.26 with the settings in that repository's `foundry.toml` (via-IR, optimizer on,
+produced by `solc` 0.8.39 with the settings in that repository's `foundry.toml` (via-IR, optimizer on,
 200 runs, default optimizer sequence, `evmVersion` cancun).
 
 Manual edits to the `solc` output, required until Ratsol has its own Yul parser:
-- `memoryguard(0x80)` replaced by `0x80` (EVMYulLean's notation does not support `memoryguard`);
+- `memoryguard(128)` replaced by `128` (EVMYulLean's notation does not support `memoryguard`);
 - source comments removed.
 
 `scripts/check_yul.py` checks that the code below is token-for-token identical to the current
@@ -27,9 +27,9 @@ open EvmYul EvmYul.Yul EvmYul.Yul.Ast Ratsol.Abi
 /-- Runtime object `Owner_30_deployed`, default optimizer sequence. -/
 def ownerCode : YulContract :=
 { dispatcher := <s {
-    let _1 := 0x80
+    let _1 := 128
     mstore(64, _1)
-    if iszero(lt(calldatasize(), 4))
+    if gt(calldatasize(), 3)
     {
         switch shr(224, calldataload(0))
         case 0x13af4035 {
@@ -57,9 +57,9 @@ def ownerCode : YulContract :=
 /-- Runtime object `OwnerBuggy_23_deployed`: the mutant without the access check. -/
 def ownerBuggyCode : YulContract :=
 { dispatcher := <s {
-    let _1 := 0x80
+    let _1 := 128
     mstore(64, _1)
-    if iszero(lt(calldatasize(), 4))
+    if gt(calldatasize(), 3)
     {
         switch shr(224, calldataload(0))
         case 0x13af4035 {
