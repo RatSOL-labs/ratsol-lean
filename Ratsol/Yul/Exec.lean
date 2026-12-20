@@ -17,6 +17,10 @@ dispatcher in a few seconds.
 
 namespace Ratsol.Yul
 
+/-- The default Yul state is `Ok` with default parts. `State.initcall` uses it, and `simp` does not
+unfold the `Inhabited` instance by itself. -/
+theorem State.default_eq : (default : EvmYul.Yul.State) = .Ok default default := rfl
+
 /-- `yul_exec` and `yul_exec [extra lemmas]`. Side conditions of the rewrite lemmas are closed by
 `decide` (e.g. `"value" ≠ "_2"` for `Finmap.lookup_insert_of_ne`: `simp`'s default discharger does not
 see through `Identifier`), or otherwise by `simp`. -/
@@ -39,7 +43,7 @@ macro_rules
     EvmYul.Yul.binaryStateOp, EvmYul.Yul.binaryMachineStateOp,
     EvmYul.State.sload, EvmYul.State.lookupAccount, EvmYul.State.addAccessedStorageKey,
     EvmYul.Account.lookupStorage, RBTree.RBMap.findD, GetElem.getElem, Finmap.lookup_insert,
-    GetElem?.getElem!, GetElem?.getElem?, decidableGetElem?,
+    GetElem?.getElem!, GetElem?.getElem?, decidableGetElem?, Ratsol.Yul.State.default_eq,
     Option.option,
     EvmYul.Yul.State.mkOk, EvmYul.Yul.State.setStore, EvmYul.Yul.State.reviveJump,
     EvmYul.Yul.State.overwrite?, EvmYul.Yul.callDispatcher, flip, EvmYul.State.calldataload,
