@@ -6,9 +6,9 @@ import Ratsol.Yul.UInt256
 # Comparators for storage and account maps
 
 EVMYulLean keeps storage in `RBTree.RBMap UInt256 UInt256 compare` and accounts in an `RBMap`
-keyed by `AccountAddress`. Batteries' lookup-after-insert lemmas (`RBMap.find?_insert` and friends)
-need `Std.TransCmp` for the comparator, which EVMYulLean does not provide. These instances let
-`simp` read a slot back after `sstore` on symbolic storage.
+keyed by `AccountAddress` (both from batteries-recycling). Its lookup-after-insert lemmas
+(`RBMap.find?_insert` and friends) need `Std.TransCmp` for the comparator, which EVMYulLean does not
+provide. These instances let `simp` read a slot back after `sstore` on symbolic storage.
 -/
 
 namespace Ratsol.Yul
