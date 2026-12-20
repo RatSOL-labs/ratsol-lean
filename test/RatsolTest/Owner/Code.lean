@@ -5,7 +5,7 @@ import Ratsol.Yul.Harness
 import RatsolTest.Addresses
 
 /-!
-# Owner example: Yul code and a transaction harness
+# Owner example: Yul code and concrete transactions
 
 Runtime Yul (`irOptimized`) of `src/Owner.sol` and `src/mutants/OwnerBuggy.sol` in ratsol-examples,
 produced by `solc` 0.8.39 with the settings in that repository's `foundry.toml` (via-IR, optimizer on,
