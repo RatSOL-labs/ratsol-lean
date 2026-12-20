@@ -20,7 +20,7 @@ sets the owner, so `dispatcherNonOwnerReverts` depends on the check in the code.
 
 namespace RatsolTest.Owner
 
-open EvmYul EvmYul.Yul EvmYul.Yul.Ast Ratsol.UInt256
+open EvmYul EvmYul.Yul EvmYul.Yul.Ast Ratsol.UInt256 Ratsol.Abi
 
 /-! ## The calldata of `setOwner(bob)` (kernel-checked by `rfl`) -/
 
