@@ -70,6 +70,25 @@ theorem storedOwner_after_set {τ} (acc : Account τ) (w : UInt256) (b : Nat)
   simp only [RBTree.RBMap.find?_insert, Std.ReflCmp.compare_self, ite_true, Option.getD_some]
   rw [setLow160 w b hb]
 
+/-! ## The address argument
+
+`solc` checks that the argument is a clean address: `_2 := and(value, sub(shl(160, 1), 1))`, then
+`if iszero(eq(value, _2)) { revert(0, 0) }`. `yul_exec` evaluates powers of two to numerals before these
+facts can be used, so proofs restate them with `simp only [Nat.reducePow] at ...`. -/
+
+/-- Masking an argument word to 160 bits. -/
+theorem and_addr_mod (n : Nat) :
+    (n &&& 0xffffffffffffffffffffffffffffffffffffffff) % 2 ^ 256 = n % 2 ^ 160 := by
+  rw [show (0xffffffffffffffffffffffffffffffffffffffff : Nat) = 2 ^ 160 - 1 by decide,
+    Nat.and_two_pow_sub_one_eq_mod]
+  exact Nat.mod_eq_of_lt (Nat.lt_of_lt_of_le (Nat.mod_lt _ (by decide)) (by decide))
+
+/-- A clean address is unchanged by the mask. -/
+theorem and_addr_of_lt (n : Nat) (hn : n < 2 ^ 160) :
+    n &&& 0xffffffffffffffffffffffffffffffffffffffff = n := by
+  rw [show (0xffffffffffffffffffffffffffffffffffffffff : Nat) = 2 ^ 160 - 1 by decide,
+    Nat.and_two_pow_sub_one_eq_mod, Nat.mod_eq_of_lt hn]
+
 /-! ## Outcomes -/
 
 /-- `true` iff the call ended in `Revert`. -/
@@ -108,6 +127,37 @@ theorem dispatcherOwnerSets (σ : Storage) :
   exact storedOwner_after_set _ _ 0xB0B (by decide) (by decide)
 
 #assert_proved dispatcherOwnerSets
+
+set_option maxRecDepth 200000 in
+set_option maxHeartbeats 4000000 in
+/-- `setOwner` is not payable: with any `msg.value ≠ 0` the call reverts, whoever calls and whatever
+the argument. -/
+theorem dispatcherValueReverts (σ : Storage) (caller : AccountAddress) (value : UInt256) (n : Nat)
+    (hv : value ≠ UInt256.ofNat 0) :
+    callReverted (callDispatcher 100 .none
+      (txStateWith ownerCode σ caller value (calldataOf selSetOwner [n]))) = true := by
+  simp only [callReverted, callDispatcher, txStateWith, ownerCode, selSetOwner]
+  yul_exec [hv]
+
+#assert_proved dispatcherValueReverts
+
+set_option maxRecDepth 200000 in
+set_option maxHeartbeats 4000000 in
+/-- An argument word with a non-zero bit above bit 159 is not an address: the call reverts, whoever
+calls (the owner included). -/
+theorem dispatcherDirtyAddressReverts (σ : Storage) (caller : AccountAddress) (n : Nat)
+    (hn : n < 2 ^ 256) (hd : 2 ^ 160 ≤ n) :
+    callReverted (callDispatcher 100 .none
+      (txStateWith ownerCode σ caller ⟨0⟩ (calldataOf selSetOwner [n]))) = true := by
+  have h256 : n % 2 ^ 256 = n := Nat.mod_eq_of_lt hn
+  have hm := and_addr_mod
+  have hdirty : (n = n % 2 ^ 160) = False :=
+    eq_false fun h => absurd (h ▸ Nat.mod_lt n (by decide) : n < 2 ^ 160) (by omega)
+  simp only [Nat.reducePow] at h256 hm hdirty
+  simp only [callReverted, callDispatcher, txStateWith, ownerCode, selSetOwner]
+  yul_exec [h256, hm, hdirty]
+
+#assert_proved dispatcherDirtyAddressReverts
 
 /-! ## Control: the mutant -/
 
