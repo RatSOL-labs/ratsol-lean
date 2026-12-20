@@ -101,6 +101,9 @@ theorem uInt256OfByteArray_mk (l : List UInt8) :
 
 /-! ## Calldata with one static argument -/
 
+@[simp] theorem size_calldataOf_nil (sel : Nat) : (calldataOf sel []).size = 4 := by
+  simp [calldataOf, ByteArray.size]
+
 @[simp] theorem size_calldataOf_one (sel n : Nat) : (calldataOf sel [n]).size = 36 := by
   simp [calldataOf, ByteArray.size]
 

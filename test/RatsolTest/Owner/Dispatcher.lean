@@ -8,8 +8,8 @@ ABI decoding and its bounds and address-cleanliness checks, the access check, th
 `return`), not a fragment.
 
 Symbolic: the contract's storage `σ` (so the owner, and the upper 96 bits of slot 0, are arbitrary),
-the caller, the `setOwner` argument `n` and, where stated, `msg.value`. The calldata is
-`calldataOf selSetOwner [n]`, read through the general lemmas of `Ratsol.Abi.Calldata`. The fuel is 100.
+the caller, the `setOwner` argument `n` and, where stated, `msg.value` and the whole calldata. The
+calldata is read through the general lemmas of `Ratsol.Abi.Calldata`. The fuel is 100.
 
 - `dispatcherValueReverts`: any `msg.value ≠ 0` reverts (`setOwner` is not payable).
 - `dispatcherDirtyAddressReverts`: an argument word with a bit set above bit 159 reverts.
@@ -21,6 +21,8 @@ the caller, the `setOwner` argument `n` and, where stated, `msg.value`. The call
   succeeds, and afterwards the stored owner is `n`; the upper 96 bits of slot 0 are preserved by the
   masking, whatever they were. This includes `n = 0`, where the new word can be 0 and `sstore`
   erases the slot.
+- `dispatcherOwnerGetter`: `owner()` with `msg.value = 0` returns the stored owner (as a 32-byte word),
+  for any caller.
 
 Control: `mutantDispatcherAnyoneSets` proves that in `OwnerBuggy` (the check removed) any caller
 sets the owner to any clean `n`, so `dispatcherNonOwnerReverts` depends on the check in the code.
@@ -28,7 +30,7 @@ sets the owner to any clean `n`, so `dispatcherNonOwnerReverts` depends on the c
 
 namespace RatsolTest.Owner
 
-open EvmYul EvmYul.Yul EvmYul.Yul.Ast Ratsol.UInt256 Ratsol.Abi
+open EvmYul EvmYul.Yul EvmYul.Yul.Ast Ratsol.UInt256 Ratsol.Abi Ratsol.Yul
 
 /-! ## Storage after `sstore(0, or(and(sload(0), shl(160, 0xff..ff)), b))` -/
 
@@ -96,6 +98,25 @@ def ownerAfter : Except EvmYul.Yul.Exception (EvmYul.Yul.State × List EvmYul.Li
       (s.toSharedState.accountMap.find? contractAddr).map (fun acc => storedOwner acc.storage)
   | .ok (s, _) => (s.toSharedState.accountMap.find? contractAddr).map (fun acc => storedOwner acc.storage)
   | _ => none
+
+/-- The word in the return data, if the call returned (`return` halts with `YulHalt`). -/
+def returnedWord : Except EvmYul.Yul.Exception (EvmYul.Yul.State × List EvmYul.Literal) → Option UInt256
+  | .error (.YulHalt s _) => some (uInt256OfByteArray s.toSharedState.H_return)
+  | _ => none
+
+/-- `mstore(64, 0x80)`, `mstore(0x80, v)`, `return(0x80, 32)` from empty memory returns `v`. -/
+theorem return_after_mstores (ms : MachineState) (hm : ms.memory.size = 0) (v : UInt256) :
+    uInt256OfByteArray
+      (((ms.mstore (UInt256.ofNat 64) (UInt256.ofNat 128)).mstore (UInt256.ofNat 128) v).evmReturn
+        (UInt256.ofNat 128) (UInt256.ofNat 32)).H_return = v := by
+  have h1 : (ms.mstore (UInt256.ofNat 64) (UInt256.ofNat 128)).memory.size = 96 := by
+    rw [mstore_memory _ _ _ (by simp [hm])]
+    simp [hm, ByteArray.size_append, size_zeroesNat, size_toByteArray]
+  rw [evmReturn_H_return, mstore_memory _ _ _ (by rw [h1]; simp)]
+  simp only [toNat_ofNat, Nat.reducePow, Nat.reduceMod]
+  rw [readWithPadding_append _ _ 128 (by simp [h1, ByteArray.size_append, size_zeroesNat])
+      (size_toByteArray _),
+    uInt256OfByteArray_toByteArray]
 
 /-! ## Theorems -/
 
@@ -212,6 +233,22 @@ theorem dispatcherUnknownSelectorReverts (σ : Storage) (caller : AccountAddress
   yul_exec [hmod, hlt, selector_eq cd h4, hsm, h1', h2', List.find?_cons, List.find?_nil]
 
 #assert_proved dispatcherUnknownSelectorReverts
+
+set_option maxRecDepth 200000 in
+set_option maxHeartbeats 4000000 in
+/-- The getter `owner()` returns the stored owner, for any caller, with `msg.value = 0`. -/
+theorem dispatcherOwnerGetter (σ : Storage) (caller : AccountAddress) :
+    returnedWord (callDispatcher 100 .none
+      (txStateWith ownerCode σ caller ⟨0⟩ (calldataOf selOwner [])))
+      = some (UInt256.ofNat (storedOwner σ).val) := by
+  have hsel : selectorOf (calldataOf selOwner []) = selOwner % 2 ^ 32 := selectorOf_calldataOf _ _
+  simp only [selOwner, Nat.reducePow, Nat.reduceMod] at hsel
+  simp only [returnedWord, callDispatcher, txStateWith, ownerCode, storedOwner]
+  yul_exec [selector_eq (calldataOf selOwner []) (by rw [size_calldataOf_nil]), hsel]
+  rw [masked_roundtrip]
+  exact return_after_mstores _ rfl _
+
+#assert_proved dispatcherOwnerGetter
 
 /-! ## Control: the mutant -/
 

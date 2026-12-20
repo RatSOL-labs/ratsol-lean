@@ -72,6 +72,9 @@ theorem readWithPadding_append (a b : ByteArray) (p : Nat) (ha : a.size = p) (hb
   rw [ByteArray.ext_iff]
   simp [ByteArray.size_append, hb, ffi.ByteArray.zeroesNat]
 
+theorem size_zeroesNat (n : Nat) : (ffi.ByteArray.zeroesNat n).size = n := by
+  simp [ffi.ByteArray.zeroesNat, ByteArray.size]
+
 /-- `mstore(p, v)` at or past the end of memory appends zeros up to `p`, then `v`'s 32 bytes. -/
 theorem mstore_memory (ms : MachineState) (p v : UInt256) (h : ms.memory.size ≤ p.toNat) :
     (ms.mstore p v).memory = ms.memory ++ ffi.ByteArray.zeroesNat (p.toNat - ms.memory.size) ++ v.toByteArray :=
