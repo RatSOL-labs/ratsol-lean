@@ -61,7 +61,7 @@ A result counts as `PROVED` only if the theorem depends on Lean's standard axiom
 | `test/RatsolTest/Owner/Dispatcher.lean` | Proofs about the whole runtime dispatcher (see below) |
 | `test/RatsolTest/Receiver/Code.lean`, `Scenarios.lean` | Runtime Yul of the Receiver example (`receive` and `fallback`) and its mutant, and eight concrete scenarios, the same as the Foundry tests in `ratsol-examples` |
 | `test/RatsolTest/Vault/Code.lean`, `Scenarios.lean` | Runtime Yul of the Vault example and its mutant, and nine concrete scenarios, the same as the Foundry tests in `ratsol-examples` |
-| `test/RatsolTest/Vault/Withdraw.lean`, `Getter.lean` | Proofs about Vault's whole runtime dispatcher (see below) |
+| `test/RatsolTest/Vault/Withdraw.lean`, `Getter.lean`, `Calldata.lean` | Proofs about Vault's whole runtime dispatcher (see below) |
 | `test/RatsolTest/Diff/` | The EVMYulLean side of the differential test: Yul programs with their source text (`<yul ... >`), and `lake exe yulDiff` |
 | `difftest/` | The EVM side of the differential test (see below) |
 | `scripts/check_yul.py` | Checks that the Owner, Receiver and Vault Yul in Lean is token-for-token identical to `solc`'s output in `ratsol-examples` (after the documented manual edits) |
@@ -97,10 +97,11 @@ Limits, stated plainly:
 - `withdrawKeepsOtherSlots`: the same call leaves every other storage slot as it was. No assumption about keccak256 is needed.
 - `withdrawKeepsOtherBalances`: the same call leaves every other user's balance as it was. This needs another user's slot to differ from the caller's, so the theorem takes `MappingSlotsInjective 1` as a hypothesis.
 - `withdrawValueReverts`: `withdraw` is not payable.
+- `dispatcherShortCalldataReverts`, `dispatcherUnknownSelectorReverts` (`Calldata.lean`): calldata shorter than 4 bytes, or with a selector that is none of the three functions, reverts (any caller, value and bytes).
 - `dispatcherBalancesGetter` (`Getter.lean`): the getter `balances(a)` returns exactly the word at `mappingSlot 0 a`, so the slot the theorems call a balance is the one the contract reports.
 - Control `mutantWithdrawTooMuchWraps`: in the mutant without the balance check, withdrawing more than the balance succeeds and the balance wraps around. So `withdrawTooMuchReverts` depends on the check in the code.
 
-Limits, stated plainly: the same as for Owner (fixed fuel, hand-pasted Yul, `solc` 0.8.26). `deposit` is only covered by the concrete scenarios.
+Limits, stated plainly: the same as for Owner (fixed fuel, hand-pasted Yul, `solc` 0.8.26). The `withdraw` theorems take well-formed calldata, exactly the selector and one word (`calldataOf`); calldata with extra bytes after the argument is not covered. `deposit` is only covered by the concrete scenarios.
 
 ### Assumption: keccak256
 
