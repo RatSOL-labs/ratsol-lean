@@ -29,6 +29,8 @@ macro "yul_exec" : tactic => `(tactic|
     EvmYul.Yul.binaryStateOp, EvmYul.Yul.binaryMachineStateOp,
     EvmYul.State.sload, EvmYul.State.lookupAccount, EvmYul.State.addAccessedStorageKey,
     EvmYul.Account.lookupStorage, Batteries.RBMap.findD, GetElem.getElem, Finmap.lookup_insert,
-    Option.option])
+    Option.option,
+    EvmYul.Yul.State.mkOk, EvmYul.Yul.State.setStore, EvmYul.Yul.State.reviveJump,
+    EvmYul.Yul.State.overwrite?, EvmYul.Yul.callDispatcher, flip, EvmYul.State.calldataload])
 
 end Ratsol.Yul

@@ -12,18 +12,18 @@ namespace RatsolTest.Owner
 
 open EvmYul EvmYul.Yul EvmYul.Yul.Ast
 
-/-- The 160-bit address mask as `solc` computes it: `sub(shl(160, 1), 1)`. -/
-abbrev addrMask : UInt256 :=
-  (flip UInt256.shiftLeft (UInt256.ofNat 160) (UInt256.ofNat 1)).sub (UInt256.ofNat 1)
+/-- The 160-bit address mask. `solc` computes it as `sub(shl(160, 1), 1)`; `yul_exec` evaluates that
+to this literal. -/
+abbrev addrMask : UInt256 := UInt256.ofNat 0xffffffffffffffffffffffffffffffffffffffff
 
 /-- The owner stored in slot 0 of `σ`: its low 160 bits. -/
 def storedOwner (σ : Storage) : AccountAddress :=
-  AccountAddress.ofUInt256 (UInt256.land ((σ.find? (UInt256.ofNat 0)).getD ⟨0⟩) addrMask)
+  AccountAddress.ofUInt256 (UInt256.land ((σ.find? (UInt256.ofNat 0)).getD (UInt256.ofNat 0)) addrMask)
 
 /-- `iszero(eq(caller, owner))` is non-zero when the caller is not the owner, for any owner word `w`. -/
 theorem checkFiresAny (a : AccountAddress) (w : UInt256)
     (h : a ≠ AccountAddress.ofUInt256 w) :
-    ¬ (((UInt256.ofNat a.val).eq w).isZero = ⟨0⟩) := by
+    ¬ (((UInt256.ofNat a.val).eq w).isZero = UInt256.ofNat 0) := by
   have hne : UInt256.ofNat a.val ≠ w := by
     intro e; apply h; rw [← ofUInt256_val a, e]
   simp [UInt256.eq, UInt256.isZero, hne]
@@ -41,7 +41,7 @@ theorem accessCheckRevertsAny (σ : Storage) (caller : AccountAddress) (value : 
 
 /-! ## Control: the owner passes, for any storage -/
 
-theorem addrMask_val : addrMask.val.val = 2 ^ 160 - 1 := by decide
+theorem addrMask_val : addrMask.val.val = 2 ^ 160 - 1 := rfl
 
 theorem land_val (w m : UInt256) : (UInt256.land w m).val.val = w.val.val &&& m.val.val := by
   simp only [UInt256.land, Fin.land, Fin.val_mk]
@@ -70,7 +70,7 @@ theorem masked_roundtrip (w : UInt256) :
 
 theorem checkPassesAny (w : UInt256) :
     ((UInt256.ofNat (AccountAddress.ofUInt256 (UInt256.land w addrMask)).val).eq
-      (UInt256.land w addrMask)).isZero = ⟨0⟩ := by
+      (UInt256.land w addrMask)).isZero = UInt256.ofNat 0 := by
   rw [masked_roundtrip]
   simp [UInt256.eq, UInt256.isZero]
   decide
@@ -83,5 +83,27 @@ theorem ownerPassesAny (σ : Storage) (value : UInt256) (calldata : ByteArray) :
   simp [find_account, checkPassesAny]
 
 #assert_proved ownerPassesAny
+
+/-! ## Concrete corollaries: owner = alice, caller = any number -/
+
+theorem storedOwner_alice :
+    storedOwner ((∅ : Storage).insert (UInt256.ofNat 0) (UInt256.ofNat alice))
+      = AccountAddress.ofUInt256 (UInt256.ofNat alice) := by
+  simp [storedOwner, find_slot0, flip, alice]
+
+theorem accessCheckReverts (c : Nat)
+    (hne : AccountAddress.ofUInt256 (.ofNat c) ≠ AccountAddress.ofUInt256 (.ofNat alice)) :
+    reverted (exec 50 accessCheck .none (txState ownerCode alice c 0 ByteArray.empty)) = true :=
+  accessCheckRevertsAny _ _ _ _ (by rw [storedOwner_alice]; exact hne)
+
+#assert_proved accessCheckReverts
+
+theorem ownerPasses :
+    reverted (exec 50 accessCheck .none (txState ownerCode alice alice 0 ByteArray.empty)) = false := by
+  unfold txState
+  rw [← storedOwner_alice]
+  exact ownerPassesAny _ _ _
+
+#assert_proved ownerPasses
 
 end RatsolTest.Owner

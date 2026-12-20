@@ -1,28 +1,136 @@
 import EvmYul.UInt256
 
 /-!
-# `UInt256` lemmas for `simp`
+# `UInt256` arithmetic on literals, for `simp`
 
-EVMYulLean's `DecidableEq UInt256` instance does not reduce inside `simp`, so equalities between
-literals such as `UInt256.ofNat 1 = UInt256.ofNat 2` would stay stuck. These lemmas turn them into
-`Nat` arithmetic that `simp` evaluates.
+EVMYulLean's `UInt256` operations do not reduce inside `simp` (its `DecidableEq` and `BEq` instances
+are opaque to it). These lemmas rewrite each operation on `UInt256.ofNat` arguments into `Nat`
+arithmetic modulo `2^256`, which `simp`'s `Nat` simprocs evaluate when the arguments are numerals.
+On symbolic arguments they do nothing.
+
+Note on precedence: `>>>`, `<<<`, `&&&`, `|||` bind tighter than `%`, so the statements bracket
+`(a % 2 ^ 256)` explicitly.
 -/
 
 namespace Ratsol.UInt256
 
 open EvmYul
 
-theorem size_eq : EvmYul.UInt256.size = 2 ^ 256 := rfl
+theorem size_eq : UInt256.size = 2 ^ 256 := rfl
+
+/-- `⟨0⟩`, `⟨1⟩`, ... as written in EVMYulLean become `UInt256.ofNat` literals, the normal form here.
+`no_index` is needed because `simp` does not match a variable against a raw numeral. -/
+@[simp] theorem mk_ofNat (n : Nat) : (UInt256.mk (no_index (OfNat.ofNat n)) : UInt256) = UInt256.ofNat n := rfl
+
+theorem val_ofNat (n : Nat) : (UInt256.ofNat n).val.val = n % 2 ^ 256 := rfl
+
+theorem ext' {a b : UInt256} (h : a.val.val = b.val.val) : a = b := by
+  cases a; cases b; simp only [UInt256.mk.injEq]; exact Fin.ext h
 
 @[simp] theorem ofNat_eq_ofNat (a b : Nat) :
-    UInt256.ofNat a = UInt256.ofNat b ↔ a % 2 ^ 256 = b % 2 ^ 256 := by
-  constructor
-  · intro h
-    have := congrArg (fun x : UInt256 => x.val.val) h
-    simpa [UInt256.ofNat, Id.run, Fin.ofNat, size_eq] using this
-  · intro h
-    simp only [UInt256.ofNat, Id.run, Fin.ofNat, UInt256.mk.injEq]
-    apply Fin.ext
-    simpa [size_eq] using h
+    UInt256.ofNat a = UInt256.ofNat b ↔ a % 2 ^ 256 = b % 2 ^ 256 :=
+  ⟨fun h => by simpa [val_ofNat] using congrArg (fun x : UInt256 => x.val.val) h,
+   fun h => ext' (by simpa [val_ofNat] using h)⟩
+
+/-- Not a `simp` lemma: the normal form keeps arguments reduced below `2^256`. -/
+theorem ofNat_mod (a : Nat) : UInt256.ofNat (a % 2 ^ 256) = UInt256.ofNat a :=
+  ext' (by simp [val_ofNat])
+
+set_option linter.unusedSimpArgs false in
+@[simp] theorem lt_ofNat (a b : Nat) :
+    (UInt256.ofNat a).lt (UInt256.ofNat b)
+      = if a % 2 ^ 256 < b % 2 ^ 256 then UInt256.ofNat 1 else UInt256.ofNat 0 := by
+  unfold UInt256.lt UInt256.fromBool Bool.toUInt256
+  have : (UInt256.ofNat a < UInt256.ofNat b) ↔ a % 2 ^ 256 < b % 2 ^ 256 := Iff.rfl
+  by_cases h : a % 2 ^ 256 < b % 2 ^ 256 <;> simp [this, h]
+
+set_option linter.unusedSimpArgs false in
+@[simp] theorem eq_ofNat (a b : Nat) :
+    (UInt256.ofNat a).eq (UInt256.ofNat b)
+      = if a % 2 ^ 256 = b % 2 ^ 256 then UInt256.ofNat 1 else UInt256.ofNat 0 := by
+  unfold UInt256.eq UInt256.fromBool Bool.toUInt256
+  by_cases h : a % 2 ^ 256 = b % 2 ^ 256 <;> simp [h]
+
+@[simp] theorem isZero_ofNat (a : Nat) :
+    (UInt256.ofNat a).isZero = if a % 2 ^ 256 = 0 then UInt256.ofNat 1 else UInt256.ofNat 0 := by
+  unfold UInt256.isZero UInt256.fromBool Bool.toUInt256 UInt256.eq0
+  have hb : (UInt256.ofNat a == ⟨0⟩) = decide (a % 2 ^ 256 = 0) := by
+    show decide ((UInt256.ofNat a).val = (0 : Fin UInt256.size)) = _
+    congr 1
+    apply propext
+    rw [Fin.ext_iff, val_ofNat]
+    exact Iff.rfl
+  rw [hb]
+  by_cases h : a % 2 ^ 256 = 0
+  · rw [if_pos h]; simp only [decide_eq_true h, if_true]
+  · rw [if_neg h]; simp only [decide_eq_false h]; rfl
+
+@[simp] theorem shiftRight_ofNat (a s : Nat) :
+    (UInt256.ofNat a).shiftRight (UInt256.ofNat s)
+      = if 256 ≤ s % 2 ^ 256 then UInt256.ofNat 0 else UInt256.ofNat ((a % 2 ^ 256) >>> (s % 2 ^ 256)) := by
+  unfold UInt256.shiftRight
+  by_cases h : 256 ≤ s % 2 ^ 256
+  · rw [if_pos h, if_pos (show (UInt256.ofNat s).val ≥ 256 from by
+      show 256 ≤ (UInt256.ofNat s).val.val; rw [val_ofNat]; exact h)]
+    rfl
+  · rw [if_neg h, if_neg (show ¬ (UInt256.ofNat s).val ≥ 256 from by
+      show ¬ 256 ≤ (UInt256.ofNat s).val.val; rw [val_ofNat]; exact h)]
+    apply ext'
+    show ((UInt256.ofNat a).val.val >>> (UInt256.ofNat s).val.val) % UInt256.size = _
+    rw [val_ofNat, val_ofNat, val_ofNat, size_eq]
+
+@[simp] theorem shiftLeft_ofNat (a s : Nat) :
+    (UInt256.ofNat a).shiftLeft (UInt256.ofNat s)
+      = if 256 ≤ s % 2 ^ 256 then UInt256.ofNat 0 else UInt256.ofNat (((a % 2 ^ 256) <<< (s % 2 ^ 256)) % 2 ^ 256) := by
+  unfold UInt256.shiftLeft
+  by_cases h : 256 ≤ s % 2 ^ 256
+  · rw [if_pos h, if_pos (show (UInt256.ofNat s).val ≥ 256 from by
+      show 256 ≤ (UInt256.ofNat s).val.val; rw [val_ofNat]; exact h)]
+    rfl
+  · rw [if_neg h, if_neg (show ¬ (UInt256.ofNat s).val ≥ 256 from by
+      show ¬ 256 ≤ (UInt256.ofNat s).val.val; rw [val_ofNat]; exact h)]
+    apply ext'
+    show ((UInt256.ofNat a).val.val <<< (UInt256.ofNat s).val.val) % UInt256.size = _
+    rw [val_ofNat, val_ofNat, val_ofNat, size_eq, Nat.mod_mod]
+
+@[simp] theorem land_ofNat (a b : Nat) :
+    (UInt256.ofNat a).land (UInt256.ofNat b) = UInt256.ofNat ((a % 2 ^ 256) &&& (b % 2 ^ 256)) := by
+  apply ext'
+  show ((UInt256.ofNat a).val.val &&& (UInt256.ofNat b).val.val) % UInt256.size = _
+  rw [val_ofNat, val_ofNat, val_ofNat, size_eq]
+
+@[simp] theorem lor_ofNat (a b : Nat) :
+    (UInt256.ofNat a).lor (UInt256.ofNat b) = UInt256.ofNat ((a % 2 ^ 256) ||| (b % 2 ^ 256)) := by
+  apply ext'
+  show ((UInt256.ofNat a).val.val ||| (UInt256.ofNat b).val.val) % UInt256.size = _
+  rw [val_ofNat, val_ofNat, val_ofNat, size_eq]
+
+@[simp] theorem add_ofNat (a b : Nat) :
+    (UInt256.ofNat a).add (UInt256.ofNat b) = UInt256.ofNat ((a + b) % 2 ^ 256) := by
+  apply ext'
+  show ((UInt256.ofNat a).val.val + (UInt256.ofNat b).val.val) % UInt256.size = _
+  rw [val_ofNat, val_ofNat, val_ofNat, size_eq, ← Nat.add_mod, Nat.mod_mod]
+
+@[simp] theorem sub_ofNat (a b : Nat) :
+    (UInt256.ofNat a).sub (UInt256.ofNat b)
+      = UInt256.ofNat ((a % 2 ^ 256 + (2 ^ 256 - b % 2 ^ 256)) % 2 ^ 256) := by
+  apply ext'
+  show ((UInt256.size - (UInt256.ofNat b).val.val) + (UInt256.ofNat a).val.val) % UInt256.size = _
+  rw [val_ofNat, val_ofNat, val_ofNat, size_eq, Nat.add_comm, Nat.mod_mod]
+
+/-- `iszero` of a comparison result: push it into both branches, where `isZero_ofNat` evaluates it. -/
+@[simp] theorem isZero_ite (p : Prop) [Decidable p] (a b : UInt256) :
+    (if p then a else b).isZero = if p then a.isZero else b.isZero := by
+  split <;> rfl
+
+/-! Sanity checks: the lemmas evaluate typical `solc` constants. -/
+
+example : ((UInt256.ofNat 36).lt (UInt256.ofNat 4)).isZero = UInt256.ofNat 1 := by simp
+example : (flip UInt256.shiftLeft (UInt256.ofNat 160) (UInt256.ofNat 1)).sub (UInt256.ofNat 1)
+    = UInt256.ofNat 0xffffffffffffffffffffffffffffffffffffffff := by simp [flip]
+example : (⟨0⟩ : UInt256) = UInt256.ofNat 0 := by simp
+example : flip UInt256.shiftRight (UInt256.ofNat 224) (UInt256.ofNat (0x13af4035 * 2^224)) = UInt256.ofNat 0x13af4035 := by simp [flip]
+example : (flip UInt256.shiftLeft (UInt256.ofNat 160) (UInt256.ofNat 1)).sub (UInt256.ofNat 1) = UInt256.ofNat (2^160 - 1) := by simp [flip]
+example : (UInt256.ofNat 330252341 = UInt256.ofNat 0x8da5cb5b) = False := by simp
 
 end Ratsol.UInt256
