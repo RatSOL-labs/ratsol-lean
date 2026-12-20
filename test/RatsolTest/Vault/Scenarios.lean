@@ -1,5 +1,6 @@
 import RatsolTest.Vault.Code
 import Ratsol.Layout.Mapping
+import Ratsol.Abi.Calldata
 
 /-!
 # Vault example: concrete scenarios

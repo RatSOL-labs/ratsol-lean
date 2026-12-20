@@ -1,5 +1,5 @@
 import RatsolTest.Vault.Code
-import RatsolTest.Owner.Dispatcher
+import Ratsol
 import Ratsol.Layout.Mapping
 import Ratsol.Yul.Memory
 
@@ -32,7 +32,6 @@ withdrawing more than the balance succeeds and wraps the balance around, so
 namespace RatsolTest.Vault
 
 open EvmYul EvmYul.Yul EvmYul.Yul.Ast Ratsol.UInt256 Ratsol.Abi Ratsol.Yul Ratsol.Layout
-  RatsolTest.Owner
 
 /-! ## Balances and outcomes -/
 

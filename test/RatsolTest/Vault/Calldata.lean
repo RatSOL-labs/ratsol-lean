@@ -12,7 +12,7 @@ reverts, for any storage, caller, `msg.value` and calldata bytes:
 
 namespace RatsolTest.Vault
 
-open EvmYul EvmYul.Yul EvmYul.Yul.Ast Ratsol.UInt256 Ratsol.Abi Ratsol.Yul RatsolTest.Owner
+open EvmYul EvmYul.Yul EvmYul.Yul.Ast Ratsol.UInt256 Ratsol.Abi Ratsol.Yul
 
 set_option maxRecDepth 200000 in
 set_option maxHeartbeats 4000000 in

@@ -1,4 +1,6 @@
-import RatsolTest.Owner.Code
+import EvmYul.Yul.YulNotation
+import Ratsol.Yul.Harness
+import RatsolTest.Addresses
 
 /-!
 # Receiver example: Yul code
@@ -17,7 +19,7 @@ The transaction harness (`txStateWith`, `contractAddr`) is `Ratsol.Yul.Harness`.
 
 namespace RatsolTest.Receiver
 
-open EvmYul EvmYul.Yul EvmYul.Yul.Ast RatsolTest.Owner Ratsol.Yul
+open EvmYul EvmYul.Yul EvmYul.Yul.Ast Ratsol.Yul
 
 /-- Runtime object `Receiver_24_deployed`, default optimizer sequence. -/
 def receiverCode : YulContract :=
