@@ -3,10 +3,14 @@ open Lake DSL
 
 package «ratsol-lean» where
   leanOptions := #[⟨`autoImplicit, false⟩]
+  -- Mathlib is marked for the module system and these files are not modules yet; without this,
+  -- Lake warns once per Mathlib import in every module and the build traces grow very large.
+  allowNonModules := true
 
 -- Pinned Yul/EVM semantics: RatSOL-labs fork of Nethermind's EVMYulLean (Apache-2.0).
--- `ratsol-v0.2` = upstream 047f630 + kernel-provable zero padding + switch runs only the matching case.
-require evmyul from git "https://github.com/RatSOL-labs/EVMYulLean" @ "ratsol-v0.2"
+-- `ratsol-v0.3` = upstream 047f630 + kernel-provable zero padding + switch runs only the matching case
+-- + port to Lean and Mathlib v4.37.1.
+require evmyul from git "https://github.com/RatSOL-labs/EVMYulLean" @ "ratsol-v0.3"
 
 @[default_target]
 lean_lib Ratsol

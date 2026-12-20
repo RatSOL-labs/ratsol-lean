@@ -12,7 +12,7 @@ Everything that decides *what is proved* lives in Lean, so that every `PROVED` r
 
 | Path | Purpose |
 |---|---|
-| `Ratsol/Yul/` | Parser from `solc`'s Yul text to a Lean AST, and the bridge to the Yul/EVM semantics ([RatSOL-labs/EVMYulLean](https://github.com/RatSOL-labs/EVMYulLean), a pinned fork of Nethermind's [EVMYulLean](https://github.com/NethermindEth/EVMYulLean) taken from Apache-2.0 commit `047f630`, with two fixes: zero padding the Lean kernel can evaluate, and `switch` running only the matching case) |
+| `Ratsol/Yul/` | Parser from `solc`'s Yul text to a Lean AST, and the bridge to the Yul/EVM semantics ([RatSOL-labs/EVMYulLean](https://github.com/RatSOL-labs/EVMYulLean), a pinned fork of Nethermind's [EVMYulLean](https://github.com/NethermindEth/EVMYulLean) taken from Apache-2.0 commit `047f630`, with two fixes, zero padding the Lean kernel can evaluate and `switch` running only the matching case, and ported to Lean v4.37.1) |
 | `Ratsol/Abi/` | ABI encoding for the supported subset (function selectors, static argument encoding), cross-checked against `solc` |
 | `Ratsol/Layout/` | Solidity storage layout rules, cross-checked against `solc`'s storage layout, and per-compilation getter lemmas |
 | `Ratsol/Spec/` | Translation of the specification language into Lean theorem statements |
@@ -24,7 +24,7 @@ Everything that decides *what is proved* lives in Lean, so that every `PROVED` r
 
 ## Building
 
-Requires [elan](https://github.com/leanprover/elan). The Lean version is pinned in `lean-toolchain` (v4.22.0, matching the semantics dependency).
+Requires [elan](https://github.com/leanprover/elan). The Lean version is pinned in `lean-toolchain` (v4.37.1, matching the semantics dependency).
 
 ```bash
 lake exe cache get       # first time only: downloads the Mathlib build cache (dependencies are pinned in lake-manifest.json)
@@ -36,7 +36,7 @@ lake exe ownerScenarios  # runs the Owner example's concrete scenarios
 
 ## Axiom policy
 
-A result counts as `PROVED` only if the theorem depends on Lean's standard axioms (`propext`, `Classical.choice`, `Quot.sound`) and nothing else. `sorryAx` and `Lean.ofReduceBool` (native evaluation, used by `native_decide` and `bv_decide`, which trusts the Lean compiler) are rejected. `Ratsol/Axioms.lean` enforces this with `#assert_proved`, and `test/RatsolTest/AxiomPolicy.lean` checks that it really rejects both.
+A result counts as `PROVED` only if the theorem depends on Lean's standard axioms (`propext`, `Classical.choice`, `Quot.sound`) and nothing else. `sorryAx` and native evaluation (which trusts the Lean compiler) are rejected: `native_decide` and `bv_decide` record it as an auxiliary axiom added for each use (older Lean versions used `Lean.ofReduceBool`). `Ratsol/Axioms.lean` enforces this with `#assert_proved`, and `test/RatsolTest/AxiomPolicy.lean` checks that it really rejects `sorry`, `native_decide` and `bv_decide`.
 
 ## What exists today
 
@@ -68,7 +68,7 @@ Limits, stated plainly:
 - The call is concrete: `setOwner(bob)` with `msg.value = 0` and fuel 100. A symbolic argument and value, and the `owner()` getter, are not covered yet.
 - The Yul was pasted by hand because there is no Yul parser yet (`scripts/check_owner_yul.py ../ratsol-examples` confirms it still matches `solc`).
 - The example is compiled with `solc` 0.8.26. The MVP will pin one exact version, at least 0.8.30, and regenerate the Yul.
-- The proofs trust the semantics in the EVMYulLean fork. Writing them found one bug there (`switch` with a reverting `default`), now fixed in tag `ratsol-v0.2`.
+- The proofs trust the semantics in the EVMYulLean fork. Writing them found one bug there (`switch` with a reverting `default`), fixed since tag `ratsol-v0.2`.
 
 ## Related repositories
 
