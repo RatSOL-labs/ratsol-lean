@@ -47,6 +47,12 @@ set_option linter.unusedSimpArgs false in
   have : (UInt256.ofNat a < UInt256.ofNat b) ↔ a % 2 ^ 256 < b % 2 ^ 256 := Iff.rfl
   by_cases h : a % 2 ^ 256 < b % 2 ^ 256 <;> simp [this, h]
 
+/-- `gt(a, b)` is `lt(b, a)`; stated with the operands in that order so it meets `lt_ofNat`'s form. -/
+@[simp] theorem gt_ofNat (a b : Nat) :
+    (UInt256.ofNat a).gt (UInt256.ofNat b)
+      = if b % 2 ^ 256 < a % 2 ^ 256 then UInt256.ofNat 1 else UInt256.ofNat 0 :=
+  lt_ofNat b a
+
 set_option linter.unusedSimpArgs false in
 @[simp] theorem eq_ofNat (a b : Nat) :
     (UInt256.ofNat a).eq (UInt256.ofNat b)
@@ -158,6 +164,8 @@ theorem lor_val (w m : UInt256) : (UInt256.lor w m).val.val = w.val.val ||| m.va
 /-! Sanity checks: the lemmas evaluate typical `solc` constants. -/
 
 example : ((UInt256.ofNat 36).lt (UInt256.ofNat 4)).isZero = UInt256.ofNat 1 := by simp
+example : (UInt256.ofNat 36).gt (UInt256.ofNat 3) = UInt256.ofNat 1 := by simp
+example : (UInt256.ofNat 3).gt (UInt256.ofNat 3) = UInt256.ofNat 0 := by simp
 example : (flip UInt256.shiftLeft (UInt256.ofNat 160) (UInt256.ofNat 1)).sub (UInt256.ofNat 1)
     = UInt256.ofNat 0xffffffffffffffffffffffffffffffffffffffff := by simp [flip]
 example : (⟨0⟩ : UInt256) = UInt256.ofNat 0 := by simp
