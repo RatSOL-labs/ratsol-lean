@@ -25,6 +25,11 @@ lean_exe ownerScenarios where
   root := `RatsolTest.Owner.Scenarios
   srcDir := "test"
 
+-- Concrete scenarios for the Receiver example, compared with the EVM in ratsol-examples.
+lean_exe receiverScenarios where
+  root := `RatsolTest.Receiver.Scenarios
+  srcDir := "test"
+
 -- Differential test: runs Yul programs on the semantics and prints the outcomes as JSON for
 -- `difftest/`, which replays them on the EVM.
 lean_exe yulDiff where
