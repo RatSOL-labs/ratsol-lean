@@ -5,3 +5,4 @@ import RatsolTest.Owner.AccessCheckAny
 import RatsolTest.Semantics.Switch
 import RatsolTest.Semantics.Jumps
 import RatsolTest.Owner.Dispatcher
+import RatsolTest.Vault.Code

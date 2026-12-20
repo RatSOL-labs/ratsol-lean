@@ -23,6 +23,9 @@ CASES = [  # (forge target, runtime object name pattern, Lean file, Lean definit
      TEST / "Receiver" / "Code.lean", "receiverCode"),
     ("src/mutants/ReceiverBuggy.sol:ReceiverBuggy", r'object "ReceiverBuggy_\d+_deployed"',
      TEST / "Receiver" / "Code.lean", "receiverBuggyCode"),
+    ("src/Vault.sol:Vault", r'object "Vault_\d+_deployed"', TEST / "Vault" / "Code.lean", "vaultCode"),
+    ("src/mutants/VaultBuggy.sol:VaultBuggy", r'object "VaultBuggy_\d+_deployed"',
+     TEST / "Vault" / "Code.lean", "vaultBuggyCode"),
 ]
 
 
