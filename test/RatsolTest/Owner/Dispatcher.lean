@@ -213,19 +213,17 @@ set_option maxHeartbeats 4000000 in
 /-- A selector that is neither `setOwner` nor `owner` reverts (the contract has no fallback), for any
 caller, value and calldata of at least 4 bytes. -/
 theorem dispatcherUnknownSelectorReverts (σ : Storage) (caller : AccountAddress) (value : UInt256)
-    (cd : ByteArray) (h4 : 4 ≤ cd.size) (hs : cd.size < 2 ^ 256)
+    (cd : ByteArray) (h4 : 4 ≤ cd.size)
     (h1 : selectorOf cd ≠ selSetOwner) (h2 : selectorOf cd ≠ selOwner) :
     callReverted (callDispatcher 100 .none (txStateWith ownerCode σ caller value cd)) = true := by
-  have hmod : cd.size % 2 ^ 256 = cd.size := Nat.mod_eq_of_lt hs
-  have hgt : (3 < cd.size) = True := eq_true (by omega)
   have hsm : selectorOf cd % 2 ^ 256 = selectorOf cd :=
     Nat.mod_eq_of_lt (Nat.lt_of_lt_of_le (selectorOf_lt cd) (by decide))
   have h1' : (selSetOwner = selectorOf cd) = False := eq_false (Ne.symm h1)
   have h2' : (selOwner = selectorOf cd) = False := eq_false (Ne.symm h2)
   simp only [selSetOwner, selOwner] at h1' h2'
-  simp only [Nat.reducePow] at hmod hsm
+  simp only [Nat.reducePow] at hsm
   simp only [callReverted, callDispatcher, txStateWith, ownerCode]
-  yul_exec [hmod, hgt, selector_eq cd h4, hsm, h1', h2', List.find?_cons, List.find?_nil]
+  yul_exec [selector_eq cd h4, hsm, h1', h2', List.find?_cons, List.find?_nil]
 
 #assert_proved dispatcherUnknownSelectorReverts
 
