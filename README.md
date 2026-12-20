@@ -48,6 +48,7 @@ A result counts as `PROVED` only if the theorem depends on Lean's standard axiom
 | `test/RatsolTest/Owner/Code.lean` | Owner's runtime Yul (and a mutant without the access check) plus a transaction harness |
 | `test/RatsolTest/Owner/Scenarios.lean` | Seven concrete scenarios, the same as the Foundry tests in `ratsol-examples` |
 | `test/RatsolTest/Owner/AccessCheck.lean` | `accessCheckReverts` and two controls (see below) |
+| `scripts/check_owner_yul.py` | Checks that the Owner Yul in Lean is token-for-token identical to `solc`'s output in `ratsol-examples` (after the documented manual edits) |
 
 ### First proof: Owner's access check
 
@@ -56,7 +57,7 @@ A result counts as `PROVED` only if the theorem depends on Lean's standard axiom
 - `ownerPasses`: when the caller is the owner, the fragment does not revert;
 - `mutantNonOwnerPasses`: in a mutant without the check, no caller reverts.
 
-Limits, stated plainly: only the caller is symbolic (storage, calldata, value and fuel are concrete), the proof covers a fragment rather than the whole dispatcher, and the Yul was pasted by hand because there is no Yul parser yet.
+Limits, stated plainly: only the caller is symbolic (storage, calldata, value and fuel are concrete), the proof covers a fragment rather than the whole dispatcher, and the Yul was pasted by hand because there is no Yul parser yet (`scripts/check_owner_yul.py ../ratsol-examples` confirms it still matches `solc`). The example is compiled with `solc` 0.8.26; the MVP will pin one exact version, at least 0.8.30, and regenerate the Yul.
 
 ## Related repositories
 

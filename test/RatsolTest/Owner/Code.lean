@@ -4,12 +4,16 @@ import EvmYul.Yul.YulNotation
 /-!
 # Owner example: Yul code and a transaction harness
 
-Runtime Yul of `Owner.sol` (see ratsol-examples), produced by `solc` 0.8.26 with
-`--via-ir --optimize --ir-optimized` (default optimizer sequence), and a mutant without the access check.
+Runtime Yul (`irOptimized`) of `src/Owner.sol` and `src/mutants/OwnerBuggy.sol` in ratsol-examples,
+produced by `solc` 0.8.26 with the settings in that repository's `foundry.toml` (via-IR, optimizer on,
+200 runs, default optimizer sequence, `evmVersion` cancun).
 
 Manual edits to the `solc` output, required until Ratsol has its own Yul parser:
 - `memoryguard(0x80)` replaced by `0x80` (EVMYulLean's notation does not support `memoryguard`);
 - source comments removed.
+
+`scripts/check_owner_yul.py` checks that the code below is token-for-token identical to the current
+`solc` output after these two edits.
 
 `txState` builds the state for one transaction: the contract with storage slot 0 set, a caller, a value,
 and calldata. `run` executes the dispatcher and summarises the outcome.
@@ -49,7 +53,7 @@ def ownerCode : YulContract :=
   } >,
   functions := ∅ }
 
-/-- Same contract with the access check removed (mutant). -/
+/-- Runtime object `OwnerBuggy_23_deployed`: the mutant without the access check. -/
 def ownerBuggyCode : YulContract :=
 { dispatcher := <s {
     let _1 := 0x80
@@ -63,8 +67,7 @@ def ownerBuggyCode : YulContract :=
             let value := calldataload(4)
             let _2 := and(value, sub(shl(160, 1), 1))
             if iszero(eq(value, _2)) { revert(0, 0) }
-            let _3 := sload(0)
-            sstore(0, or(and(_3, shl(160, 0xffffffffffffffffffffffff)), _2))
+            sstore(0, or(and(sload(0), shl(160, 0xffffffffffffffffffffffff)), _2))
             return(0, 0)
         }
         case 0x8da5cb5b {
