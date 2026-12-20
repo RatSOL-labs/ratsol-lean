@@ -1,0 +1,32 @@
+import Ratsol.Axioms
+
+/-!
+# Tests for the axiom policy checker
+
+`#assert_proved` must accept a proof that uses standard axioms only, and reject a proof that uses
+`sorry` or native evaluation. `#guard_msgs` fails the build if the messages differ from the expected ones.
+-/
+
+namespace RatsolTest.AxiomPolicy
+
+theorem viaKernel : 2 + 2 = 4 := by decide
+
+/-- info: RatsolTest.AxiomPolicy.viaKernel: PROVED (axioms: []) -/
+#guard_msgs in
+#assert_proved viaKernel
+
+/-- warning: declaration uses 'sorry' -/
+#guard_msgs in
+theorem viaSorry : 2 + 2 = 4 := by sorry
+
+/-- error: RatsolTest.AxiomPolicy.viaSorry: not PROVED, depends on disallowed axioms [sorryAx] -/
+#guard_msgs in
+#assert_proved viaSorry
+
+theorem viaNative : 2 + 2 = 4 := by native_decide
+
+/-- error: RatsolTest.AxiomPolicy.viaNative: not PROVED, depends on disallowed axioms [Lean.ofReduceBool] -/
+#guard_msgs in
+#assert_proved viaNative
+
+end RatsolTest.AxiomPolicy

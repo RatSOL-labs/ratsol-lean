@@ -1,0 +1,48 @@
+import EvmYul.Yul.Interpreter
+
+/-!
+# Per-opcode unfolding lemmas for the Yul semantics
+
+`EvmYul.step` is one large match over every opcode. Unfolding it whole inside `simp` times out,
+so each opcode used by the supported subset gets its own lemma, proved by `rfl`.
+The right-hand sides use the public `EvmYul.Yul.*` helpers, because the `dispatch*` helpers in
+EVMYulLean are private.
+-/
+
+namespace Ratsol.Yul
+
+open EvmYul EvmYul.Operation
+
+@[simp] theorem step_ADD : step (τ := .Yul) ADD none = Yul.execBinOp UInt256.add := rfl
+@[simp] theorem step_SUB : step (τ := .Yul) SUB none = Yul.execBinOp UInt256.sub := rfl
+@[simp] theorem step_LT : step (τ := .Yul) LT none = Yul.execBinOp UInt256.lt := rfl
+@[simp] theorem step_SLT : step (τ := .Yul) SLT none = Yul.execBinOp UInt256.slt := rfl
+@[simp] theorem step_EQ : step (τ := .Yul) EQ none = Yul.execBinOp UInt256.eq := rfl
+@[simp] theorem step_ISZERO : step (τ := .Yul) ISZERO none = Yul.execUnOp UInt256.isZero := rfl
+@[simp] theorem step_AND : step (τ := .Yul) AND none = Yul.execBinOp UInt256.land := rfl
+@[simp] theorem step_OR : step (τ := .Yul) OR none = Yul.execBinOp UInt256.lor := rfl
+@[simp] theorem step_NOT : step (τ := .Yul) NOT none = Yul.execUnOp UInt256.lnot := rfl
+@[simp] theorem step_SHL : step (τ := .Yul) SHL none = Yul.execBinOp (flip UInt256.shiftLeft) := rfl
+@[simp] theorem step_SHR : step (τ := .Yul) SHR none = Yul.execBinOp (flip UInt256.shiftRight) := rfl
+@[simp] theorem step_CALLER : step (τ := .Yul) CALLER none =
+    Yul.executionEnvOp (.ofNat ∘ Fin.val ∘ ExecutionEnv.source) := rfl
+@[simp] theorem step_CALLVALUE : step (τ := .Yul) CALLVALUE none =
+    Yul.executionEnvOp ExecutionEnv.weiValue := rfl
+@[simp] theorem step_CALLDATALOAD : step (τ := .Yul) CALLDATALOAD none =
+    Yul.unaryStateOp (λ s v ↦ (s, EvmYul.State.calldataload s v)) := rfl
+@[simp] theorem step_CALLDATASIZE : step (τ := .Yul) CALLDATASIZE none =
+    Yul.executionEnvOp (.ofNat ∘ ByteArray.size ∘ ExecutionEnv.calldata) := rfl
+@[simp] theorem step_MSTORE : step (τ := .Yul) MSTORE none =
+    Yul.binaryMachineStateOp MachineState.mstore := rfl
+@[simp] theorem step_SLOAD : step (τ := .Yul) SLOAD none = Yul.unaryStateOp EvmYul.State.sload := rfl
+@[simp] theorem step_SSTORE : step (τ := .Yul) SSTORE none = Yul.binaryStateOp EvmYul.State.sstore := rfl
+@[simp] theorem step_REVERT : step (τ := .Yul) REVERT none = λ s lits ↦
+    match Yul.binaryMachineStateOp MachineState.evmRevert s lits with
+    | .error e => .error e
+    | .ok (_, _) => .error (Yul.Exception.Revert) := rfl
+@[simp] theorem step_RETURN : step (τ := .Yul) RETURN none = λ s lits ↦
+    match Yul.binaryMachineStateOp MachineState.evmReturn s lits with
+    | .error e => .error e
+    | .ok (s, v) => .error (Yul.Exception.YulHalt s (v.getD ⟨1⟩)) := rfl
+
+end Ratsol.Yul
