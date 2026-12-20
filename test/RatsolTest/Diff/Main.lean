@@ -1,5 +1,6 @@
 import RatsolTest.Diff.ControlFlow
 import RatsolTest.Diff.Functions
+import RatsolTest.Diff.Arithmetic
 
 /-!
 # Differential test: the EVMYulLean side
@@ -12,7 +13,7 @@ transactions on the EVM and compares.
 open RatsolTest.Diff
 
 def allCases : List DiffCase :=
-  ControlFlow.cases ++ Functions.cases
+  ControlFlow.cases ++ Functions.cases ++ Arithmetic.cases
 
 def main : IO UInt32 := do
   let names := allCases.map (·.name)
