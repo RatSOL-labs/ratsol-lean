@@ -15,3 +15,4 @@ import RatsolTest.Parser.Parser
 import RatsolTest.Parser.Print
 import RatsolTest.Parser.RoundTrip
 import RatsolTest.Tactic.KernelRfl
+import RatsolTest.Parser.Lower

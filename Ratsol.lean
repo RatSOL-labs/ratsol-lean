@@ -13,3 +13,4 @@ import Ratsol.Yul.Lexer
 import Ratsol.Yul.Parser
 import Ratsol.Yul.Print
 import Ratsol.Yul.RoundTrip
+import Ratsol.Yul.Lower
