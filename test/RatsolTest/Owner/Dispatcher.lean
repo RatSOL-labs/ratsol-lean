@@ -64,25 +64,6 @@ theorem storedOwner_after_set {τ} (acc : Account τ) (w : UInt256) (b : Nat) (h
       = AccountAddress.ofUInt256 (UInt256.ofNat b) := by
   rw [Ratsol.Yul.Account.getD_find?_updateStorage, setLow160 w b hb]
 
-/-! ## The address argument
-
-`solc` checks that the argument is a clean address: `_2 := and(value, sub(shl(160, 1), 1))`, then
-`if iszero(eq(value, _2)) { revert(0, 0) }`. `yul_exec` evaluates powers of two to numerals before these
-facts can be used, so proofs restate them with `simp only [Nat.reducePow] at ...`. -/
-
-/-- Masking an argument word to 160 bits. -/
-theorem and_addr_mod (n : Nat) :
-    (n &&& 0xffffffffffffffffffffffffffffffffffffffff) % 2 ^ 256 = n % 2 ^ 160 := by
-  rw [show (0xffffffffffffffffffffffffffffffffffffffff : Nat) = 2 ^ 160 - 1 by decide,
-    Nat.and_two_pow_sub_one_eq_mod]
-  exact Nat.mod_eq_of_lt (Nat.lt_of_lt_of_le (Nat.mod_lt _ (by decide)) (by decide))
-
-/-- A clean address is unchanged by the mask. -/
-theorem and_addr_of_lt (n : Nat) (hn : n < 2 ^ 160) :
-    n &&& 0xffffffffffffffffffffffffffffffffffffffff = n := by
-  rw [show (0xffffffffffffffffffffffffffffffffffffffff : Nat) = 2 ^ 160 - 1 by decide,
-    Nat.and_two_pow_sub_one_eq_mod, Nat.mod_eq_of_lt hn]
-
 /-! ## Outcomes -/
 
 /-- The owner stored in the contract's slot 0 after the call; `none` if the call failed. -/
