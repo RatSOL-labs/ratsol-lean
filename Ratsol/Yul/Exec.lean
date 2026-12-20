@@ -39,6 +39,7 @@ macro_rules
     EvmYul.Yul.binaryStateOp, EvmYul.Yul.binaryMachineStateOp,
     EvmYul.State.sload, EvmYul.State.lookupAccount, EvmYul.State.addAccessedStorageKey,
     EvmYul.Account.lookupStorage, RBTree.RBMap.findD, GetElem.getElem, Finmap.lookup_insert,
+    GetElem?.getElem!, GetElem?.getElem?, decidableGetElem?,
     Option.option,
     EvmYul.Yul.State.mkOk, EvmYul.Yul.State.setStore, EvmYul.Yul.State.reviveJump,
     EvmYul.Yul.State.overwrite?, EvmYul.Yul.callDispatcher, flip, EvmYul.State.calldataload,
