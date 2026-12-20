@@ -16,6 +16,7 @@ open EvmYul EvmYul.Operation
 @[simp] theorem step_ADD : step (τ := .Yul) ADD none = Yul.execBinOp UInt256.add := rfl
 @[simp] theorem step_SUB : step (τ := .Yul) SUB none = Yul.execBinOp UInt256.sub := rfl
 @[simp] theorem step_LT : step (τ := .Yul) LT none = Yul.execBinOp UInt256.lt := rfl
+@[simp] theorem step_GT : step (τ := .Yul) GT none = Yul.execBinOp UInt256.gt := rfl
 @[simp] theorem step_SLT : step (τ := .Yul) SLT none = Yul.execBinOp UInt256.slt := rfl
 @[simp] theorem step_EQ : step (τ := .Yul) EQ none = Yul.execBinOp UInt256.eq := rfl
 @[simp] theorem step_ISZERO : step (τ := .Yul) ISZERO none = Yul.execUnOp UInt256.isZero := rfl
@@ -34,6 +35,8 @@ open EvmYul EvmYul.Operation
     Yul.executionEnvOp (.ofNat ∘ ByteArray.size ∘ ExecutionEnv.calldata) := rfl
 @[simp] theorem step_MSTORE : step (τ := .Yul) MSTORE none =
     Yul.binaryMachineStateOp MachineState.mstore := rfl
+@[simp] theorem step_KECCAK256 : step (τ := .Yul) KECCAK256 none =
+    Yul.binaryMachineStateOp' MachineState.keccak256 := rfl
 @[simp] theorem step_SLOAD : step (τ := .Yul) SLOAD none = Yul.unaryStateOp EvmYul.State.sload := rfl
 @[simp] theorem step_SSTORE : step (τ := .Yul) SSTORE none = Yul.binaryStateOp EvmYul.State.sstore := rfl
 @[simp] theorem step_REVERT : step (τ := .Yul) REVERT none = λ s lits ↦
