@@ -67,7 +67,7 @@ theorem storedOwner_after_set {τ} (acc : Account τ) (w : UInt256) (b : Nat)
     simp at this
     omega
   rw [Ratsol.Yul.Account.updateStorage_of_ne _ _ _ hne]
-  simp only [Batteries.RBMap.find?_insert, Std.ReflCmp.compare_self, if_true, Option.getD_some]
+  simp only [RBTree.RBMap.find?_insert, Std.ReflCmp.compare_self, ite_true, Option.getD_some]
   rw [setLow160 w b hb]
 
 /-! ## Outcomes -/

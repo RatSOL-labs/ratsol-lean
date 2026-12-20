@@ -62,18 +62,18 @@ set_option linter.unusedSimpArgs false in
     exact Iff.rfl
   rw [hb]
   by_cases h : a % 2 ^ 256 = 0
-  · rw [if_pos h]; simp only [decide_eq_true h, if_true]
-  · rw [if_neg h]; simp only [decide_eq_false h]; rfl
+  · rw [ite_eq_left h]; simp only [decide_eq_true h, ite_true]
+  · rw [ite_eq_right h]; simp only [decide_eq_false h]; rfl
 
 @[simp] theorem shiftRight_ofNat (a s : Nat) :
     (UInt256.ofNat a).shiftRight (UInt256.ofNat s)
       = if 256 ≤ s % 2 ^ 256 then UInt256.ofNat 0 else UInt256.ofNat ((a % 2 ^ 256) >>> (s % 2 ^ 256)) := by
   unfold UInt256.shiftRight
   by_cases h : 256 ≤ s % 2 ^ 256
-  · rw [if_pos h, if_pos (show (UInt256.ofNat s).val ≥ 256 from by
+  · rw [ite_eq_left h, ite_eq_left (show (UInt256.ofNat s).val ≥ 256 from by
       show 256 ≤ (UInt256.ofNat s).val.val; rw [val_ofNat]; exact h)]
     rfl
-  · rw [if_neg h, if_neg (show ¬ (UInt256.ofNat s).val ≥ 256 from by
+  · rw [ite_eq_right h, ite_eq_right (show ¬ (UInt256.ofNat s).val ≥ 256 from by
       show ¬ 256 ≤ (UInt256.ofNat s).val.val; rw [val_ofNat]; exact h)]
     apply ext'
     show ((UInt256.ofNat a).val.val >>> (UInt256.ofNat s).val.val) % UInt256.size = _
@@ -84,10 +84,10 @@ set_option linter.unusedSimpArgs false in
       = if 256 ≤ s % 2 ^ 256 then UInt256.ofNat 0 else UInt256.ofNat (((a % 2 ^ 256) <<< (s % 2 ^ 256)) % 2 ^ 256) := by
   unfold UInt256.shiftLeft
   by_cases h : 256 ≤ s % 2 ^ 256
-  · rw [if_pos h, if_pos (show (UInt256.ofNat s).val ≥ 256 from by
+  · rw [ite_eq_left h, ite_eq_left (show (UInt256.ofNat s).val ≥ 256 from by
       show 256 ≤ (UInt256.ofNat s).val.val; rw [val_ofNat]; exact h)]
     rfl
-  · rw [if_neg h, if_neg (show ¬ (UInt256.ofNat s).val ≥ 256 from by
+  · rw [ite_eq_right h, ite_eq_right (show ¬ (UInt256.ofNat s).val ≥ 256 from by
       show ¬ 256 ≤ (UInt256.ofNat s).val.val; rw [val_ofNat]; exact h)]
     apply ext'
     show ((UInt256.ofNat a).val.val <<< (UInt256.ofNat s).val.val) % UInt256.size = _

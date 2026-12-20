@@ -1,4 +1,5 @@
 import Ratsol.Axioms
+import Std.Tactic.BVDecide
 
 /-!
 # Tests for the axiom policy checker
@@ -15,7 +16,7 @@ theorem viaKernel : 2 + 2 = 4 := by decide
 #guard_msgs in
 #assert_proved viaKernel
 
-/-- warning: declaration uses 'sorry' -/
+/-- warning: declaration uses `sorry` -/
 #guard_msgs in
 theorem viaSorry : 2 + 2 = 4 := by sorry
 
@@ -23,10 +24,18 @@ theorem viaSorry : 2 + 2 = 4 := by sorry
 #guard_msgs in
 #assert_proved viaSorry
 
+-- `native_decide` adds an auxiliary axiom for each use that asserts the compiled evaluation's result.
 theorem viaNative : 2 + 2 = 4 := by native_decide
 
-/-- error: RatsolTest.AxiomPolicy.viaNative: not PROVED, depends on disallowed axioms [Lean.ofReduceBool] -/
+/-- error: RatsolTest.AxiomPolicy.viaNative: not PROVED, depends on disallowed axioms [RatsolTest.AxiomPolicy.viaNative._native.native_decide.ax_1_1] -/
 #guard_msgs in
 #assert_proved viaNative
+
+-- `bv_decide` checks the SAT solver's certificate by native evaluation and records it the same way.
+theorem viaBvDecide (x y : BitVec 16) : (x ^^^ y) + 2 * (x &&& y) = x + y := by bv_decide
+
+/-- error: RatsolTest.AxiomPolicy.viaBvDecide: not PROVED, depends on disallowed axioms [RatsolTest.AxiomPolicy.viaBvDecide._native.bv_decide.ax_1_5] -/
+#guard_msgs in
+#assert_proved viaBvDecide
 
 end RatsolTest.AxiomPolicy

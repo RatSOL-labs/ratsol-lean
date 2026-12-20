@@ -27,7 +27,7 @@ open EvmYul EvmYul.Yul EvmYul.Yul.Ast
 /-- RBMap lookup after inserting slot 0 into empty storage, with any stored value. The tree shape does
 not depend on the value, so `rfl` works. -/
 theorem find_slot0 (v : UInt256) :
-    (Batteries.RBMap.insert (∅ : Storage) (UInt256.ofNat 0) v).find? (UInt256.ofNat 0) = some v := rfl
+    (RBTree.RBMap.insert (∅ : Storage) (UInt256.ofNat 0) v).find? (UInt256.ofNat 0) = some v := rfl
 
 /-- An address survives the round trip through `UInt256`. -/
 theorem ofUInt256_val (a : AccountAddress) : AccountAddress.ofUInt256 (UInt256.ofNat a.val) = a := by
@@ -35,6 +35,7 @@ theorem ofUInt256_val (a : AccountAddress) : AccountAddress.ofUInt256 (UInt256.o
   unfold AccountAddress.size at ha
   apply Fin.ext
   simp [AccountAddress.ofUInt256, UInt256.ofNat, Id.run, Fin.ofNat, AccountAddress.size, UInt256.size]
+  omega
 
 /-! ## The fragment and its mutant -/
 
