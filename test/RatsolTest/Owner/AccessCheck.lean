@@ -35,6 +35,7 @@ theorem ofUInt256_val (a : AccountAddress) : AccountAddress.ofUInt256 (UInt256.o
   unfold AccountAddress.size at ha
   apply Fin.ext
   simp [AccountAddress.ofUInt256, UInt256.ofNat, Id.run, Fin.ofNat, AccountAddress.size, UInt256.size]
+  omega
 
 /-! ## The fragment and its mutant -/
 
