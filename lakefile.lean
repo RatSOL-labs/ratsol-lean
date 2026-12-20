@@ -24,3 +24,9 @@ lean_lib RatsolTest where
 lean_exe ownerScenarios where
   root := `RatsolTest.Owner.Scenarios
   srcDir := "test"
+
+-- Differential test: runs Yul programs on the semantics and prints the outcomes as JSON for
+-- `difftest/`, which replays them on the EVM.
+lean_exe yulDiff where
+  root := `RatsolTest.Diff.Main
+  srcDir := "test"
