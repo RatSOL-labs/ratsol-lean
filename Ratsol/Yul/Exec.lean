@@ -1,4 +1,5 @@
 import Ratsol.Yul.StepLemmas
+import Ratsol.Yul.UInt256
 
 /-!
 # `yul_exec`: symbolic execution by unfolding

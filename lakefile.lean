@@ -5,8 +5,8 @@ package «ratsol-lean» where
   leanOptions := #[⟨`autoImplicit, false⟩]
 
 -- Pinned Yul/EVM semantics: RatSOL-labs fork of Nethermind's EVMYulLean (Apache-2.0).
--- `ratsol-v0.1` = upstream 047f630 + kernel-provable zero padding.
-require evmyul from git "https://github.com/RatSOL-labs/EVMYulLean" @ "ratsol-v0.1"
+-- `ratsol-v0.2` = upstream 047f630 + kernel-provable zero padding + switch runs only the matching case.
+require evmyul from git "https://github.com/RatSOL-labs/EVMYulLean" @ "ratsol-v0.2"
 
 @[default_target]
 lean_lib Ratsol
