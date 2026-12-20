@@ -4,7 +4,7 @@ The trusted core of Ratsol, written in Lean 4.
 
 Ratsol aims to give Solidity smart contracts, including contracts written by AI, a machine-checked proof that they meet their specification. It verifies the Yul IR that `solc` produces (via-IR pipeline), without a new programming language and without replacing `solc`.
 
-> **Status:** early. There is no CLI or specification language yet. What works today: the Yul semantics dependency, per-opcode lemmas and a `yul_exec` tactic for symbolic execution, an axiom-policy checker, and a first machine-checked proof on the Owner example (see below).
+> **Status:** early. There is no CLI or specification language yet. What works today: the Yul semantics dependency, a `yul_exec` tactic for symbolic execution, an axiom-policy checker, and machine-checked proofs about the Owner example's whole runtime dispatcher, with symbolic storage and caller (see below).
 
 ## What lives here
 
@@ -12,7 +12,7 @@ Everything that decides *what is proved* lives in Lean, so that every `PROVED` r
 
 | Path | Purpose |
 |---|---|
-| `Ratsol/Yul/` | Parser from `solc`'s Yul text to a Lean AST, and the bridge to the Yul/EVM semantics ([RatSOL-labs/EVMYulLean](https://github.com/RatSOL-labs/EVMYulLean), a pinned fork of Nethermind's [EVMYulLean](https://github.com/NethermindEth/EVMYulLean) taken from Apache-2.0 commit `047f630`) |
+| `Ratsol/Yul/` | Parser from `solc`'s Yul text to a Lean AST, and the bridge to the Yul/EVM semantics ([RatSOL-labs/EVMYulLean](https://github.com/RatSOL-labs/EVMYulLean), a pinned fork of Nethermind's [EVMYulLean](https://github.com/NethermindEth/EVMYulLean) taken from Apache-2.0 commit `047f630`, with two fixes: zero padding the Lean kernel can evaluate, and `switch` running only the matching case) |
 | `Ratsol/Abi/` | ABI encoding for the supported subset (function selectors, static argument encoding), cross-checked against `solc` |
 | `Ratsol/Layout/` | Solidity storage layout rules, cross-checked against `solc`'s storage layout, and per-compilation getter lemmas |
 | `Ratsol/Spec/` | Translation of the specification language into Lean theorem statements |
@@ -44,20 +44,31 @@ A result counts as `PROVED` only if the theorem depends on Lean's standard axiom
 |---|---|
 | `Ratsol/Axioms.lean` | `#assert_proved`: fails the build unless a theorem satisfies the axiom policy |
 | `Ratsol/Yul/StepLemmas.lean` | One `rfl` lemma per supported opcode, unfolding EVMYulLean's `step` |
-| `Ratsol/Yul/Exec.lean` | `yul_exec`: unfolds the interpreter and state operations for symbolic execution of straight-line fragments |
+| `Ratsol/Yul/UInt256.lean` | `simp` lemmas that evaluate `UInt256` operations on literals (comparisons, shifts, bitwise, add, sub, signed less-than) |
+| `Ratsol/Yul/Storage.lean` | `Std.TransCmp` for the storage and account map comparators, so `simp` can read a slot back after `sstore` on symbolic storage |
+| `Ratsol/Yul/Exec.lean` | `yul_exec` and `yul_exec [extra lemmas]`: one `simp` call that unfolds the interpreter and state operations |
+| `test/RatsolTest/Semantics/Switch.lean` | Regression proofs for the `switch` fix |
 | `test/RatsolTest/Owner/Code.lean` | Owner's runtime Yul (and a mutant without the access check) plus a transaction harness |
 | `test/RatsolTest/Owner/Scenarios.lean` | Seven concrete scenarios, the same as the Foundry tests in `ratsol-examples` |
-| `test/RatsolTest/Owner/AccessCheck.lean` | `accessCheckReverts` and two controls (see below) |
+| `test/RatsolTest/Owner/AccessCheck.lean`, `AccessCheckAny.lean` | Proofs about the access-check fragment alone |
+| `test/RatsolTest/Owner/Dispatcher.lean` | Proofs about the whole runtime dispatcher (see below) |
 | `scripts/check_owner_yul.py` | Checks that the Owner Yul in Lean is token-for-token identical to `solc`'s output in `ratsol-examples` (after the documented manual edits) |
 
-### First proof: Owner's access check
+### Owner: proofs about the whole dispatcher
 
-`accessCheckReverts` proves that for **every** caller whose address differs from the stored owner, the access-check fragment of `setOwner` ends in `Revert`. Two controls prove the opposite outcomes, so the theorem cannot hold vacuously:
+`test/RatsolTest/Owner/Dispatcher.lean` runs Owner's complete runtime Yul: selector switch, `callvalue` check, ABI decoding with its bounds and address checks, the access check, the storage update, and `return`. The contract's storage and the caller are **symbolic**: the owner is whatever address sits in the low 160 bits of slot 0, and the upper 96 bits can be anything.
 
-- `ownerPasses`: when the caller is the owner, the fragment does not revert;
-- `mutantNonOwnerPasses`: in a mutant without the check, no caller reverts.
+- `dispatcherNonOwnerReverts`: every caller other than the stored owner gets `Revert`.
+- `dispatcherOwnerSets`: when the stored owner calls, the call succeeds and the stored owner becomes `bob` (the upper bits of slot 0 are preserved).
+- Control `mutantDispatcherAnyoneSets`: in the mutant without the check, **any** caller sets the owner. So `dispatcherNonOwnerReverts` depends on the check in the code; it is not true for trivial reasons.
 
-Limits, stated plainly: only the caller is symbolic (storage, calldata, value and fuel are concrete), the proof covers a fragment rather than the whole dispatcher, and the Yul was pasted by hand because there is no Yul parser yet (`scripts/check_owner_yul.py ../ratsol-examples` confirms it still matches `solc`). The example is compiled with `solc` 0.8.26; the MVP will pin one exact version, at least 0.8.30, and regenerate the Yul.
+The fragment proofs (`AccessCheck*.lean`) cover the same check in isolation, with the controls `ownerPassesAny` and `mutantNonOwnerPasses`.
+
+Limits, stated plainly:
+- The call is concrete: `setOwner(bob)` with `msg.value = 0` and fuel 100. A symbolic argument and value, and the `owner()` getter, are not covered yet.
+- The Yul was pasted by hand because there is no Yul parser yet (`scripts/check_owner_yul.py ../ratsol-examples` confirms it still matches `solc`).
+- The example is compiled with `solc` 0.8.26. The MVP will pin one exact version, at least 0.8.30, and regenerate the Yul.
+- The proofs trust the semantics in the EVMYulLean fork. Writing them found one bug there (`switch` with a reverting `default`), now fixed in tag `ratsol-v0.2`.
 
 ## Related repositories
 

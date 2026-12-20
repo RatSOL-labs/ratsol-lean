@@ -24,12 +24,8 @@ open EvmYul EvmYul.Yul EvmYul.Yul.Ast
 
 /-! ## Helper lemmas -/
 
-/-- RBMap lookup after inserting into an empty map, with a concrete key. The tree shape does not
-depend on the stored value, so `rfl` works for any `acc`. -/
-theorem find_account (acc : Account .Yul) :
-    (Batteries.RBMap.insert (∅ : AccountMap .Yul) contractAddr acc).find? contractAddr = some acc := rfl
-
-/-- Same for storage slot 0, with any stored value. -/
+/-- RBMap lookup after inserting slot 0 into empty storage, with any stored value. The tree shape does
+not depend on the value, so `rfl` works. -/
 theorem find_slot0 (v : UInt256) :
     (Batteries.RBMap.insert (∅ : Storage) (UInt256.ofNat 0) v).find? (UInt256.ofNat 0) = some v := rfl
 

@@ -123,6 +123,35 @@ set_option linter.unusedSimpArgs false in
     (if p then a else b).isZero = if p then a.isZero else b.isZero := by
   split <;> rfl
 
+/-- `not(a)`, as `(2^256 - 1) - a`, so `sub_ofNat` evaluates it on literals. -/
+@[simp] theorem lnot_eq (a : UInt256) : a.lnot = (UInt256.ofNat (2 ^ 256 - 1)).sub a := rfl
+
+/-- Signed less-than on literals, following `UInt256.sltBool` (two's complement, sign bit `2^255`). -/
+@[simp] theorem slt_ofNat (a b : Nat) :
+    (UInt256.ofNat a).slt (UInt256.ofNat b)
+      = if (if 2 ^ 255 ≤ a % 2 ^ 256 then (2 ^ 255 ≤ b % 2 ^ 256 → a % 2 ^ 256 < b % 2 ^ 256)
+            else (b % 2 ^ 256 < 2 ^ 255 ∧ a % 2 ^ 256 < b % 2 ^ 256))
+        then UInt256.ofNat 1 else UInt256.ofNat 0 := by
+  have hlt : (UInt256.ofNat a < UInt256.ofNat b) ↔ a % 2 ^ 256 < b % 2 ^ 256 := Iff.rfl
+  unfold UInt256.slt UInt256.fromBool Bool.toUInt256 UInt256.sltBool UInt256.toNat
+  rw [val_ofNat, val_ofNat]
+  simp only [hlt, ge_iff_le]
+  generalize a % 2 ^ 256 = x
+  generalize b % 2 ^ 256 = y
+  generalize (2 : Nat) ^ 255 = c
+  by_cases ha : c ≤ x <;> by_cases hb : c ≤ y <;> by_cases hxy : x < y <;>
+    simp [ha, hb, hxy]
+
+theorem land_val (w m : UInt256) : (UInt256.land w m).val.val = w.val.val &&& m.val.val := by
+  simp only [UInt256.land, Fin.land, Fin.val_mk]
+  exact Nat.mod_eq_of_lt (lt_of_le_of_lt Nat.and_le_left w.val.isLt)
+
+theorem lor_val (w m : UInt256) : (UInt256.lor w m).val.val = w.val.val ||| m.val.val := by
+  simp only [UInt256.lor, Fin.lor, Fin.val_mk]
+  have hw : w.val.val < 2 ^ 256 := w.val.isLt
+  have hm : m.val.val < 2 ^ 256 := m.val.isLt
+  exact Nat.mod_eq_of_lt (Nat.or_lt_two_pow hw hm)
+
 /-! Sanity checks: the lemmas evaluate typical `solc` constants. -/
 
 example : ((UInt256.ofNat 36).lt (UInt256.ofNat 4)).isZero = UInt256.ofNat 1 := by simp
@@ -132,5 +161,7 @@ example : (⟨0⟩ : UInt256) = UInt256.ofNat 0 := by simp
 example : flip UInt256.shiftRight (UInt256.ofNat 224) (UInt256.ofNat (0x13af4035 * 2^224)) = UInt256.ofNat 0x13af4035 := by simp [flip]
 example : (flip UInt256.shiftLeft (UInt256.ofNat 160) (UInt256.ofNat 1)).sub (UInt256.ofNat 1) = UInt256.ofNat (2^160 - 1) := by simp [flip]
 example : (UInt256.ofNat 330252341 = UInt256.ofNat 0x8da5cb5b) = False := by simp
+example : ((UInt256.ofNat 36).add (UInt256.ofNat 3).lnot).slt (UInt256.ofNat 32) = UInt256.ofNat 0 := by
+  simp
 
 end Ratsol.UInt256

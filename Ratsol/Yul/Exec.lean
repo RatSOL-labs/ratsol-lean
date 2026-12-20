@@ -1,5 +1,6 @@
 import Ratsol.Yul.StepLemmas
 import Ratsol.Yul.UInt256
+import Ratsol.Yul.Storage
 
 /-!
 # `yul_exec`: symbolic execution by unfolding
@@ -9,14 +10,23 @@ accessors, and the state operations used by the supported subset, using the per-
 `Ratsol.Yul.StepLemmas`. What remains is a goal about concrete or symbolic values that a follow-up
 `simp` with problem-specific lemmas can close.
 
-This is a single large `simp`. It works for straight-line fragments; a whole dispatcher exceeds
-Lean's recursion limits and needs staged execution (future work).
+This is a single `simp` call. With the literal arithmetic of `Ratsol.Yul.UInt256`, the decidable
+side conditions, and the `RBMap` comparators of `Ratsol.Yul.Storage`, it runs Owner's whole
+dispatcher in a few seconds.
 -/
 
 namespace Ratsol.Yul
 
-macro "yul_exec" : tactic => `(tactic|
-  simp [EvmYul.Yul.exec, EvmYul.Yul.eval, EvmYul.Yul.evalArgs, EvmYul.Yul.evalTail,
+/-- `yul_exec` and `yul_exec [extra lemmas]`. Side conditions of the rewrite lemmas are closed by
+`decide` (e.g. `"value" ≠ "_2"` for `Finmap.lookup_insert_of_ne`: `simp`'s default discharger does not
+see through `Identifier`), or otherwise by `simp`. -/
+syntax (name := yulExec) "yul_exec" : tactic
+syntax (name := yulExecWith) "yul_exec" " [" Lean.Parser.Tactic.simpArg,* "]" : tactic
+
+macro_rules
+  | `(tactic| yul_exec) => `(tactic| yul_exec [Option.option])
+  | `(tactic| yul_exec [$extra,*]) => `(tactic|
+      simp (disch := first | decide | simp) [$extra,*, EvmYul.Yul.exec, EvmYul.Yul.eval, EvmYul.Yul.evalArgs, EvmYul.Yul.evalTail,
     EvmYul.Yul.execPrimCall, EvmYul.Yul.evalPrimCall, EvmYul.Yul.primCall,
     EvmYul.Yul.reverse', EvmYul.Yul.cons', EvmYul.Yul.multifill', EvmYul.Yul.head',
     EvmYul.Yul.execSwitchCases,
@@ -31,6 +41,8 @@ macro "yul_exec" : tactic => `(tactic|
     EvmYul.Account.lookupStorage, Batteries.RBMap.findD, GetElem.getElem, Finmap.lookup_insert,
     Option.option,
     EvmYul.Yul.State.mkOk, EvmYul.Yul.State.setStore, EvmYul.Yul.State.reviveJump,
-    EvmYul.Yul.State.overwrite?, EvmYul.Yul.callDispatcher, flip, EvmYul.State.calldataload])
+    EvmYul.Yul.State.overwrite?, EvmYul.Yul.callDispatcher, flip, EvmYul.State.calldataload,
+    Finmap.lookup_insert_of_ne, Option.get!_some, Batteries.RBMap.find?_insert,
+    EvmYul.State.sstore, EvmYul.Yul.State.setState, EvmYul.State.setAccount, Batteries.RBMap.find!])
 
 end Ratsol.Yul

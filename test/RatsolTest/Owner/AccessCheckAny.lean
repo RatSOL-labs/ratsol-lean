@@ -5,7 +5,10 @@ import RatsolTest.Owner.AccessCheck
 
 Generalises `accessCheckReverts`: the storage `σ` is arbitrary, so the owner is whatever address is
 stored in the low 160 bits of slot 0 (any upper bits allowed), and the caller is any address.
-No `RBMap` reasoning is needed: `sload(0)` becomes the term `(σ.find? 0).getD 0`, which stays symbolic.
+In this fragment `sload(0)` simply becomes the term `(σ.find? 0).getD 0`, which stays symbolic.
+
+The concrete theorems `accessCheckReverts` (owner = alice, any caller number) and `ownerPasses` are
+corollaries. The proofs for the whole dispatcher are in `RatsolTest.Owner.Dispatcher`.
 -/
 
 namespace RatsolTest.Owner
@@ -35,7 +38,7 @@ theorem accessCheckRevertsAny (σ : Storage) (caller : AccountAddress) (value : 
     reverted (exec 50 accessCheck .none (txStateWith ownerCode σ caller value calldata)) = true := by
   simp only [reverted, accessCheck, txStateWith]
   yul_exec
-  simp [find_account, checkFiresAny _ _ hne]
+  simp [checkFiresAny _ _ hne]
 
 #assert_proved accessCheckRevertsAny
 
@@ -43,13 +46,9 @@ theorem accessCheckRevertsAny (σ : Storage) (caller : AccountAddress) (value : 
 
 theorem addrMask_val : addrMask.val.val = 2 ^ 160 - 1 := rfl
 
-theorem land_val (w m : UInt256) : (UInt256.land w m).val.val = w.val.val &&& m.val.val := by
-  simp only [UInt256.land, Fin.land, Fin.val_mk]
-  exact Nat.mod_eq_of_lt (lt_of_le_of_lt Nat.and_le_left w.val.isLt)
-
 /-- A masked word fits in 160 bits. -/
 theorem masked_lt (w : UInt256) : (UInt256.land w addrMask).val.val < 2 ^ 160 := by
-  rw [land_val, addrMask_val]
+  rw [Ratsol.UInt256.land_val, addrMask_val]
   exact Nat.and_lt_two_pow _ (by omega)
 
 /-- A word below `2^160` survives the round trip through `AccountAddress`. -/
@@ -80,7 +79,7 @@ theorem ownerPassesAny (σ : Storage) (value : UInt256) (calldata : ByteArray) :
     reverted (exec 50 accessCheck .none (txStateWith ownerCode σ (storedOwner σ) value calldata)) = false := by
   simp only [reverted, accessCheck, txStateWith, storedOwner]
   yul_exec
-  simp [find_account, checkPassesAny]
+  simp [checkPassesAny]
 
 #assert_proved ownerPassesAny
 
@@ -89,7 +88,7 @@ theorem ownerPassesAny (σ : Storage) (value : UInt256) (calldata : ByteArray) :
 theorem storedOwner_alice :
     storedOwner ((∅ : Storage).insert (UInt256.ofNat 0) (UInt256.ofNat alice))
       = AccountAddress.ofUInt256 (UInt256.ofNat alice) := by
-  simp [storedOwner, find_slot0, flip, alice]
+  simp [storedOwner, find_slot0, alice]
 
 theorem accessCheckReverts (c : Nat)
     (hne : AccountAddress.ofUInt256 (.ofNat c) ≠ AccountAddress.ofUInt256 (.ofNat alice)) :
