@@ -4,7 +4,7 @@ The trusted core of Ratsol, written in Lean 4.
 
 Ratsol aims to give Solidity smart contracts, including contracts written by AI, a machine-checked proof that they meet their specification. It verifies the Yul IR that `solc` produces (via-IR pipeline), without a new programming language and without replacing `solc`.
 
-> **Status:** early. There is no CLI or specification language yet. What works today: the Yul semantics dependency, a `yul_exec` tactic for symbolic execution, an axiom-policy checker, and machine-checked proofs about the Owner example's whole runtime dispatcher, with symbolic storage and caller (see below).
+> **Status:** early. There is no CLI or specification language yet. What works today: the Yul semantics dependency, a `yul_exec` tactic for symbolic execution, an axiom-policy checker, and machine-checked proofs about the whole runtime dispatcher of two examples, Owner and Vault (a mapping, so storage slots computed with keccak256), with symbolic storage and caller (see below).
 
 ## What lives here
 
@@ -31,6 +31,7 @@ lake exe cache get       # first time only: downloads the Mathlib build cache (d
 lake build               # builds the library and checks every proof in test/
 lake exe ownerScenarios     # runs the Owner example's concrete scenarios
 lake exe receiverScenarios  # runs the Receiver example's concrete scenarios
+lake exe vaultScenarios     # runs the Vault example's concrete scenarios
 ./difftest/run.sh           # differential test against the EVM (also needs Foundry and solc 0.8.26)
 ```
 
@@ -48,8 +49,9 @@ A result counts as `PROVED` only if the theorem depends on Lean's standard axiom
 | `Ratsol/Yul/StepLemmas.lean` | One `rfl` lemma per supported opcode, unfolding EVMYulLean's `step` |
 | `Ratsol/Yul/UInt256.lean` | `simp` lemmas that evaluate `UInt256` operations on literals (comparisons, shifts, bitwise, add, sub, signed less-than) |
 | `Ratsol/Abi/Calldata.lean` | Static ABI calldata (`calldataOf`) and what a dispatcher reads from it for any argument: `calldatasize`, `calldataload(4)`, and the selector of any calldata of at least 4 bytes |
-| `Ratsol/Yul/Storage.lean` | `Std.TransCmp` for the storage and account map comparators, so `simp` can read a slot back after `sstore` on symbolic storage; reading a slot after `sstore` of 0 (which erases it) |
-| `Ratsol/Yul/Memory.lean` | The return data of `mstore` followed by `return`: a word written to memory reads back as the same word |
+| `Ratsol/Yul/Storage.lean` | `Std.TransCmp` for the storage and account map comparators, so `simp` can read a slot back after `sstore` on symbolic storage; reading the same slot or any other slot after `sstore` of 0 (which erases the slot) |
+| `Ratsol/Yul/Memory.lean` | The return data of `mstore` followed by `return`: a word written to memory reads back as the same word. The bytes `keccak256(0, 64)` hashes after `mstore(0, k)` and `mstore(32, p)`, the way `solc` computes a mapping slot |
+| `Ratsol/Layout/Mapping.lean` | `mappingSlot p k`, the slot of `m[k]` for a mapping at slot `p`, and `MappingSlotsInjective`, the collision freedom of keccak256 that proofs about mappings take as a hypothesis (see "Assumption: keccak256" below) |
 | `Ratsol/Yul/Exec.lean` | `yul_exec` and `yul_exec [extra lemmas]`: one `simp` call that unfolds the interpreter and state operations |
 | `test/RatsolTest/Semantics/Switch.lean` | Regression proofs for the `switch` fix |
 | `test/RatsolTest/Semantics/Jumps.lean` | Regression proofs: a block stops after `break`, `continue` and `leave`, and a `switch` without `default` that matches nothing falls through |
@@ -58,9 +60,11 @@ A result counts as `PROVED` only if the theorem depends on Lean's standard axiom
 | `test/RatsolTest/Owner/AccessCheck.lean`, `AccessCheckAny.lean` | Proofs about the access-check fragment alone |
 | `test/RatsolTest/Owner/Dispatcher.lean` | Proofs about the whole runtime dispatcher (see below) |
 | `test/RatsolTest/Receiver/Code.lean`, `Scenarios.lean` | Runtime Yul of the Receiver example (`receive` and `fallback`) and its mutant, and eight concrete scenarios, the same as the Foundry tests in `ratsol-examples` |
+| `test/RatsolTest/Vault/Code.lean`, `Scenarios.lean` | Runtime Yul of the Vault example and its mutant, and nine concrete scenarios, the same as the Foundry tests in `ratsol-examples` |
+| `test/RatsolTest/Vault/Withdraw.lean`, `Getter.lean` | Proofs about Vault's whole runtime dispatcher (see below) |
 | `test/RatsolTest/Diff/` | The EVMYulLean side of the differential test: Yul programs with their source text (`<yul ... >`), and `lake exe yulDiff` |
 | `difftest/` | The EVM side of the differential test (see below) |
-| `scripts/check_yul.py` | Checks that the Owner and Receiver Yul in Lean is token-for-token identical to `solc`'s output in `ratsol-examples` (after the documented manual edits) |
+| `scripts/check_yul.py` | Checks that the Owner, Receiver and Vault Yul in Lean is token-for-token identical to `solc`'s output in `ratsol-examples` (after the documented manual edits) |
 
 ### Owner: proofs about the whole dispatcher
 
@@ -81,6 +85,28 @@ Limits, stated plainly:
 - The Yul was pasted by hand because there is no Yul parser yet (`scripts/check_yul.py ../ratsol-examples` confirms it still matches `solc`).
 - The example is compiled with `solc` 0.8.26. The MVP will pin one exact version, at least 0.8.30, and regenerate the Yul.
 - The proofs trust the semantics in the EVMYulLean fork. Writing them found one bug there (`switch` with a reverting `default`), fixed since tag `ratsol-v0.2`; testing the semantics found more (see below).
+
+### Vault: a mapping, and slots computed with keccak256
+
+`src/Vault.sol` in `ratsol-examples` keeps a balance per address in a `mapping(address => uint256)`: `deposit()` adds `msg.value` to the caller's balance, and `withdraw(amount)` checks the balance and subtracts. `withdraw` only debits the ledger; sending ether back would need an external call, which is outside the first supported subset. `solc` stores `balances[a]` at `keccak256(a, 0)` and computes that slot in Yul with `mstore(0, a)`, `mstore(32, 0)`, `keccak256(0, 64)`.
+
+`test/RatsolTest/Vault/Withdraw.lean` runs Vault's whole runtime dispatcher, including both slot computations of `withdraw`, with symbolic storage, caller and amount. The balance of `a` is the word at `mappingSlot 0 a`.
+
+- `withdrawTooMuchReverts`: withdrawing more than the caller's balance reverts, for any `msg.value`. No assumption about keccak256 is needed: the balance is read from the caller's slot, whatever that slot is.
+- `withdrawDebits`: withdrawing at most the balance, with `msg.value = 0`, succeeds and lowers the caller's balance by the amount (to 0, an erased slot, when everything is withdrawn).
+- `withdrawKeepsOtherSlots`: the same call leaves every other storage slot as it was. No assumption about keccak256 is needed.
+- `withdrawKeepsOtherBalances`: the same call leaves every other user's balance as it was. This needs another user's slot to differ from the caller's, so the theorem takes `MappingSlotsInjective 1` as a hypothesis.
+- `withdrawValueReverts`: `withdraw` is not payable.
+- `dispatcherBalancesGetter` (`Getter.lean`): the getter `balances(a)` returns exactly the word at `mappingSlot 0 a`, so the slot the theorems call a balance is the one the contract reports.
+- Control `mutantWithdrawTooMuchWraps`: in the mutant without the balance check, withdrawing more than the balance succeeds and the balance wraps around. So `withdrawTooMuchReverts` depends on the check in the code.
+
+Limits, stated plainly: the same as for Owner (fixed fuel, hand-pasted Yul, `solc` 0.8.26). `deposit` is only covered by the concrete scenarios.
+
+### Assumption: keccak256
+
+The semantics computes keccak256 with a C function that is opaque to the Lean kernel, so a proof knows nothing about its values. Proofs that need different keys to have different slots state what they assume as an explicit hypothesis, `MappingSlotsInjective n` (`Ratsol/Layout/Mapping.lean`): for address keys and mappings at slots below `n`, different (slot, key) pairs give different slots, and none of them is below `n`. No axiom is added, so the axiom policy is unchanged, and every theorem that relies on the assumption says so in its statement.
+
+The hypothesis is restricted on purpose. Stated for all inputs, or for 256-bit keys, it would be false for every function, and a theorem assuming it would hold for no reason. `slotsInjective_satisfiable` proves that some function does have the property as stated. Mappings with `uint256` keys will need a weaker form.
 
 ## Testing the semantics
 
