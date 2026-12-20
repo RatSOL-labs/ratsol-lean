@@ -1,0 +1,6 @@
+# Lake build output
+.lake/
+build/
+
+# macOS
+.DS_Store
