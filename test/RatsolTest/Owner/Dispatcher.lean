@@ -15,12 +15,13 @@ the caller, the `setOwner` argument `n` and, where stated, `msg.value`. The call
 - `dispatcherDirtyAddressReverts`: an argument word with a bit set above bit 159 reverts.
 - `dispatcherNonOwnerReverts`: any caller other than the stored owner reverts, for any argument word
   and any `msg.value`.
-- `dispatcherOwnerSets`: the stored owner's call with `msg.value = 0` and a clean address `n ≠ 0`
+- `dispatcherOwnerSets`: the stored owner's call with `msg.value = 0` and any clean address `n`
   succeeds, and afterwards the stored owner is `n`; the upper 96 bits of slot 0 are preserved by the
-  masking, whatever they were. (`n = 0` can erase the slot instead of writing it; not covered yet.)
+  masking, whatever they were. This includes `n = 0`, where the new word can be 0 and `sstore`
+  erases the slot.
 
 Control: `mutantDispatcherAnyoneSets` proves that in `OwnerBuggy` (the check removed) any caller
-sets the owner to any clean `n ≠ 0`, so `dispatcherNonOwnerReverts` depends on the check in the code.
+sets the owner to any clean `n`, so `dispatcherNonOwnerReverts` depends on the check in the code.
 -/
 
 namespace RatsolTest.Owner
@@ -44,24 +45,22 @@ theorem setLow160 (w : UInt256) (b : Nat) (hb : b < 2 ^ 160) :
   have h1 : 0xffffffffffffffffffffffffffffffffffffffff % 2 ^ 256 = 2 ^ 160 - 1 := by decide
   rw [h1, Nat.and_comm, Nat.and_two_pow_sub_one_eq_mod, Nat.mod_eq_of_lt hb]
 
-/-- After that `sstore`, the stored owner is `b`. -/
-theorem storedOwner_after_set {τ} (acc : Account τ) (w : UInt256) (b : Nat)
-    (hb : b < 2 ^ 160) (hb0 : b ≠ 0) :
+/-- After that `sstore`, the stored owner is `b`. If the new word is 0 (`b = 0` and the upper 96 bits
+were 0), `sstore` erases the slot, and an absent slot also reads as owner 0. -/
+theorem storedOwner_after_set {τ} (acc : Account τ) (w : UInt256) (b : Nat) (hb : b < 2 ^ 160) :
     AccountAddress.ofUInt256
       ((((acc.updateStorage (UInt256.ofNat 0)
           ((w.land (UInt256.ofNat 0xffffffffffffffffffffffff0000000000000000000000000000000000000000)).lor
             (UInt256.ofNat b))).storage.find? (UInt256.ofNat 0)).getD (UInt256.ofNat 0)).land addrMask)
       = AccountAddress.ofUInt256 (UInt256.ofNat b) := by
-  have hne : (w.land (UInt256.ofNat 0xffffffffffffffffffffffff0000000000000000000000000000000000000000)).lor
-      (UInt256.ofNat b) ≠ UInt256.ofNat 0 := by
-    intro h0
-    have := setLow160 w b hb
-    rw [h0] at this
-    simp at this
-    omega
-  rw [Ratsol.Yul.Account.updateStorage_of_ne _ _ _ hne]
-  simp only [RBTree.RBMap.find?_insert, Std.ReflCmp.compare_self, ite_true, Option.getD_some]
-  rw [setLow160 w b hb]
+  by_cases hz : (w.land (UInt256.ofNat 0xffffffffffffffffffffffff0000000000000000000000000000000000000000)).lor
+      (UInt256.ofNat b) = UInt256.ofNat 0
+  · have h := setLow160 w b hb
+    rw [hz] at h ⊢
+    rw [Ratsol.Yul.Account.updateStorage_zero, Ratsol.Yul.RBMap.find?_erase_self, Option.getD_none, h]
+  · rw [Ratsol.Yul.Account.updateStorage_of_ne _ _ _ hz]
+    simp only [RBTree.RBMap.find?_insert, Std.ReflCmp.compare_self, ite_true, Option.getD_some]
+    rw [setLow160 w b hb]
 
 /-! ## The address argument
 
@@ -101,8 +100,8 @@ def ownerAfter : Except EvmYul.Yul.Exception (EvmYul.Yul.State × List EvmYul.Li
 
 set_option maxRecDepth 200000 in
 set_option maxHeartbeats 4000000 in
-/-- The stored owner's call with a clean, non-zero address `n` succeeds and stores `n`. -/
-theorem dispatcherOwnerSets (σ : Storage) (n : Nat) (hn : n < 2 ^ 160) (hn0 : n ≠ 0) :
+/-- The stored owner's call with a clean address `n` (`0` included) succeeds and stores `n`. -/
+theorem dispatcherOwnerSets (σ : Storage) (n : Nat) (hn : n < 2 ^ 160) :
     ownerAfter (callDispatcher 100 .none
       (txStateWith ownerCode σ (storedOwner σ) ⟨0⟩ (calldataOf selSetOwner [n])))
       = some (AccountAddress.ofUInt256 (.ofNat n)) := by
@@ -112,7 +111,7 @@ theorem dispatcherOwnerSets (σ : Storage) (n : Nat) (hn : n < 2 ^ 160) (hn0 : n
   simp only [Nat.reducePow] at h256 h160 hm
   simp only [ownerAfter, callDispatcher, txStateWith, ownerCode, selSetOwner]
   yul_exec [storedOwner, checkPassesAny, h256, h160, hm, and_addr_of_lt n hn]
-  exact storedOwner_after_set _ _ n hn hn0
+  exact storedOwner_after_set _ _ n hn
 
 #assert_proved dispatcherOwnerSets
 
@@ -182,7 +181,7 @@ theorem dispatcherNonOwnerReverts (σ : Storage) (caller : AccountAddress) (valu
 set_option maxRecDepth 200000 in
 set_option maxHeartbeats 4000000 in
 theorem mutantDispatcherAnyoneSets (σ : Storage) (caller : AccountAddress) (n : Nat)
-    (hn : n < 2 ^ 160) (hn0 : n ≠ 0) :
+    (hn : n < 2 ^ 160) :
     ownerAfter (callDispatcher 100 .none
       (txStateWith ownerBuggyCode σ caller ⟨0⟩ (calldataOf selSetOwner [n])))
       = some (AccountAddress.ofUInt256 (.ofNat n)) := by
@@ -192,7 +191,7 @@ theorem mutantDispatcherAnyoneSets (σ : Storage) (caller : AccountAddress) (n :
   simp only [Nat.reducePow] at h256 h160 hm
   simp only [ownerAfter, callDispatcher, txStateWith, ownerBuggyCode, selSetOwner]
   yul_exec [storedOwner, h256, h160, hm, and_addr_of_lt n hn]
-  exact storedOwner_after_set _ _ n hn hn0
+  exact storedOwner_after_set _ _ n hn
 
 #assert_proved mutantDispatcherAnyoneSets
 
