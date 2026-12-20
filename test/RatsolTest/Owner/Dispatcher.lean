@@ -24,7 +24,7 @@ calldata is read through the general lemmas of `Ratsol.Abi.Calldata`. The fuel i
 - `dispatcherOwnerSetsSlot`: the same call leaves the whole of slot 0 as the old upper 96 bits followed
   by `n`, so the upper bits are kept.
 - `dispatcherOwnerGetter`: `owner()` with `msg.value = 0` returns exactly the 32-byte encoding of the
-  stored owner, for any caller.
+  stored owner, for any caller. `dispatcherGetterValueReverts`: with any other value it reverts.
 
 Control: `mutantDispatcherAnyoneSets` proves that in `OwnerBuggy` (the check removed) any caller
 sets the owner to any clean `n`, so `dispatcherNonOwnerReverts` depends on the check in the code.
@@ -275,6 +275,20 @@ theorem dispatcherOwnerGetter (σ : Storage) (caller : AccountAddress) :
   exact return_after_mstores _ rfl _
 
 #assert_proved dispatcherOwnerGetter
+
+set_option maxRecDepth 200000 in
+set_option maxHeartbeats 4000000 in
+/-- `owner()` is not payable either: any `msg.value ≠ 0` reverts. -/
+theorem dispatcherGetterValueReverts (σ : Storage) (caller : AccountAddress) (value : UInt256)
+    (hv : value ≠ UInt256.ofNat 0) :
+    callReverted (callDispatcher 100 .none
+      (txStateWith ownerCode σ caller value (calldataOf selOwner []))) = true := by
+  have hsel : selectorOf (calldataOf selOwner []) = selOwner % 2 ^ 32 := selectorOf_calldataOf _ _
+  simp only [selOwner, Nat.reducePow, Nat.reduceMod] at hsel
+  simp only [callReverted, callDispatcher, txStateWith, ownerCode]
+  yul_exec [hv, selector_eq (calldataOf selOwner []) (by rw [size_calldataOf_nil]), hsel]
+
+#assert_proved dispatcherGetterValueReverts
 
 /-! ## Control: the mutant -/
 
