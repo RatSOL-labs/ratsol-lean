@@ -27,7 +27,7 @@ Everything that decides *what is proved* lives in Lean, so that every `PROVED` r
 Requires [elan](https://github.com/leanprover/elan). The Lean version is pinned in `lean-toolchain` (v4.22.0, matching the semantics dependency).
 
 ```bash
-lake update              # first time only: fetches dependencies and the Mathlib build cache
+lake exe cache get       # first time only: downloads the Mathlib build cache (dependencies are pinned in lake-manifest.json)
 lake build               # builds the library and checks every proof in test/
 lake exe ownerScenarios  # runs the Owner example's concrete scenarios
 ```
