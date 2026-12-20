@@ -4,8 +4,10 @@ import Lean
 # Axiom policy
 
 A result counts as `PROVED` only if the theorem depends on Lean's standard axioms and nothing else.
-In particular `sorryAx` (an unfinished proof) and `Lean.ofReduceBool` (native evaluation, which trusts
-the Lean compiler and linked C code, as used by `native_decide` and `bv_decide`) are rejected.
+In particular `sorryAx` (an unfinished proof) and native evaluation (which trusts the Lean compiler
+and linked C code) are rejected. Native evaluation shows up as `Lean.ofReduceBool` or, for
+`native_decide`, as an auxiliary axiom added for each use (`..._native.native_decide.ax_...`); the
+allow-list rejects both.
 
 `#assert_proved foo` fails elaboration, and therefore `lake build`, unless `foo` satisfies this policy.
 -/
