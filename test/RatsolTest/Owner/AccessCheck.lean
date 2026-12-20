@@ -84,7 +84,7 @@ set_option maxRecDepth 100000 in
 theorem accessCheckReverts (c : Nat)
     (hne : AccountAddress.ofUInt256 (.ofNat c) ≠ AccountAddress.ofUInt256 (.ofNat alice)) :
     reverted (exec 50 accessCheck .none (txState ownerCode alice c 0 ByteArray.empty)) = true := by
-  simp only [reverted, accessCheck, txState]
+  simp only [reverted, accessCheck, txState, txStateWith]
   yul_exec
   simp [find_account, find_slot0, mask_alice, checkFires _ hne]
 
@@ -95,7 +95,7 @@ theorem accessCheckReverts (c : Nat)
 set_option maxRecDepth 100000 in
 theorem ownerPasses :
     reverted (exec 50 accessCheck .none (txState ownerCode alice alice 0 ByteArray.empty)) = false := by
-  simp only [reverted, accessCheck, txState]
+  simp only [reverted, accessCheck, txState, txStateWith]
   yul_exec
   simp [find_account, find_slot0, mask_alice]
   decide
@@ -105,7 +105,7 @@ theorem ownerPasses :
 set_option maxRecDepth 100000 in
 theorem mutantNonOwnerPasses (c : Nat) :
     reverted (exec 50 accessCheckMutant .none (txState ownerCode alice c 0 ByteArray.empty)) = false := by
-  simp only [reverted, accessCheckMutant, txState]
+  simp only [reverted, accessCheckMutant, txState, txStateWith]
   yul_exec
 
 #assert_proved mutantNonOwnerPasses

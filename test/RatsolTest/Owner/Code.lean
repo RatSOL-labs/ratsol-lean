@@ -95,14 +95,15 @@ def calldataOf (selector : Nat) (args : List Nat) : ByteArray :=
 def selSetOwner : Nat := 0x13af4035
 def selOwner : Nat := 0x8da5cb5b
 
-/-- One transaction: `caller` calls the contract with `calldata` and `value` wei,
-    starting from storage slot 0 = `slot0`. -/
-def txState (code : YulContract) (slot0 caller value : Nat) (calldata : ByteArray) : State :=
+/-- One transaction against the contract at `contractAddr`, whose storage is `storage`:
+    `caller` calls it with `value` wei and `calldata`. Everything else in the state is default. -/
+def txStateWith (code : YulContract) (storage : Storage) (caller : AccountAddress) (value : UInt256)
+    (calldata : ByteArray) : State :=
   let account : Account .Yul :=
     { code := code
     , balance := ⟨0⟩
     , nonce := ⟨0⟩
-    , storage := (∅ : Storage).insert (.ofNat 0) (.ofNat slot0)
+    , storage := storage
     , tstorage := ∅ }
   let shared : SharedState .Yul :=
     { accountMap := Batteries.RBMap.insert ∅ contractAddr account
@@ -114,9 +115,9 @@ def txState (code : YulContract) (slot0 caller value : Nat) (calldata : ByteArra
         { calldata := calldata
         , code := code
         , codeOwner := contractAddr
-        , source := AccountAddress.ofUInt256 (.ofNat caller)
-        , weiValue := .ofNat value
-        , sender := AccountAddress.ofUInt256 (.ofNat caller)
+        , source := caller
+        , weiValue := value
+        , sender := caller
         , gasPrice := 0
         , header := (Inhabited.default : BlockHeader)
         , depth := 0
@@ -131,6 +132,11 @@ def txState (code : YulContract) (slot0 caller value : Nat) (calldata : ByteArra
     , returnData := ByteArray.mk #[]
     , H_return := ByteArray.mk #[] }
   .Ok shared ∅
+
+/-- Concrete version: only storage slot 0 is set (to `slot0`); caller and value are numbers. -/
+def txState (code : YulContract) (slot0 caller value : Nat) (calldata : ByteArray) : State :=
+  txStateWith code ((∅ : Storage).insert (.ofNat 0) (.ofNat slot0))
+    (AccountAddress.ofUInt256 (.ofNat caller)) (.ofNat value) calldata
 
 def slot0Of (s : State) : String :=
   match s.toSharedState.accountMap.find? contractAddr with
