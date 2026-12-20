@@ -54,14 +54,9 @@ abstract contract DiffBase {
         for (uint256 i = 0; i < expSlots.length; i++) {
             _expectSlot(expSlots[i], expVals[i]);
         }
-        // Slots the EVM wrote that EVMYulLean does not list must hold 0.
-        for (uint256 i = 0; i < writes.length; i++) {
-            bool listed = false;
-            for (uint256 j = 0; j < expSlots.length; j++) {
-                if (expSlots[j] == writes[i]) listed = true;
-            }
-            if (!listed) _expectSlot(writes[i], bytes32(0));
-        }
+        // Slots the EVM wrote, or that were set before the call, must hold 0 unless EVMYulLean lists them.
+        _expectZeroUnlessListed(writes, expSlots);
+        _expectZeroUnlessListed(c.slots, expSlots);
     }
 
     /// EVMYulLean reverted. Revert data is not compared: EVMYulLean does not model it.
@@ -74,6 +69,16 @@ abstract contract DiffBase {
     function expectLeanError(Case memory c, string memory leanStatus) internal {
         (bool ok,,) = _call(c);
         revert(string.concat("EVM ", ok ? "succeeded" : "reverted", ", EVMYulLean ", leanStatus));
+    }
+
+    function _expectZeroUnlessListed(bytes32[] memory slots, bytes32[] memory listed) private view {
+        for (uint256 i = 0; i < slots.length; i++) {
+            bool found = false;
+            for (uint256 j = 0; j < listed.length; j++) {
+                if (listed[j] == slots[i]) found = true;
+            }
+            if (!found) _expectSlot(slots[i], bytes32(0));
+        }
     }
 
     function _expectSlot(bytes32 slot, bytes32 expected) private view {
