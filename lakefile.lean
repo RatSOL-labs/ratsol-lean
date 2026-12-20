@@ -16,10 +16,18 @@ require evmyul from git "https://github.com/RatSOL-labs/EVMYulLean" @ "ratsol-v0
 @[default_target]
 lean_lib Ratsol
 
+-- Snapshots of `solc`'s Yul output that tests read with `include_str`. Lake does not see such
+-- reads, so the test library depends on the snapshots explicitly: changing one rebuilds the tests.
+input_dir yulSnapshots where
+  path := "test/RatsolTest"
+  text := true
+  filter := .extension "yul"
+
 -- Tests are proofs: `lake build` fails if any of them stops checking.
 @[default_target]
 lean_lib RatsolTest where
   srcDir := "test"
+  needs := #[yulSnapshots]
 
 -- Concrete scenarios for the Owner example, compared with the EVM in ratsol-examples.
 lean_exe ownerScenarios where
