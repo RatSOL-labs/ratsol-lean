@@ -110,6 +110,16 @@ theorem RBMap.find?_erase_self {α β} {cmp : α → α → Ordering} [Std.Trans
     rw [← RBNode.mem_toList, RBNode.setBlack_toList, RBNode.mem_toList] at hx
     exact RBNode.All_def.1 (del_cut_ne t.2.out.1) x hx he
 
+/-- Reading a slot right after `sstore` gives the stored value, zero included (an erased slot reads
+as 0). -/
+theorem Account.getD_find?_updateStorage {τ} (acc : Account τ) (k v : UInt256) :
+    ((acc.updateStorage k v).storage.find? k).getD (UInt256.ofNat 0) = v := by
+  by_cases hv : v = UInt256.ofNat 0
+  · subst hv
+    rw [Account.updateStorage_zero, RBMap.find?_erase_self, Option.getD_none]
+  · rw [Account.updateStorage_of_ne _ _ _ hv]
+    simp [RBTree.RBMap.find?_insert]
+
 /-- Reading a slot right after writing it, for any storage. -/
 example (σ : Storage) (v : UInt256) : (σ.insert (UInt256.ofNat 0) v).find? (UInt256.ofNat 0) = some v := by
   simp [RBTree.RBMap.find?_insert]

@@ -49,22 +49,18 @@ theorem setLow160 (w : UInt256) (b : Nat) (hb : b < 2 ^ 160) :
   have h1 : 0xffffffffffffffffffffffffffffffffffffffff % 2 ^ 256 = 2 ^ 160 - 1 := by decide
   rw [h1, Nat.and_comm, Nat.and_two_pow_sub_one_eq_mod, Nat.mod_eq_of_lt hb]
 
+/-- The word written by `setOwner`: the old word's upper 96 bits, then `b`. -/
+abbrev newSlot0 (w : UInt256) (b : Nat) : UInt256 :=
+  (w.land (UInt256.ofNat 0xffffffffffffffffffffffff0000000000000000000000000000000000000000)).lor (UInt256.ofNat b)
+
 /-- After that `sstore`, the stored owner is `b`. If the new word is 0 (`b = 0` and the upper 96 bits
 were 0), `sstore` erases the slot, and an absent slot also reads as owner 0. -/
 theorem storedOwner_after_set {τ} (acc : Account τ) (w : UInt256) (b : Nat) (hb : b < 2 ^ 160) :
     AccountAddress.ofUInt256
-      ((((acc.updateStorage (UInt256.ofNat 0)
-          ((w.land (UInt256.ofNat 0xffffffffffffffffffffffff0000000000000000000000000000000000000000)).lor
-            (UInt256.ofNat b))).storage.find? (UInt256.ofNat 0)).getD (UInt256.ofNat 0)).land addrMask)
+      ((((acc.updateStorage (UInt256.ofNat 0) (newSlot0 w b)).storage.find? (UInt256.ofNat 0)).getD
+        (UInt256.ofNat 0)).land addrMask)
       = AccountAddress.ofUInt256 (UInt256.ofNat b) := by
-  by_cases hz : (w.land (UInt256.ofNat 0xffffffffffffffffffffffff0000000000000000000000000000000000000000)).lor
-      (UInt256.ofNat b) = UInt256.ofNat 0
-  · have h := setLow160 w b hb
-    rw [hz] at h ⊢
-    rw [Ratsol.Yul.Account.updateStorage_zero, Ratsol.Yul.RBMap.find?_erase_self, Option.getD_none, h]
-  · rw [Ratsol.Yul.Account.updateStorage_of_ne _ _ _ hz]
-    simp only [RBTree.RBMap.find?_insert, Std.ReflCmp.compare_self, ite_true, Option.getD_some]
-    rw [setLow160 w b hb]
+  rw [Ratsol.Yul.Account.getD_find?_updateStorage, setLow160 w b hb]
 
 /-! ## The address argument
 
@@ -97,6 +93,16 @@ def ownerAfter : Except EvmYul.Yul.Exception (EvmYul.Yul.State × List EvmYul.Li
   | .error (.YulHalt s _) =>
       (s.toSharedState.accountMap.find? contractAddr).map (fun acc => storedOwner acc.storage)
   | .ok (s, _) => (s.toSharedState.accountMap.find? contractAddr).map (fun acc => storedOwner acc.storage)
+  | _ => none
+
+/-- The whole word in the contract's slot 0 after the call (0 if absent); `none` if the call failed. -/
+def slot0After : Except EvmYul.Yul.Exception (EvmYul.Yul.State × List EvmYul.Literal) → Option UInt256
+  | .error (.YulHalt s _) =>
+      (s.toSharedState.accountMap.find? contractAddr).map
+        (fun acc => (acc.storage.find? (UInt256.ofNat 0)).getD (UInt256.ofNat 0))
+  | .ok (s, _) =>
+      (s.toSharedState.accountMap.find? contractAddr).map
+        (fun acc => (acc.storage.find? (UInt256.ofNat 0)).getD (UInt256.ofNat 0))
   | _ => none
 
 /-- The word in the return data, if the call returned (`return` halts with `YulHalt`). -/
@@ -137,6 +143,24 @@ theorem dispatcherOwnerSets (σ : Storage) (n : Nat) (hn : n < 2 ^ 160) :
   exact storedOwner_after_set _ _ n hn
 
 #assert_proved dispatcherOwnerSets
+
+set_option maxRecDepth 200000 in
+set_option maxHeartbeats 4000000 in
+/-- The whole of slot 0 after the owner's call: the old upper 96 bits are kept, and the low 160 bits
+are `n`. -/
+theorem dispatcherOwnerSetsSlot (σ : Storage) (n : Nat) (hn : n < 2 ^ 160) :
+    slot0After (callDispatcher 100 .none
+      (txStateWith ownerCode σ (storedOwner σ) ⟨0⟩ (calldataOf selSetOwner [n])))
+      = some (newSlot0 ((σ.find? (UInt256.ofNat 0)).getD (UInt256.ofNat 0)) n) := by
+  have h256 : n % 2 ^ 256 = n := Nat.mod_eq_of_lt (by omega)
+  have h160 : n % 2 ^ 160 = n := Nat.mod_eq_of_lt hn
+  have hm := and_addr_mod
+  simp only [Nat.reducePow] at h256 h160 hm
+  simp only [slot0After, callDispatcher, txStateWith, ownerCode, selSetOwner]
+  yul_exec [storedOwner, checkPassesAny, h256, h160, hm, and_addr_of_lt n hn]
+  exact Ratsol.Yul.Account.getD_find?_updateStorage _ _ _
+
+#assert_proved dispatcherOwnerSetsSlot
 
 set_option maxRecDepth 200000 in
 set_option maxHeartbeats 4000000 in
