@@ -15,15 +15,17 @@ open Ratsol.Spec Ratsol.Layout
 set_option maxRecDepth 20000
 
 def iface : Interface where
+  contract := "C"
   vars := [⟨"low", .uint 128⟩, ⟨"high", .uint 128⟩, ⟨"keeper", .address⟩, ⟨"frozen", .bool⟩,
     ⟨"balances", .mapping .address (.uint 256)⟩, ⟨"total", .uint 256⟩,
     ⟨"ids", .mapping (.uint 256) (.uint 256)⟩]
   selectors := [("f()", 1), ("g(uint256,address)", 2), ("h(address)", 3)]
 
-/-- The `ensures` formula of `g(uint256 x, address a) returns (uint256)` with the clause `e`. -/
+/-- The `ensures` formula of `g(uint256 x, address a) returns (uint256)` with the clause `e`, in a
+specification of every function of the interface. -/
 def ensuresOf (e : String) : Except String Formula :=
   (checkText iface ("spec C { function g(uint256 x, address a) returns (uint256) { ensures " ++ e ++
-    "; } }")).map fun c => (c.functions.map (·.ensures)).headD .ff
+    "; } function f() { } function h(address a) { } }")).map fun c => (c.functions.map (·.ensures)).headD .ff
 
 /-- The error message of checking `text`, or `"ok"`. -/
 def err (text : String) : String :=
@@ -56,14 +58,15 @@ example : ensuresOf "(x <= type(uint8).max) == frozen" =
 
 -- Clauses of one kind combine: `requires` and `ensures` with `∧`, `reverts_if` with `∨`; a function
 -- gets its selector; a contract with a mapping assumes `MappingSlotsInjective` for its 5 slots.
-example : (checkText iface "spec C { function h(address a) { reverts_if msg.value != 0; requires total > 0; reverts_if a == msg.sender; } function f() { } }").map
+example : (checkText iface "spec C { function h(address a) { reverts_if msg.value != 0; requires total > 0; reverts_if a == msg.sender; } function f() { } function g(uint256 x, address a) { } }").map
       (fun c => (c.slotsHyp, c.functions.map fun f => (f.selector, f.requires, f.revertsIf, f.ensures))) =
     .ok (some 5, [
       (3, .lt (.lit 0) (.word false 3), .or (.not (.eq .value (.lit 0))) (.eq (.param 0) .sender), .tt),
-      (1, .tt, .ff, .tt)]) := rfl
+      (1, .tt, .ff, .tt), (2, .tt, .ff, .tt)]) := rfl
 
 -- Without a mapping there is no hypothesis.
-example : (checkText ⟨[⟨"owner", .address⟩], [("f()", 1)]⟩ "spec C { }").map (·.slotsHyp) = .ok none := rfl
+example : (checkText ⟨"C", [⟨"owner", .address⟩], [("f()", 1)]⟩ "spec C { function f() { } }").map (·.slotsHyp) =
+    .ok none := rfl
 
 -- Errors, at the clause or the function.
 example : err "spec C { function g(uint256 x, address a) { ensures y == 1; } }" =
@@ -102,5 +105,13 @@ example : err "spec C { function g(uint256 x, address x) { } }" =
     "line 1, column 10: the parameter 'x' is declared twice" := rfl
 example : err "spec C { function f() { } function f() { } }" =
     "line 1, column 27: the function f() is specified twice" := rfl
+
+-- Errors at the contract's name: another contract, or a function left out. An empty specification
+-- is not met by every contract: it is an error unless the contract has no function.
+example : err "spec D { function f() { } }" =
+    "line 1, column 6: this specification is for 'D', but the contract is 'C'" := rfl
+example : err "spec C { function f() { } function h(address a) { } }" =
+    "line 1, column 6: the function g(uint256,address) has no specification" := rfl
+example : err "// comment\nspec C { }" = "line 2, column 6: the function f() has no specification" := rfl
 
 end RatsolTest.Spec.Resolve

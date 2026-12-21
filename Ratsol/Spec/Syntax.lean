@@ -94,9 +94,11 @@ structure Function where
   pos : Nat
   deriving DecidableEq, Repr, Inhabited
 
-/-- A specification file: the contract it is about, and its functions in the order written. -/
+/-- A specification file: the contract it is about, the byte offset of that name, and its functions
+in the order written. -/
 structure SpecFile where
   contract : String
+  pos : Nat
   functions : List Function
   deriving DecidableEq, Repr, Inhabited
 

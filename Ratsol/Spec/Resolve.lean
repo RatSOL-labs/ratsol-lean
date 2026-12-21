@@ -6,8 +6,8 @@ import Ratsol.Spec.Term
 /-!
 # Checking a specification against the contract
 
-`check` takes a parsed specification and the contract's interface (`Interface`: its state variables
-in declaration order, and the selector of each function by signature) and gives each function's
+`check` takes a parsed specification and the contract's interface (`Interface`: its name, its state
+variables in declaration order, and the selector of each function by signature) and gives each function's
 clauses their meaning, as `Formula`s (`Ratsol.Spec.Term`), or fails with the line and column of the
 clause at fault.
 
@@ -31,8 +31,10 @@ Where. `old(e)` and `result` are only allowed in `ensures`, `result` only for a 
 returns a value, and `old` cannot be nested. Outside `old`, a state variable in `ensures` is read
 after the call; in `requires` and `reverts_if` there is only the state before it.
 
-Each function must be in the interface (its signature `f(T1,T2)` has a selector), and specified at
-most once. A function's clauses combine into one formula of each kind: `requires` clauses with `∧`,
+The specification must name the contract (`spec C`), and specify each of its functions (each
+signature with a selector in the interface, public getters included) exactly once: a function that
+is not in the interface, specified twice or left out is an error. So a specification that is met
+says something about every function the contract's dispatcher selects. A function's clauses combine into one formula of each kind: `requires` clauses with `∧`,
 `reverts_if` clauses with `∨` and `ensures` clauses with `∧` (none: `true`, `false` and `true`).
 
 If the contract has a mapping, the theorems for its specification assume that keccak256 gives
@@ -45,9 +47,10 @@ namespace Ratsol.Spec
 open Ratsol.Abi Ratsol.Layout Ratsol.Spec.Syntax
 open Ratsol.Yul.Lexer (Error)
 
-/-- What a specification is checked against: the contract's state variables, in declaration order,
-and the selector of each of its functions, by signature. -/
+/-- What a specification is checked against: the contract's name, its state variables, in declaration
+order, and the selector of each of its functions, by signature. -/
 structure Interface where
+  contract : String
   vars : List Decl
   selectors : List (String × Nat)
 
@@ -272,11 +275,15 @@ def slotCount (vars : List Placed) : Nat := (vars.map (·.slot)).foldl max 0 + 1
 
 /-- Checks `s` against the interface `i`. -/
 def check (i : Interface) (s : SpecFile) : Except Error Checked := do
+  if s.contract ≠ i.contract then
+    throw ⟨s.pos, s!"this specification is for '{s.contract}', but the contract is '{i.contract}'"⟩
   let vars := layout i.vars
   let fs ← s.functions.mapM (Resolve.function i vars)
   let sigs := s.functions.map fun f => (signature f.name (f.params.map (·.type)), f.pos)
   if let some (sig, pos) := Resolve.repeated? sigs then
     throw ⟨pos, s!"the function {sig} is specified twice"⟩
+  if let some (sig, _) := i.selectors.find? fun (sig, _) => !(sigs.map (·.1)).contains sig then
+    throw ⟨s.pos, s!"the function {sig} has no specification"⟩
   let hasMapping := vars.any fun p => match p.type with
     | .mapping _ _ => true
     | _ => false

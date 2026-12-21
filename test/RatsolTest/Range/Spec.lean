@@ -37,9 +37,9 @@ open EvmYul EvmYul.Yul EvmYul.Yul.Ast Ratsol.UInt256 Ratsol.Abi Ratsol.Yul Ratso
 /-- The specification, from `spec/Range.spec` in ratsol-examples. -/
 def rangeSpec : String := include_str "Range.spec"
 
-/-- What the specification is checked against: Range's state variables and selectors, which
+/-- What the specification is checked against: Range's name, state variables and selectors, which
 `lake exe crossCheck` compares with `solc`'s output. -/
-def interface : Interface := ⟨handWritten.vars, handWritten.selectors⟩
+def interface : Interface := ⟨"Range", handWritten.vars, handWritten.selectors⟩
 
 /-- `low` in storage `σ`. -/
 abbrev lowIn (σ : Storage) : Nat := lowField.get (slotWord σ (.ofNat 0))

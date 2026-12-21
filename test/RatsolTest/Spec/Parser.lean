@@ -18,7 +18,7 @@ set_option maxRecDepth 20000
 /-- The expression of a one-clause specification `spec C { function f() { ensures e; } }`. -/
 def expr (e : String) : Except String Expr :=
   match parse ("spec C { function f() { ensures " ++ e ++ "; } }") with
-  | .ok ⟨_, [⟨_, _, _, [c], _⟩]⟩ => .ok c.expr
+  | .ok ⟨_, _, [⟨_, _, _, [c], _⟩]⟩ => .ok c.expr
   | .ok _ => .error "not one clause"
   | .error m => .error m
 
@@ -26,7 +26,7 @@ def n (x : String) : Expr := .name x
 
 -- A whole file: functions, parameters, `returns`, clauses in the order written, and positions.
 example : parse "spec Vault {\n function withdraw(uint256 amount) {\n  reverts_if msg.value != 0;\n  ensures balances[msg.sender] == old(balances[msg.sender]) - amount;\n }\n function balances(address a) returns (uint) { }\n}" =
-    .ok ⟨"Vault", [
+    .ok ⟨"Vault", 5, [
       ⟨"withdraw", [⟨.uint 256, "amount"⟩], none, [
         ⟨.revertsIf, .bin .ne .value (.num 0), 52⟩,
         ⟨.ensures, .bin .eq (.index (n "balances") .sender)
@@ -34,9 +34,9 @@ example : parse "spec Vault {\n function withdraw(uint256 amount) {\n  reverts_i
       ⟨"balances", [⟨.address, "a"⟩], some (.uint 256), [], 153⟩]⟩ := by decide
 
 -- An empty specification, and `requires`.
-example : parse "spec C { }" = .ok ⟨"C", []⟩ := by decide
+example : parse "spec C { }" = .ok ⟨"C", 5, []⟩ := by decide
 example : parse "spec C { function f(bool b, uint8 x) { requires b; } }" =
-    .ok ⟨"C", [⟨"f", [⟨.bool, "b"⟩, ⟨.uint 8, "x"⟩], none, [⟨.requires, n "b", 39⟩], 9⟩]⟩ := by decide
+    .ok ⟨"C", 5, [⟨"f", [⟨.bool, "b"⟩, ⟨.uint 8, "x"⟩], none, [⟨.requires, n "b", 39⟩], 9⟩]⟩ := by decide
 
 -- Precedence: `*` over `+` over comparisons over `==` over `&&` over `||` over `?:` over `==>`.
 example : expr "a + b * c < d == e && f || g" = .ok

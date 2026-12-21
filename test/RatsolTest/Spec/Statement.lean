@@ -17,7 +17,7 @@ namespace RatsolTest.Spec.Statement
 
 open EvmYul EvmYul.Yul Ratsol.Spec Ratsol.Layout Ratsol.Yul
 
-def iface : Interface := ⟨[⟨"owner", .address⟩], [("setOwner(address)", 0x13af4035), ("owner()", 0x8da5cb5b)]⟩
+def iface : Interface := ⟨"Owner", [⟨"owner", .address⟩], [("setOwner(address)", 0x13af4035), ("owner()", 0x8da5cb5b)]⟩
 
 def text : String := "spec Owner {
   function setOwner(address newOwner) {
@@ -60,7 +60,7 @@ theorem meets_iff (code : Ast.YulContract) :
 
 -- With a mapping, every statement assumes collision freedom for the contract's slots.
 theorem translate_mapping (code : Ast.YulContract) :
-    translate ⟨[⟨"m", .mapping .address (.uint 256)⟩, ⟨"n", .uint 8⟩], [("f()", 7)]⟩ code
+    translate ⟨"C", [⟨"m", .mapping .address (.uint 256)⟩, ⟨"n", .uint 8⟩], [("f()", 7)]⟩ code
       "spec C { function f() { } }"
       = .ok [("f()", MappingSlotsInjective 2 → ∀ (σ : Storage) (caller : AccountAddress) (value : UInt256),
           let r := call code σ caller value 7 []

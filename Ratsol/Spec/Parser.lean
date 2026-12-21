@@ -263,12 +263,15 @@ def functions : Nat → P (List Function)
 def file (ts : List Tok) : Except Error SpecFile := do
   let fuel := 8 * ts.length + 8
   let ((), ts) ← keyword eof "spec" ts
+  let pos := match ts with
+    | t :: _ => t.pos
+    | [] => eof
   let (name, ts) ← ident eof ts
   let ((), ts) ← symbol eof "{" ts
   let (fs, ts) ← functions eof fuel ts
   let ((), ts) ← symbol eof "}" ts
   match ts with
-  | [] => .ok ⟨name, fs⟩
+  | [] => .ok ⟨name, pos, fs⟩
   | t :: _ => .error ⟨t.pos, s!"expected the end of the input, found {describe t.token}"⟩
 
 end

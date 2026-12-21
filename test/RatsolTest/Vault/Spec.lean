@@ -34,9 +34,9 @@ open EvmYul EvmYul.Yul EvmYul.Yul.Ast Ratsol.UInt256 Ratsol.Abi Ratsol.Yul Ratso
 /-- The specification, from `spec/Vault.spec` in ratsol-examples. -/
 def vaultSpec : String := include_str "Vault.spec"
 
-/-- What the specification is checked against: Vault's state variables and selectors, which
+/-- What the specification is checked against: Vault's name, state variables and selectors, which
 `lake exe crossCheck` compares with `solc`'s output. -/
-def interface : Interface := ⟨handWritten.vars, handWritten.selectors⟩
+def interface : Interface := ⟨"Vault", handWritten.vars, handWritten.selectors⟩
 
 /-- `balances[a]` in storage `σ`. -/
 abbrev balIn (σ : Storage) (a : Nat) : Nat := slotWord σ (mappingSlot (.ofNat 0) (.ofNat a))

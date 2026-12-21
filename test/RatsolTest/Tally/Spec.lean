@@ -31,9 +31,9 @@ open EvmYul EvmYul.Yul EvmYul.Yul.Ast Ratsol.UInt256 Ratsol.Abi Ratsol.Yul Ratso
 /-- The specification, from `spec/Tally.spec` in ratsol-examples. -/
 def tallySpec : String := include_str "Tally.spec"
 
-/-- What the specification is checked against: Tally's state variables and selectors, which
+/-- What the specification is checked against: Tally's name, state variables and selectors, which
 `lake exe crossCheck` compares with `solc`'s output. -/
-def interface : Interface := ⟨handWritten.vars, handWritten.selectors⟩
+def interface : Interface := ⟨"Tally", handWritten.vars, handWritten.selectors⟩
 
 /-- `counts[a]` in storage `σ`. -/
 abbrev countIn (σ : Storage) (a : Nat) : Nat := slotWord σ (mappingSlot (.ofNat 0) (.ofNat a))
