@@ -24,6 +24,8 @@ CASES = [  # (forge target, snapshot)
     ("src/mutants/ReceiverBuggy.sol:ReceiverBuggy", TEST / "Receiver" / "ReceiverBuggy.yul"),
     ("src/Vault.sol:Vault", TEST / "Vault" / "Vault.yul"),
     ("src/mutants/VaultBuggy.sol:VaultBuggy", TEST / "Vault" / "VaultBuggy.yul"),
+    ("src/mutants/VaultUncheckedDeposit.sol:VaultUncheckedDeposit",
+     TEST / "Vault" / "VaultUncheckedDeposit.yul"),
 ]
 
 
