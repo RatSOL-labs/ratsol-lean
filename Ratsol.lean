@@ -6,6 +6,7 @@ import Ratsol.Abi.Panic
 import Ratsol.Abi.Error
 import Ratsol.Layout.Mapping
 import Ratsol.Layout.Packed
+import Ratsol.Layout.Storage
 import Ratsol.Yul.UInt256
 import Ratsol.Yul.Storage
 import Ratsol.Yul.Memory
