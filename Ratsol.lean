@@ -1,6 +1,7 @@
 import Ratsol.Axioms
 import Ratsol.Tactic.KernelRfl
 import Ratsol.Abi.Calldata
+import Ratsol.Abi.Panic
 import Ratsol.Layout.Mapping
 import Ratsol.Yul.UInt256
 import Ratsol.Yul.Storage
