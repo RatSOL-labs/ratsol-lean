@@ -20,6 +20,9 @@ is the same with `sum := add(x, y)` assigning the return variable).
   is below `x` if and only if `x + y ≥ 2^256`. After `yul_exec`, the condition is
   `(x + y) % 2^256 < x` on numbers; `add_overflow_eq_true` and `add_overflow_eq_false` turn it into
   the overflow condition in either direction.
+- `sub_underflow_iff`: for `x - y`, `solc` emits `diff := sub(x, y)` and panics if `gt(diff, x)`;
+  the check fires exactly when `y > x`. `sub_underflow_eq_true` and `sub_underflow_eq_false` give
+  the condition after `yul_exec`, `x < (x + (2^256 - y)) % 2^256`, in either direction.
 - `exec_panicStores`: the two `mstore`s of the panic block, run by the interpreter from any state,
   leave memory from which `revert(0, 0x24)` returns `Panic(code)`'s encoding (`Ratsol.Abi.panicData`).
 - `exec_panicBlock`: the whole panic block ends the call with `Revert`, whose revert data is
@@ -46,6 +49,23 @@ theorem add_overflow_eq_true (x y : Nat) (hx : x < 2 ^ 256) (hy : y < 2 ^ 256)
 theorem add_overflow_eq_false (x y : Nat) (hx : x < 2 ^ 256) (hy : y < 2 ^ 256)
     (h : x + y < 2 ^ 256) : ((x + y) % 2 ^ 256 < x) = False :=
   eq_false (fun h' => by have := (add_overflow_iff x y hx hy).1 h'; omega)
+
+/-! ## The underflow check of a subtraction -/
+
+/-- The wrapped difference of two words is above the first exactly when the subtraction underflows. -/
+theorem sub_underflow_iff (x y : Nat) (hx : x < 2 ^ 256) (hy : y < 2 ^ 256) :
+    x < (x + (2 ^ 256 - y)) % 2 ^ 256 ↔ x < y := by
+  omega
+
+/-- The check `gt(sub(x, y), x)` holds when `y > x`. -/
+theorem sub_underflow_eq_true (x y : Nat) (hx : x < 2 ^ 256) (hy : y < 2 ^ 256) (h : x < y) :
+    (x < (x + (2 ^ 256 - y)) % 2 ^ 256) = True :=
+  eq_true ((sub_underflow_iff x y hx hy).2 h)
+
+/-- The check `gt(sub(x, y), x)` fails when `y ≤ x`; then `sub(x, y)` is `x - y` (`sub_mod`). -/
+theorem sub_underflow_eq_false (x y : Nat) (hx : x < 2 ^ 256) (hy : y < 2 ^ 256) (h : y ≤ x) :
+    (x < (x + (2 ^ 256 - y)) % 2 ^ 256) = False :=
+  eq_false (fun h' => by have := (sub_underflow_iff x y hx hy).1 h'; omega)
 
 /-! ## The panic block -/
 
