@@ -31,6 +31,10 @@ fail only when storage already breaks the invariant:
 Calls that revert before any write: `includeFrozenReverts` (`frozen` set, `Error("frozen")`),
 `includeValueReverts` (`include` is not payable) and `includeDirtyReverts` (an argument word that is
 not a `uint128`).
+
+Control: `mutantIncludeSetsHigh` proves that `RangeBuggy`, whose `else` branch does not compare `x`
+with `high`, writes any `x ≥ low` to `high`; `mutantIncludeInsideShrinks`: for `low ≤ x < high` it
+lowers `high`, where `includeInside` keeps the storage. So `includeInside` depends on the nested `if`.
 -/
 
 namespace RatsolTest.Range
@@ -324,5 +328,51 @@ theorem includeDirtyReverts (σ : Storage) (caller : AccountAddress) (n : Nat) (
   yul_exec [mod_word hn, and_low, bits_mod_128, hdirty]
 
 #assert_proved includeDirtyReverts
+
+/-! ## Control: the mutant -/
+
+set_option maxRecDepth 200000 in
+set_option maxHeartbeats 4000000 in
+/-- In `RangeBuggy`, any `x ≥ low` is written to `high`, even inside the range. -/
+theorem mutantIncludeSetsHigh (σ : Storage) (caller : AccountAddress) (x : Nat) (hx : x < 2 ^ 128)
+    (hnf : frozenField.get (word σ 1) = 0) (hlo : lowField.get (word σ 0) ≤ x) :
+    slotAfter (.ofNat 0) (callDispatcher 100 .none
+      (txStateWith rangeBuggyCode σ caller ⟨0⟩ (calldataOf selInclude [x])))
+      = some (.ofNat (highField.set (word σ 0) x)) := by
+  have h0 := getD_find?_eq_word σ 0
+  have h1 := getD_find?_eq_word σ 1
+  have hw0 := word_lt σ 0
+  have hw1 := word_lt σ 1
+  simp only [lowField, highField, frozenField, Field.get, Field.set, Nat.reduceMul] at hnf hlo ⊢
+  generalize word σ 0 = w0 at *
+  generalize word σ 1 = w1 at *
+  have hS := setBits_lt w0 128 128 x 256 hw0 (by decide)
+  have hx128 : x % 2 ^ 128 = x := Nat.mod_eq_of_lt hx
+  have hxb : bits x 0 128 = x := by unfold bits; rw [Nat.pow_zero, Nat.div_one]; exact hx128
+  have hle : (bits w0 0 128 ≤ x) = True := eq_true hlo
+  have hlo' : (x < bits w0 0 128) = False := eq_false (by omega)
+  simp only [Nat.reducePow] at hx128
+  simp only [slotAfter, storageAfter, callDispatcher, txStateWith, rangeBuggyCode, selInclude]
+  yul_exec [h0, h1, mod_word (show x < 2 ^ 256 by omega), hx128, hxb, mod_word hw0, mod_word hw1,
+    mod_word hS, shr_mod_word hw1, mod_and_mod_word, hle, hlo', hnf, and_low, bits_mod_128,
+    bits_mod_8, shr_and_frozen, shr_high hS, write_high hw0 x, bits_setBits_self,
+    bits_setBits_of_disjoint, Account.getD_find?_updateStorage]
+
+#assert_proved mutantIncludeSetsHigh
+
+/-- So for `low ≤ x < high` the mutant lowers `high` to `x`, where `includeInside` proves that
+`Range` leaves the storage as it was. -/
+theorem mutantIncludeInsideShrinks (σ : Storage) (caller : AccountAddress) (x : Nat) (hx : x < 2 ^ 128)
+    (hnf : frozenField.get (word σ 1) = 0) (hlo : lowField.get (word σ 0) ≤ x)
+    (hhi : x < highField.get (word σ 0)) :
+    (slotAfter (.ofNat 0) (callDispatcher 100 .none
+      (txStateWith rangeBuggyCode σ caller ⟨0⟩ (calldataOf selInclude [x])))).map (highField.get ·.toNat)
+      = some x ∧ x < highField.get (word σ 0) := by
+  have hm : x % 2 ^ (8 * highField.size) = x := Nat.mod_eq_of_lt hx
+  simp only [mutantIncludeSetsHigh σ caller x hx hnf hlo, Option.map_some,
+    get_toNat_set highField _ (by decide) _ _ (word_lt σ 0), Field.get_set_self, hm]
+  exact ⟨trivial, hhi⟩
+
+#assert_proved mutantIncludeInsideShrinks
 
 end RatsolTest.Range
