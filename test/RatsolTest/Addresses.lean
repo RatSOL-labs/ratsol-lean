@@ -9,5 +9,6 @@ namespace RatsolTest
 
 def alice : Nat := 0xA11CE
 def bob : Nat := 0xB0B
+def carol : Nat := 0xCA201
 
 end RatsolTest
