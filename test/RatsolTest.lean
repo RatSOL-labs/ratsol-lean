@@ -41,3 +41,4 @@ import RatsolTest.Parser.DiffPrograms
 import RatsolTest.Parser.Elab
 import RatsolTest.Spec.Sha256
 import RatsolTest.Spec.Lexer
+import RatsolTest.Spec.Parser

@@ -1,0 +1,89 @@
+import Ratsol.Spec.Parser
+
+/-!
+# Specification parser tests
+
+Each example is checked by the Lean kernel running the lexer and parser (`decide`): the text parses
+to exactly the given tree, or fails with exactly the given message.
+-/
+
+namespace RatsolTest.Spec.Parser
+
+open Ratsol.Spec.Syntax Ratsol.Spec.Parser
+
+deriving instance DecidableEq for Except
+
+set_option maxRecDepth 20000
+
+/-- The expression of a one-clause specification `spec C { function f() { ensures e; } }`. -/
+def expr (e : String) : Except String Expr :=
+  match parse ("spec C { function f() { ensures " ++ e ++ "; } }") with
+  | .ok ⟨_, [⟨_, _, _, [c], _⟩]⟩ => .ok c.expr
+  | .ok _ => .error "not one clause"
+  | .error m => .error m
+
+def n (x : String) : Expr := .name x
+
+-- A whole file: functions, parameters, `returns`, clauses in the order written, and positions.
+example : parse "spec Vault {\n function withdraw(uint256 amount) {\n  reverts_if msg.value != 0;\n  ensures balances[msg.sender] == old(balances[msg.sender]) - amount;\n }\n function balances(address a) returns (uint) { }\n}" =
+    .ok ⟨"Vault", [
+      ⟨"withdraw", [⟨.uint 256, "amount"⟩], none, [
+        ⟨.revertsIf, .bin .ne .value (.num 0), 52⟩,
+        ⟨.ensures, .bin .eq (.index (n "balances") .sender)
+          (.bin .sub (.old (.index (n "balances") .sender)) (n "amount")), 81⟩], 14⟩,
+      ⟨"balances", [⟨.address, "a"⟩], some (.uint 256), [], 153⟩]⟩ := by decide
+
+-- An empty specification, and `requires`.
+example : parse "spec C { }" = .ok ⟨"C", []⟩ := by decide
+example : parse "spec C { function f(bool b, uint8 x) { requires b; } }" =
+    .ok ⟨"C", [⟨"f", [⟨.bool, "b"⟩, ⟨.uint 8, "x"⟩], none, [⟨.requires, n "b", 39⟩], 9⟩]⟩ := by decide
+
+-- Precedence: `*` over `+` over comparisons over `==` over `&&` over `||` over `?:` over `==>`.
+example : expr "a + b * c < d == e && f || g" = .ok
+    (.bin .or (.bin .and (.bin .eq (.bin .lt (.bin .add (n "a") (.bin .mul (n "b") (n "c"))) (n "d"))
+      (n "e")) (n "f")) (n "g")) := by decide
+example : expr "a || b ? c : d ==> e" = .ok
+    (.bin .imp (.cond (.bin .or (n "a") (n "b")) (n "c") (n "d")) (n "e")) := by decide
+
+-- Left associativity of `-`, right associativity of `==>` and `?:`.
+example : expr "a - b - c" = .ok (.bin .sub (.bin .sub (n "a") (n "b")) (n "c")) := by decide
+example : expr "a ==> b ==> c" = .ok (.bin .imp (n "a") (.bin .imp (n "b") (n "c"))) := by decide
+example : expr "a ? b : c ? d : e" = .ok (.cond (n "a") (n "b") (.cond (n "c") (n "d") (n "e"))) := by
+  decide
+
+-- Parentheses, `!`, indices, `type(T).max`, `true`, `result`.
+example : expr "!(a && b) == !c" = .ok
+    (.bin .eq (.not (.bin .and (n "a") (n "b"))) (.not (n "c"))) := by decide
+example : expr "m[k][j] <= type(uint128).max" = .ok
+    (.bin .le (.index (.index (n "m") (n "k")) (n "j")) (.max (.uint 128))) := by decide
+example : expr "result == true" = .ok (.bin .eq .result (.bool true)) := by decide
+
+-- The body of `forall` extends as far to the right as possible.
+example : expr "x && forall (address a) a != msg.sender ==> m[a] == old(m[a])" = .ok
+    (.bin .and (n "x") (.all .address "a"
+      (.bin .imp (.bin .ne (n "a") .sender) (.bin .eq (.index (n "m") (n "a")) (.old (.index (n "m") (n "a"))))))) := by
+  decide
+
+-- Errors, with a line and column.
+example : parse "spec C { function f() { ensures x } }" =
+    .error "line 1, column 35: expected ';', found '}'" := by decide
+example : parse "spec C { function f() { ensures a + ; } }" =
+    .error "line 1, column 37: expected an expression, found ';'" := by decide
+example : parse "spec C { function f(int x) { } }" =
+    .error "line 1, column 21: expected a type (uintN, address or bool), found 'int'" := by decide
+example : parse "spec C { function f(uint7 x) { } }" =
+    .error "line 1, column 21: expected a type (uintN, address or bool), found 'uint7'" := by decide
+example : parse "spec C { function f() { ensures old == 1; } }" =
+    .error "line 1, column 37: expected '(', found '=='" := by decide
+example : parse "spec C { function f() { ensures msg.data; } }" =
+    .error "line 1, column 33: expected msg.sender or msg.value" := by decide
+example : parse "spec C { function result() { } }" =
+    .error "line 1, column 19: expected a name, found the keyword 'result'" := by decide
+example : parse "spec C { function f() { assert x; } }" =
+    .error "line 1, column 25: expected '}', found 'assert'" := by decide
+example : parse "spec C { } spec D { }" =
+    .error "line 1, column 12: expected the end of the input, found 'spec'" := by decide
+example : parse "spec C {" = .error "line 1, column 9: expected '}', found the end of the input" := by
+  decide
+
+end RatsolTest.Spec.Parser
