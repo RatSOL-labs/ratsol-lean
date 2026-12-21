@@ -13,6 +13,7 @@ import RatsolTest.Vault.Getter
 import RatsolTest.Vault.Calldata
 import RatsolTest.Tally.Code
 import RatsolTest.Tally.Functions
+import RatsolTest.Tally.Add
 import RatsolTest.Parser.Lexer
 import RatsolTest.Parser.Parser
 import RatsolTest.Parser.Print
