@@ -44,3 +44,4 @@ import RatsolTest.Spec.Lexer
 import RatsolTest.Spec.Parser
 import RatsolTest.Spec.Term
 import RatsolTest.Spec.Resolve
+import RatsolTest.Spec.Statement
