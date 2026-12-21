@@ -12,6 +12,9 @@ hand for one contract.
 
 The return data goes through memory: three words after the slot computation (`write_words_0`,
 `write_words_32`), then the result written at `0x80`, past their end, and returned from there.
+
+The getter also leaves the storage as it was (`dispatcherBalancesGetterKeeps`) and reverts for any
+`msg.value ≠ 0` (`dispatcherBalancesGetterValueReverts`).
 -/
 
 namespace RatsolTest.Vault
@@ -42,5 +45,34 @@ theorem dispatcherBalancesGetter (σ : Storage) (caller : AccountAddress) (n : N
     (size_toByteArray _)
 
 #assert_proved dispatcherBalancesGetter
+
+/-! ## The getters change nothing and are not payable -/
+
+set_option maxRecDepth 200000 in
+set_option maxHeartbeats 4000000 in
+/-- `balances(n)` with `msg.value = 0` leaves the storage as it was. -/
+theorem dispatcherBalancesGetterKeeps (σ : Storage) (caller : AccountAddress) (n : Nat) (hn : n < 2 ^ 160) :
+    storageAfter (callDispatcher 100 .none
+      (txStateWith vaultCode σ caller ⟨0⟩ (calldataOf selBalances [n]))) = some σ := by
+  have h256 : n % 2 ^ 256 = n := Nat.mod_eq_of_lt (by omega)
+  have h160 : n % 2 ^ 160 = n := Nat.mod_eq_of_lt hn
+  have hm := and_addr_mod
+  simp only [Nat.reducePow] at h256 h160 hm
+  simp only [storageAfter, callDispatcher, txStateWith, vaultCode, selBalances]
+  mapping_exec [h256, h160, hm, and_addr_of_lt n hn]
+
+#assert_proved dispatcherBalancesGetterKeeps
+
+set_option maxRecDepth 200000 in
+set_option maxHeartbeats 4000000 in
+/-- `balances(n)` is not payable: any `msg.value ≠ 0` reverts, whatever the argument. -/
+theorem dispatcherBalancesGetterValueReverts (σ : Storage) (caller : AccountAddress) (value : UInt256) (n : Nat)
+    (hv : value ≠ UInt256.ofNat 0) :
+    callReverted (callDispatcher 100 .none
+      (txStateWith vaultCode σ caller value (calldataOf selBalances [n]))) = true := by
+  simp only [callReverted, callDispatcher, txStateWith, vaultCode, selBalances]
+  yul_exec [hv]
+
+#assert_proved dispatcherBalancesGetterValueReverts
 
 end RatsolTest.Vault
