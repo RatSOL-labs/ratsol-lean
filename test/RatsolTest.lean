@@ -8,6 +8,7 @@ import RatsolTest.Semantics.Jumps
 import RatsolTest.Owner.Dispatcher
 import RatsolTest.Vault.Code
 import RatsolTest.Vault.Withdraw
+import RatsolTest.Vault.Deposit
 import RatsolTest.Vault.Getter
 import RatsolTest.Vault.Calldata
 import RatsolTest.Parser.Lexer
