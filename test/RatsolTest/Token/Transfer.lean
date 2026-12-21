@@ -18,7 +18,7 @@ Storage: `balanceOf[a]` at `balSlot a` (`mappingSlot 0 a`), `totalSupply` at slo
   slots to differ (`hne`); `transferMovesBetween` gets that from `MappingSlotsInjective 2` for two
   different addresses.
 - `transferToSelfKeeps`: a transfer to oneself, with enough balance, returns `true` and leaves the
-  balance as it was.
+  balance as it was; `transferToSelfKeepsOtherSlots`: and every other slot.
 - `transferKeepsOtherSlots`: a transfer that moves the amount leaves every other slot as it was (no
   assumption about keccak256); `transferKeepsOtherBalances` and `transferKeepsTotalSupply`: in
   particular every other balance and `totalSupply`, assuming `MappingSlotsInjective 2`.
@@ -225,6 +225,39 @@ theorem transferToSelfKeeps (σ : Storage) (caller : AccountAddress) (amt : Nat)
       MachineState.M]; rfl)]
 
 #assert_proved transferToSelfKeeps
+
+set_option maxRecDepth 200000 in
+set_option maxHeartbeats 4000000 in
+/-- With enough balance, a transfer to oneself leaves every slot other than the caller's balance as
+it was; with `transferToSelfKeeps`, it changes no slot at all. -/
+theorem transferToSelfKeepsOtherSlots (σ : Storage) (caller : AccountAddress) (amt : Nat)
+    (ha : amt < 2 ^ 256) (hle : amt ≤ (balanceOf σ caller).toNat) (k : UInt256) (hk : k ≠ balSlot caller) :
+    slotAfter k (callDispatcher 100 .none
+      (txStateWith tokenCode σ caller ⟨0⟩ (calldataOf selTransfer [caller.val, amt])))
+      = some ((σ.find? k).getD (.ofNat 0)) := by
+  have hB : balanceOf σ caller = .ofNat (balanceOf σ caller).toNat := (ofNat_toNat _).symm
+  have hBlt : (balanceOf σ caller).toNat < 2 ^ 256 := (balanceOf σ caller).val.isLt
+  generalize (balanceOf σ caller).toNat = b at hB hle hBlt
+  have hcv := addr_lt caller
+  have h160 : caller.val % 2 ^ 160 = caller.val := Nat.mod_eq_of_lt hcv
+  have h256 : caller.val % 2 ^ 256 = caller.val := Nat.mod_eq_of_lt (by omega)
+  have ha' : amt % 2 ^ 256 = amt := Nat.mod_eq_of_lt ha
+  have hb' : b % 2 ^ 256 = b := Nat.mod_eq_of_lt hBlt
+  have hlt : (b < amt) = False := eq_false (by omega)
+  have hsub := sub_underflow_eq_false b amt hBlt ha hle
+  have hsm : (b + (2 ^ 256 - amt)) % 2 ^ 256 = b - amt := sub_mod b amt hle hBlt
+  have hdm : (b - amt) % 2 ^ 256 = b - amt := Nat.mod_eq_of_lt (by omega)
+  have hnu : (b < b - amt) = False := eq_false (by omega)
+  have hback : b - amt + amt = b := Nat.sub_add_cancel hle
+  have hm := and_addr_mod
+  simp only [Nat.reducePow] at h160 h256 ha' hb' hsub hsm hdm hlt hm
+  simp only [balanceOf, balSlot] at hB hk
+  simp only [slotAfter, storageAfter, callDispatcher, txStateWith, tokenCode, selTransfer]
+  mapping_exec [h160, h256, ha', hb', hsub, hsm, hdm, hnu, hback, hlt, hm, and_addr_of_lt caller.val hcv, hB,
+    Account.getD_find?_updateStorage]
+  rw [Account.find?_updateStorage_of_ne _ _ hk, Account.find?_updateStorage_of_ne _ _ hk]
+
+#assert_proved transferToSelfKeepsOtherSlots
 
 /-! ## Transfers that revert -/
 

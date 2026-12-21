@@ -1,0 +1,130 @@
+import EvmYul.Yul.Interpreter
+import Ratsol.Layout.Mapping
+import Ratsol.Layout.Packed
+
+/-!
+# What a specification expression means
+
+`Ratsol.Spec.Resolve` turns each expression of a specification into a `Term` (a number) or a
+`Formula` (a proposition), in which every name has been replaced by what it denotes: a parameter, a
+bound variable, or a place in storage given by the storage layout. This module gives their meaning:
+`Term.eval` is an integer and `Formula.holds` a proposition, about one call (`Env`): the storage
+before and after it, the caller, `msg.value`, the arguments and the return value.
+
+Numbers are mathematical integers (`Int`): `+`, `-` and `*` never wrap around, and a negative result
+is just negative. An address is the number it is. A `bool` is a number that is true when it is not
+zero, which is how Solidity reads a stored `bool` byte and how the ABI encodes one (0 or 1).
+
+Storage is read as the semantics stores it: the word in slot `k` is `σ.find? k`, or 0 if the slot is
+absent (`slotWord`). A state variable that fills its slot is that word; a packed one is its bytes of
+the word (`Ratsol.Layout.Field.get`); `m[k]` is the word at `mappingSlot p k`.
+-/
+
+namespace Ratsol.Spec
+
+open EvmYul Ratsol.Layout
+
+/-- The word in slot `k` of `σ`, as a number (0 if the slot is absent). -/
+def slotWord (σ : Storage) (k : UInt256) : Nat := ((σ.find? k).getD (.ofNat 0)).toNat
+
+open Classical in
+/-- `c ? a : b`. Defined classically, so that any proposition can be the condition. -/
+noncomputable def cond (c : Prop) (a b : Int) : Int := if c then a else b
+
+theorem cond_pos {c : Prop} (h : c) (a b : Int) : cond c a b = a := by simp [cond, h]
+theorem cond_neg {c : Prop} (h : ¬c) (a b : Int) : cond c a b = b := by simp [cond, h]
+
+mutual
+/-- A number. A state read says which storage it reads: `old` is the storage before the call. -/
+inductive Term where
+  | lit (n : Nat)
+  /-- `msg.sender`. -/
+  | sender
+  /-- `msg.value`. -/
+  | value
+  /-- The `i`-th parameter. -/
+  | param (i : Nat)
+  /-- The variable bound by the `i`-th enclosing `forall`, counting from the innermost (0). -/
+  | bound (i : Nat)
+  /-- The return value. -/
+  | result
+  /-- A state variable that fills slot `slot`. -/
+  | word (old : Bool) (slot : Nat)
+  /-- A state variable packed in the bytes `f` of its slot. -/
+  | field (old : Bool) (f : Field)
+  /-- `m[key]` for the mapping `m` at slot `slot`, whose values fill their slots. -/
+  | entry (old : Bool) (slot : Nat) (key : Term)
+  | add (a b : Term)
+  | sub (a b : Term)
+  | mul (a b : Term)
+  /-- `c ? a : b`. -/
+  | ite (c : Formula) (a b : Term)
+
+/-- A proposition. -/
+inductive Formula where
+  | tt
+  | ff
+  /-- A `bool`: the number is not zero. -/
+  | isTrue (t : Term)
+  | eq (a b : Term)
+  | lt (a b : Term)
+  | le (a b : Term)
+  | not (p : Formula)
+  | and (p q : Formula)
+  | or (p q : Formula)
+  | imp (p q : Formula)
+  | iff (p q : Formula)
+  /-- `forall (T x) body`: every `x < bound` (the values of `T`). -/
+  | all (bound : Nat) (body : Formula)
+end
+
+/-- One call, as the expressions see it. -/
+structure Env where
+  /-- The storage before the call. -/
+  pre : Storage
+  /-- The storage after the call (`pre` when there is no after, as in `reverts_if`). -/
+  post : Storage
+  caller : AccountAddress
+  value : UInt256
+  args : List Nat
+  /-- The values of the enclosing `forall` variables, innermost first. -/
+  bound : List Nat
+  result : Nat
+
+/-- The storage a state read uses. -/
+def Env.storage (env : Env) : Bool → Storage
+  | true => env.pre
+  | false => env.post
+
+mutual
+noncomputable def Term.eval (env : Env) : Term → Int
+  | .lit n => n
+  | .sender => env.caller.val
+  | .value => env.value.toNat
+  | .param i => env.args.getD i 0
+  | .bound i => env.bound.getD i 0
+  | .result => env.result
+  | .word old p => slotWord (env.storage old) (.ofNat p)
+  | .field old f => f.get (slotWord (env.storage old) (.ofNat f.slot))
+  | .entry old p k => slotWord (env.storage old) (mappingSlot (.ofNat p) (.ofNat (k.eval env).toNat))
+  | .add a b => a.eval env + b.eval env
+  | .sub a b => a.eval env - b.eval env
+  | .mul a b => a.eval env * b.eval env
+  | .ite c a b => cond (c.holds env) (a.eval env) (b.eval env)
+
+noncomputable def Formula.holds (env : Env) : Formula → Prop
+  | .tt => True
+  | .ff => False
+  | .isTrue t => t.eval env ≠ 0
+  | .eq a b => a.eval env = b.eval env
+  | .lt a b => a.eval env < b.eval env
+  | .le a b => a.eval env ≤ b.eval env
+  | .not p => ¬ p.holds env
+  | .and p q => p.holds env ∧ q.holds env
+  | .or p q => p.holds env ∨ q.holds env
+  | .imp p q => p.holds env → q.holds env
+  | .iff p q => (p.holds env ↔ q.holds env)
+  | .all n body => ∀ x : Nat, x < n → body.holds { env with bound := x :: env.bound }
+end
+
+end Ratsol.Spec

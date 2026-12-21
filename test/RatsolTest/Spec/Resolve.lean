@@ -1,0 +1,117 @@
+import Ratsol.Spec.Resolve
+
+/-!
+# Checking specifications: names, types and places
+
+The interface below has packed fields (slots 0 and 1), a mapping (slot 2), a full-slot variable
+(slot 3) and an unsupported mapping (slot 4). Each example is checked by running the parser and the
+checker (`rfl`).
+-/
+
+namespace RatsolTest.Spec.Resolve
+
+open Ratsol.Spec Ratsol.Layout
+
+set_option maxRecDepth 20000
+
+def iface : Interface where
+  contract := "C"
+  vars := [⟨"low", .uint 128⟩, ⟨"high", .uint 128⟩, ⟨"keeper", .address⟩, ⟨"frozen", .bool⟩,
+    ⟨"balances", .mapping .address (.uint 256)⟩, ⟨"total", .uint 256⟩,
+    ⟨"ids", .mapping (.uint 256) (.uint 256)⟩]
+  selectors := [("f()", 1), ("g(uint256,address)", 2), ("h(address)", 3)]
+
+/-- The `ensures` formula of `g(uint256 x, address a) returns (uint256)` with the clause `e`, in a
+specification of every function of the interface. -/
+def ensuresOf (e : String) : Except String Formula :=
+  (checkText iface ("spec C { function g(uint256 x, address a) returns (uint256) { ensures " ++ e ++
+    "; } function f() { } function h(address a) { } }")).map fun c => (c.functions.map (·.ensures)).headD .ff
+
+/-- The error message of checking `text`, or `"ok"`. -/
+def err (text : String) : String :=
+  match checkText iface text with
+  | .ok _ => "ok"
+  | .error e => e
+
+-- A mapping entry, after and before the call (`old`), and a parameter.
+example : ensuresOf "balances[msg.sender] == old(balances[msg.sender]) - x" =
+    .ok (.eq (.entry false 2 .sender) (.sub (.entry true 2 .sender) (.param 0))) := rfl
+
+-- Packed fields are read as their bytes of the slot; a `bool` is "not zero".
+example : ensuresOf "low <= high && !frozen && keeper == a" =
+    .ok (.and (.and (.le (.field false ⟨0, 0, 16⟩) (.field false ⟨0, 16, 16⟩))
+      (.not (.isTrue (.field false ⟨1, 20, 1⟩)))) (.eq (.field false ⟨1, 0, 20⟩) (.param 1))) := rfl
+
+-- A variable that fills its slot is the word; `?:`, `result`, `>` as `<` swapped.
+example : ensuresOf "total == old(total) + (x < 5 ? x : 5) && result > 0" =
+    .ok (.and (.eq (.word false 3) (.add (.word true 3) (.ite (.lt (.param 0) (.lit 5)) (.param 0) (.lit 5))))
+      (.lt (.lit 0) .result)) := rfl
+
+-- `forall` binds a variable below the type's bound; `bound 0` is the innermost one.
+example : ensuresOf "forall (address b) b != a ==> balances[b] == old(balances[b])" =
+    .ok (.all (2 ^ 160) (.imp (.not (.eq (.bound 0) (.param 1)))
+      (.eq (.entry false 2 (.bound 0)) (.entry true 2 (.bound 0))))) := rfl
+
+-- `type(T).max`, and `==` between propositions is `↔`.
+example : ensuresOf "(x <= type(uint8).max) == frozen" =
+    .ok (.iff (.le (.param 0) (.lit 255)) (.isTrue (.field false ⟨1, 20, 1⟩))) := rfl
+
+-- Clauses of one kind combine: `requires` and `ensures` with `∧`, `reverts_if` with `∨`; a function
+-- gets its selector; a contract with a mapping assumes `MappingSlotsInjective` for its 5 slots.
+example : (checkText iface "spec C { function h(address a) { reverts_if msg.value != 0; requires total > 0; reverts_if a == msg.sender; } function f() { } function g(uint256 x, address a) { } }").map
+      (fun c => (c.slotsHyp, c.functions.map fun f => (f.selector, f.requires, f.revertsIf, f.ensures))) =
+    .ok (some 5, [
+      (3, .lt (.lit 0) (.word false 3), .or (.not (.eq .value (.lit 0))) (.eq (.param 0) .sender), .tt),
+      (1, .tt, .ff, .tt), (2, .tt, .ff, .tt)]) := rfl
+
+-- Without a mapping there is no hypothesis.
+example : (checkText ⟨"C", [⟨"owner", .address⟩], [("f()", 1)]⟩ "spec C { function f() { } }").map (·.slotsHyp) =
+    .ok none := rfl
+
+-- Errors, at the clause or the function.
+example : err "spec C { function g(uint256 x, address a) { ensures y == 1; } }" =
+    "line 1, column 45: unknown name 'y'" := rfl
+example : err "spec C { function g(uint256 x, address a) { requires old(total) == 0; } }" =
+    "line 1, column 45: old(...) is only allowed in ensures" := rfl
+example : err "spec C { function g(uint256 x, address a) { ensures old(old(total)) == 0; } }" =
+    "line 1, column 45: old(...) inside old(...)" := rfl
+example : err "spec C { function g(uint256 x, address a) { ensures result; } }" =
+    "line 1, column 45: result needs a function that returns a value" := rfl
+example : err "spec C { function g(uint256 x, address a) { reverts_if result; } }" =
+    "line 1, column 45: result is only allowed in ensures" := rfl
+example : err "spec C { function g(uint256 x, address a) { ensures ids[x] == 0; } }" =
+    "line 1, column 45: 'ids': only mappings from address to uint256 are supported" := rfl
+example : err "spec C { function g(uint256 x, address a) { ensures balances == 0; } }" =
+    "line 1, column 45: the mapping 'balances' needs an index" := rfl
+example : err "spec C { function g(uint256 x, address a) { ensures balances[x] == 0; } }" =
+    "line 1, column 45: the key of 'balances' must be an address, not a number" := rfl
+example : err "spec C { function g(uint256 x, address a) { ensures x[a] == 0; } }" =
+    "line 1, column 45: 'x' is not a mapping" := rfl
+example : err "spec C { function g(uint256 x, address a) { ensures x + msg.sender == 0; } }" =
+    "line 1, column 45: '+' cannot take a number and an address" := rfl
+example : err "spec C { function g(uint256 x, address a) { ensures x; } }" =
+    "line 1, column 45: a clause must be a proposition, not a number" := rfl
+example : err "spec C { function g(uint256 x, address a) { ensures forall (address a) a == a; } }" =
+    "line 1, column 45: the name 'a' is already used" := rfl
+example : err "spec C { function g(uint256 x, address a) { ensures x == type(address).max; } }" =
+    "line 1, column 45: type(address).max needs an unsigned integer type" := rfl
+example : err "spec C { function g(uint256 x, address a) { ensures (x < 1 ? frozen : true); } }" =
+    "line 1, column 45: '?:' needs two numbers or two addresses, not a proposition and a proposition" :=
+  rfl
+example : err "spec C { function q() { } }" = "line 1, column 10: the contract has no function q()" := rfl
+example : err "spec C { function h(address keeper) { } }" =
+    "line 1, column 10: the parameter 'keeper' has the name of a state variable" := rfl
+example : err "spec C { function g(uint256 x, address x) { } }" =
+    "line 1, column 10: the parameter 'x' is declared twice" := rfl
+example : err "spec C { function f() { } function f() { } }" =
+    "line 1, column 27: the function f() is specified twice" := rfl
+
+-- Errors at the contract's name: another contract, or a function left out. An empty specification
+-- is not met by every contract: it is an error unless the contract has no function.
+example : err "spec D { function f() { } }" =
+    "line 1, column 6: this specification is for 'D', but the contract is 'C'" := rfl
+example : err "spec C { function f() { } function h(address a) { } }" =
+    "line 1, column 6: the function g(uint256,address) has no specification" := rfl
+example : err "// comment\nspec C { }" = "line 2, column 6: the function f() has no specification" := rfl
+
+end RatsolTest.Spec.Resolve

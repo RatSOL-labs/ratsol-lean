@@ -1,0 +1,73 @@
+import Ratsol.Spec.Statement
+import Ratsol.Tactic.KernelRfl
+
+/-!
+# Translating a specification: the statements
+
+For a contract with one `address` in slot 0, `translate` gives, for any code, exactly the two
+statements written out below (checked by the kernel, `kernel_rfl`). A wrong statement is rejected:
+`(kernel) declaration type mismatch`.
+
+The statements show the shape of every translation: the arguments range over their types, the call
+reverts exactly when `reverts_if` holds, and otherwise it ends normally and `ensures` holds, with
+`result` the value it returns.
+-/
+
+namespace RatsolTest.Spec.Statement
+
+open EvmYul EvmYul.Yul Ratsol.Spec Ratsol.Layout Ratsol.Yul
+
+def iface : Interface := ⟨"Owner", [⟨"owner", .address⟩], [("setOwner(address)", 0x13af4035), ("owner()", 0x8da5cb5b)]⟩
+
+def text : String := "spec Owner {
+  function setOwner(address newOwner) {
+    reverts_if msg.value != 0 || msg.sender != owner;
+    ensures owner == newOwner;
+  }
+  function owner() returns (address) {
+    reverts_if msg.value != 0;
+    ensures result == owner;
+  }
+}"
+
+def ownerField : Field := ⟨0, 0, 20⟩
+
+def setOwnerStatement (code : Ast.YulContract) : Prop :=
+  ∀ (σ : Storage) (caller : AccountAddress) (value : UInt256) (newOwner : Nat), newOwner < 2 ^ 160 →
+    let r := call code σ caller value 0x13af4035 [newOwner]
+    ((value.toNat : Int) ≠ 0 ∨ (caller.val : Int) ≠ (ownerField.get (slotWord σ (.ofNat 0)) : Int) →
+      callReverted r = true) ∧
+    (¬((value.toNat : Int) ≠ 0 ∨ (caller.val : Int) ≠ (ownerField.get (slotWord σ (.ofNat 0)) : Int)) →
+      ∃ σ', storageAfter r = some σ' ∧ (ownerField.get (slotWord σ' (.ofNat 0)) : Int) = newOwner)
+
+def ownerStatement (code : Ast.YulContract) : Prop :=
+  ∀ (σ : Storage) (caller : AccountAddress) (value : UInt256),
+    let r := call code σ caller value 0x8da5cb5b []
+    ((value.toNat : Int) ≠ 0 → callReverted r = true) ∧
+    (¬(value.toNat : Int) ≠ 0 →
+      ∃ σ', storageAfter r = some σ' ∧
+        ∃ res, res < 2 ^ 160 ∧ returnData r = some (UInt256.ofNat res).toByteArray ∧
+          (res : Int) = (ownerField.get (slotWord σ' (.ofNat 0)) : Int))
+
+theorem translate_text (code : Ast.YulContract) :
+    translate iface code text = .ok [("setOwner(address)", setOwnerStatement code),
+      ("owner()", ownerStatement code)] := by kernel_rfl
+
+-- `Meets` is the conjunction of the statements.
+theorem meets_iff (code : Ast.YulContract) :
+    Meets iface code text ↔ setOwnerStatement code ∧ ownerStatement code := by
+  simp [Meets, translate_text]
+
+-- With a mapping, every statement assumes collision freedom for the contract's slots.
+theorem translate_mapping (code : Ast.YulContract) :
+    translate ⟨"C", [⟨"m", .mapping .address (.uint 256)⟩, ⟨"n", .uint 8⟩], [("f()", 7)]⟩ code
+      "spec C { function f() { } }"
+      = .ok [("f()", MappingSlotsInjective 2 → ∀ (σ : Storage) (caller : AccountAddress) (value : UInt256),
+          let r := call code σ caller value 7 []
+          (False → callReverted r = true) ∧ (¬False → ∃ σ', storageAfter r = some σ' ∧ True))] := by
+  kernel_rfl
+
+-- The hash of a specification is the SHA-256 of its UTF-8 bytes (`printf 'spec C { }' | shasum -a 256`).
+#guard specHash "spec C { }" = "e276c718f27d4e037a4474e2a62a5bc9dcdf22f64dfb10b41a42d831b8010a11"
+
+end RatsolTest.Spec.Statement

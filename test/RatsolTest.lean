@@ -39,3 +39,14 @@ import RatsolTest.Tactic.KernelRfl
 import RatsolTest.Parser.Lower
 import RatsolTest.Parser.DiffPrograms
 import RatsolTest.Parser.Elab
+import RatsolTest.Spec.Sha256
+import RatsolTest.Spec.Lexer
+import RatsolTest.Spec.Parser
+import RatsolTest.Spec.Term
+import RatsolTest.Spec.Resolve
+import RatsolTest.Spec.Statement
+import RatsolTest.Owner.Spec
+import RatsolTest.Vault.Spec
+import RatsolTest.Tally.Spec
+import RatsolTest.Token.Spec
+import RatsolTest.Range.Spec
