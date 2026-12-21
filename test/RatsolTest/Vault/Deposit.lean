@@ -13,10 +13,8 @@ caller and `msg.value`, and fuel 100, as for `withdraw`.
 
 - `depositCredits`: when the new balance fits in 256 bits, the call succeeds and the caller's
   balance becomes the old balance plus `msg.value`.
-- `depositOverflowReverts`: when it does not fit, the call reverts. The branch taken is `solc`'s
-  panic block with code `0x11` (`depositPanicBranch`), whose revert data is `Panic(0x11)`'s encoding
-  (`Ratsol.Yul.exec_panicStores`). The semantics drops the revert data from the call's outcome, so
-  the two facts are separate theorems.
+- `depositOverflowReverts`: when it does not fit, the call reverts with `Panic(0x11)` as revert
+  data. `depositPanicBranch` checks that the branch taken is `solc`'s panic block with code `0x11`.
 - `depositKeepsOtherSlots`: a successful deposit leaves every other storage slot as it was. No
   assumption about keccak256 is needed.
 - `depositKeepsOtherBalances`: it leaves every other user's balance as it was, assuming
@@ -105,11 +103,12 @@ theorem depositKeepsOtherBalances (hinj : MappingSlotsInjective 1) (σ : Storage
 
 set_option maxRecDepth 200000 in
 set_option maxHeartbeats 4000000 in
-/-- A deposit whose sum does not fit in 256 bits reverts. -/
+/-- A deposit whose sum does not fit in 256 bits reverts with `Panic(0x11)`. -/
 theorem depositOverflowReverts (σ : Storage) (caller : AccountAddress) (value : UInt256)
     (h : 2 ^ 256 ≤ (balanceOf σ caller).toNat + value.toNat) :
-    callReverted (callDispatcher 100 .none
-      (txStateWith vaultCode σ caller value (calldataOf selDeposit []))) = true := by
+    revertData (callDispatcher 100 .none
+      (txStateWith vaultCode σ caller value (calldataOf selDeposit [])))
+      = some (panicData panicOverflow) := by
   have hb : balanceOf σ caller = .ofNat (balanceOf σ caller).toNat := (ofNat_toNat _).symm
   have hv : value = .ofNat value.toNat := (ofNat_toNat _).symm
   have hblt : (balanceOf σ caller).toNat < 2 ^ 256 := (balanceOf σ caller).val.isLt
@@ -122,8 +121,12 @@ theorem depositOverflowReverts (σ : Storage) (caller : AccountAddress) (value :
   have hov := add_overflow_eq_true b v hblt hvlt h
   simp only [Nat.reducePow] at hb256 hv256 hov
   simp only [balanceOf] at hb
-  simp only [callReverted, callDispatcher, txStateWith, vaultCode, selDeposit]
+  simp only [revertData, callDispatcher, txStateWith, vaultCode, selDeposit]
   mapping_exec [hb256, hv256, hb, hov]
+  -- The selector word `shl(224, 0x4e487b71)`, as `yul_exec` leaves it.
+  rw [show (35408467139433450592217433187231851964531694900788300625387963629091585785856 : Nat)
+      = panicSelector * 2 ^ 224 from rfl]
+  exact panic_H_return _ panicOverflow
 
 #assert_proved depositOverflowReverts
 
@@ -136,9 +139,8 @@ def selectorCases : Stmt → List (Ast.Literal × List Stmt)
   | _ => []
 
 /-- The overflow check of `deposit`: the seventh statement of its case is `if gt(_3, sum)` with
-`solc`'s panic block with code `0x11` as its body. So the revert of `depositOverflowReverts` comes
-with `Panic(0x11)` as revert data (`exec_panicStores`). Checked by the kernel on the code read from
-`solc`'s output. -/
+`solc`'s panic block with code `0x11` as its body, the block whose revert data
+`depositOverflowReverts` states. Checked by the kernel on the code read from `solc`'s output. -/
 theorem depositPanicBranch :
     ((selectorCases vaultCode.dispatcher).find? (fun c => c.1 == UInt256.ofNat selDeposit)).map
         (fun c => c.2[6]?)

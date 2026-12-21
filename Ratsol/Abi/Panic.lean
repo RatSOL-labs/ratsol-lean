@@ -21,9 +21,9 @@ revert(0, 0x24)
 The second write starts inside the first word, so the 36 bytes `revert` returns are the selector
 followed by the code's word. `panic_H_return` states this for any memory the statements start from.
 
-EVMYulLean's Yul `revert` ends the call with `Revert` and drops the state, so a theorem about a call's
-outcome cannot see the revert data. `panic_H_return` is therefore stated on the machine state that
-`revert(0, 0x24)` reads.
+EVMYulLean's Yul `revert` ends the call with `Revert` carrying the bytes it returns (since the fork's
+`ratsol-v0.5`), so a theorem about a call can state its revert data (`Ratsol.Yul.revertData`).
+`panic_H_return` gives those bytes from the machine state that `revert(0, 0x24)` reads.
 -/
 
 namespace Ratsol.Abi
