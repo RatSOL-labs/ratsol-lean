@@ -8,7 +8,7 @@ The same eight scenarios as `test/Receiver.t.sol` in ratsol-examples, which runs
 EVM. Run with `lake exe receiverScenarios`; it exits with a non-zero code if any scenario fails.
 -/
 
-open RatsolTest.Receiver Ratsol.Abi
+open RatsolTest RatsolTest.Receiver Ratsol.Abi
 
 def check (failures : IO.Ref Nat) (name got expected : String) : IO Unit := do
   let ok := got = expected
@@ -41,7 +41,7 @@ def main : IO UInt32 := do
     "Halt slot0=7 slot1=0 returndata=7"
   -- 7. receive overflows: checked arithmetic panics
   check "overflow panics" (run receiverCode (2 ^ 256 - 1) 0 1 .empty)
-    "Revert"
+    panicOverflowRevert
   -- 8. mutant: a payable fallback keeps the value sent with an unknown selector
   check "mutant: unknown selector keeps value" (run receiverBuggyCode 0 0 1 unknownSelector)
     "Halt slot0=0 slot1=1 returndata=0"

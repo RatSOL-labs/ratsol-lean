@@ -28,6 +28,8 @@ CASES = [  # (forge target, snapshot)
      TEST / "Vault" / "VaultUncheckedDeposit.yul"),
     ("src/Tally.sol:Tally", TEST / "Tally" / "Tally.yul"),
     ("src/mutants/TallyBuggy.sol:TallyBuggy", TEST / "Tally" / "TallyBuggy.yul"),
+    ("src/Token.sol:Token", TEST / "Token" / "Token.yul"),
+    ("src/mutants/TokenBuggy.sol:TokenBuggy", TEST / "Token" / "TokenBuggy.yul"),
 ]
 
 

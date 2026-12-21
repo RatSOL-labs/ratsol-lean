@@ -16,6 +16,10 @@ import RatsolTest.Tally.Functions
 import RatsolTest.Tally.Add
 import RatsolTest.Tally.Calldata
 import RatsolTest.Tally.Getters
+import RatsolTest.Token.Code
+import RatsolTest.Token.Transfer
+import RatsolTest.Token.Getters
+import RatsolTest.Token.Calldata
 import RatsolTest.Parser.Lexer
 import RatsolTest.Parser.Parser
 import RatsolTest.Parser.Print

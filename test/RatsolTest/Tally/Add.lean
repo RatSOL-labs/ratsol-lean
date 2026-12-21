@@ -18,8 +18,8 @@ Storage: `counts[a]` at `countSlot a` (`mappingSlot 0 a`), `total` at slot 1, `c
   keccak256); `addKeepsOtherCounts`: in particular every other user's count, assuming
   `MappingSlotsInjective 3`.
 - `addCountOverflowReverts`, `addTotalOverflowReverts`: if the count or the total would overflow,
-  the call reverts. `checkedAddPanicBranch`: the function that checks is `solc`'s checked addition,
-  whose panic block has code `0x11`, so the revert data is `Panic(0x11)` (`exec_panicStores`).
+  the call reverts with `Panic(0x11)` as revert data. `checkedAddPanicBranch`: the function that
+  checks is `solc`'s checked addition, whose panic block has code `0x11`.
 - `addValueReverts`: `add` is not payable.
 
 Control: `mutantAddExceedsCap` proves that in `TallyBuggy` (whose `_min` returns the larger value), an
@@ -167,11 +167,12 @@ theorem addKeepsOtherCounts (hinj : MappingSlotsInjective 3) (σ : Storage)
 
 set_option maxRecDepth 200000 in
 set_option maxHeartbeats 4000000 in
-/-- If the caller's count would overflow, `add(x)` reverts. -/
+/-- If the caller's count would overflow, `add(x)` reverts with `Panic(0x11)`. -/
 theorem addCountOverflowReverts (σ : Storage) (caller : AccountAddress) (x : Nat) (hx : x < 2 ^ 256)
     (hc : 2 ^ 256 ≤ (slotOf σ (countSlot caller)).toNat + min x (slotOf σ (.ofNat 2)).toNat) :
-    callReverted (callDispatcher 100 .none
-      (txStateWith tallyCode σ caller ⟨0⟩ (calldataOf selAdd [x]))) = true := by
+    revertData (callDispatcher 100 .none
+      (txStateWith tallyCode σ caller ⟨0⟩ (calldataOf selAdd [x])))
+      = some (panicData panicOverflow) := by
   have hC : slotOf σ (countSlot caller) = .ofNat (slotOf σ (countSlot caller)).toNat :=
     (ofNat_toNat _).symm
   have hT : slotOf σ (.ofNat 1) = .ofNat (slotOf σ (.ofNat 1)).toNat := (ofNat_toNat _).symm
@@ -187,29 +188,38 @@ theorem addCountOverflowReverts (σ : Storage) (caller : AccountAddress) (x : Na
   have ht' : t % 2 ^ 256 = t := Nat.mod_eq_of_lt hTlt
   have hk' : k % 2 ^ 256 = k := Nat.mod_eq_of_lt hKlt
   simp only [slotOf, countSlot] at hC hT hK
-  simp only [callReverted, callDispatcher, txStateWith, tallyCode, selAdd]
+  simp only [revertData, callDispatcher, txStateWith, tallyCode, selAdd]
   by_cases hxk : x < k
   · rw [Nat.min_eq_left (by omega)] at hc
     have hovc := add_overflow_eq_true c x hClt hx hc
     simp only [Nat.reducePow] at hx' hc' ht' hk' hovc
     mapping_exec [hx', hc', ht', hk', hC, hT, hK, hovc, hxk]
+    -- The selector word `shl(224, 0x4e487b71)`, as `yul_exec` leaves it.
+    rw [show (35408467139433450592217433187231851964531694900788300625387963629091585785856 : Nat)
+        = panicSelector * 2 ^ 224 from rfl]
+    exact panic_H_return _ panicOverflow
   · rw [Nat.min_eq_right (by omega)] at hc
     have hovc := add_overflow_eq_true c k hClt hKlt hc
     simp only [Nat.reducePow] at hx' hc' ht' hk' hovc
     mapping_exec [hx', hc', ht', hk', hC, hT, hK, hovc, hxk]
+    -- The selector word `shl(224, 0x4e487b71)`, as `yul_exec` leaves it.
+    rw [show (35408467139433450592217433187231851964531694900788300625387963629091585785856 : Nat)
+        = panicSelector * 2 ^ 224 from rfl]
+    exact panic_H_return _ panicOverflow
 
 #assert_proved addCountOverflowReverts
 
 set_option maxRecDepth 200000 in
 set_option maxHeartbeats 4000000 in
-/-- If the count fits but the total would overflow, `add(x)` reverts: the first write is undone
-with the rest of the call. -/
+/-- If the count fits but the total would overflow, `add(x)` reverts with `Panic(0x11)`: the first
+write is undone with the rest of the call. -/
 theorem addTotalOverflowReverts (σ : Storage) (caller : AccountAddress) (x : Nat) (hx : x < 2 ^ 256)
     (hne : countSlot caller ≠ .ofNat 1)
     (hc : (slotOf σ (countSlot caller)).toNat + min x (slotOf σ (.ofNat 2)).toNat < 2 ^ 256)
     (ht : 2 ^ 256 ≤ (slotOf σ (.ofNat 1)).toNat + min x (slotOf σ (.ofNat 2)).toNat) :
-    callReverted (callDispatcher 100 .none
-      (txStateWith tallyCode σ caller ⟨0⟩ (calldataOf selAdd [x]))) = true := by
+    revertData (callDispatcher 100 .none
+      (txStateWith tallyCode σ caller ⟨0⟩ (calldataOf selAdd [x])))
+      = some (panicData panicOverflow) := by
   have hC : slotOf σ (countSlot caller) = .ofNat (slotOf σ (countSlot caller)).toNat :=
     (ofNat_toNat _).symm
   have hT : slotOf σ (.ofNat 1) = .ofNat (slotOf σ (.ofNat 1)).toNat := (ofNat_toNat _).symm
@@ -226,7 +236,7 @@ theorem addTotalOverflowReverts (σ : Storage) (caller : AccountAddress) (x : Na
   have hk' : k % 2 ^ 256 = k := Nat.mod_eq_of_lt hKlt
   have hne' := Ne.symm hne
   simp only [slotOf, countSlot] at hC hT hK hne hne'
-  simp only [callReverted, callDispatcher, txStateWith, tallyCode, selAdd]
+  simp only [revertData, callDispatcher, txStateWith, tallyCode, selAdd]
   by_cases hxk : x < k
   · rw [Nat.min_eq_left (by omega)] at hc ht
     have hcs : (c + x) % 2 ^ 256 = c + x := Nat.mod_eq_of_lt hc
@@ -235,6 +245,10 @@ theorem addTotalOverflowReverts (σ : Storage) (caller : AccountAddress) (x : Na
     simp only [Nat.reducePow] at hx' hc' ht' hk' hcs hovc hovt
     mapping_exec [hx', hc', ht', hk', hC, hT, hK, hcs, hovc, hovt, hxk,
       Account.find?_updateStorage_of_ne _ _ hne']
+    -- The selector word `shl(224, 0x4e487b71)`, as `yul_exec` leaves it.
+    rw [show (35408467139433450592217433187231851964531694900788300625387963629091585785856 : Nat)
+        = panicSelector * 2 ^ 224 from rfl]
+    exact panic_H_return _ panicOverflow
   · rw [Nat.min_eq_right (by omega)] at hc ht
     have hcs : (c + k) % 2 ^ 256 = c + k := Nat.mod_eq_of_lt hc
     have hovc := add_overflow_eq_false c k hClt hKlt hc
@@ -242,6 +256,10 @@ theorem addTotalOverflowReverts (σ : Storage) (caller : AccountAddress) (x : Na
     simp only [Nat.reducePow] at hx' hc' ht' hk' hcs hovc hovt
     mapping_exec [hx', hc', ht', hk', hC, hT, hK, hcs, hovc, hovt, hxk,
       Account.find?_updateStorage_of_ne _ _ hne']
+    -- The selector word `shl(224, 0x4e487b71)`, as `yul_exec` leaves it.
+    rw [show (35408467139433450592217433187231851964531694900788300625387963629091585785856 : Nat)
+        = panicSelector * 2 ^ 224 from rfl]
+    exact panic_H_return _ panicOverflow
 
 #assert_proved addTotalOverflowReverts
 
@@ -258,8 +276,8 @@ theorem addValueReverts (σ : Storage) (caller : AccountAddress) (value : UInt25
 #assert_proved addValueReverts
 
 /-- The function both additions call is `solc`'s checked addition: `sum := add(x, y)`, then its panic
-block with code `0x11` if `gt(x, sum)`. So the reverts above come with `Panic(0x11)` as revert data
-(`exec_panicStores`). Checked by the kernel on the code read from `solc`'s output. -/
+block with code `0x11` if `gt(x, sum)`, the block whose revert data the theorems above state. Checked
+by the kernel on the code read from `solc`'s output. -/
 theorem checkedAddPanicBranch :
     tallyCode.functions.lookup "checked_add_uint256"
       = some (.Def ["x", "y"] ["sum"]

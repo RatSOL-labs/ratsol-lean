@@ -36,7 +36,7 @@ syntax (name := yulExecWith) "yul_exec" " [" Lean.Parser.Tactic.simpArg,* "]" : 
 macro_rules
   | `(tactic| yul_exec) => `(tactic| yul_exec [Option.option])
   | `(tactic| yul_exec [$extra,*]) => `(tactic|
-      simp (disch := first | decide | simp) [$extra,*, EvmYul.Yul.exec, EvmYul.Yul.eval, EvmYul.Yul.evalArgs, EvmYul.Yul.evalTail,
+      simp (config := { maxSteps := 2000000 }) (disch := first | decide | simp) [$extra,*, EvmYul.Yul.exec, EvmYul.Yul.eval, EvmYul.Yul.evalArgs, EvmYul.Yul.evalTail,
     EvmYul.Yul.execPrimCall, EvmYul.Yul.evalPrimCall, EvmYul.Yul.primCall,
     EvmYul.Yul.reverse', EvmYul.Yul.cons', EvmYul.Yul.multifill', EvmYul.Yul.head',
     EvmYul.Yul.execSwitchCases,

@@ -4,6 +4,7 @@ import Ratsol.Tactic.KernelRfl
 import Ratsol.Abi.Calldata
 import Ratsol.Yul.Harness
 import RatsolTest.Addresses
+import RatsolTest.Outcome
 
 /-!
 # Owner example: Yul code and concrete transactions
@@ -56,7 +57,7 @@ def slot0Of (s : State) : String :=
 
 def run (code : YulContract) (slot0 caller value : Nat) (calldata : ByteArray) : String :=
   match callDispatcher 1000 .none (txState code slot0 caller value calldata) with
-  | .error .Revert => "Revert"
+  | .error (.Revert d) => showRevert d
   | .error (.YulHalt s _) =>
       s!"Halt {slot0Of s} returndata={(EvmYul.uInt256OfByteArray s.toSharedState.H_return).toNat}"
   | .error e => s!"error {repr e}"

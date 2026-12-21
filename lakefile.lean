@@ -8,10 +8,10 @@ package «ratsol-lean» where
   allowNonModules := true
 
 -- Pinned Yul/EVM semantics: RatSOL-labs fork of Nethermind's EVMYulLean (Apache-2.0).
--- `ratsol-v0.4` = upstream 047f630 + kernel-provable zero padding + switch runs only the matching case
+-- `ratsol-v0.5` = upstream 047f630 + kernel-provable zero padding + switch runs only the matching case
 -- + port to Lean and Mathlib v4.37.1 + a block stops at break, continue and leave + a switch without
--- default gets an empty default + more builtins in the Yul notation.
-require evmyul from git "https://github.com/RatSOL-labs/EVMYulLean" @ "ratsol-v0.4"
+-- default gets an empty default + more builtins in the Yul notation + revert keeps its revert data.
+require evmyul from git "https://github.com/RatSOL-labs/EVMYulLean" @ "ratsol-v0.5"
 
 @[default_target]
 lean_lib Ratsol
@@ -47,6 +47,11 @@ lean_exe vaultScenarios where
 -- Concrete scenarios for the Tally example, compared with the EVM in ratsol-examples.
 lean_exe tallyScenarios where
   root := `RatsolTest.Tally.Scenarios
+  srcDir := "test"
+
+-- Concrete scenarios for the Token example, compared with the EVM in ratsol-examples.
+lean_exe tokenScenarios where
+  root := `RatsolTest.Token.Scenarios
   srcDir := "test"
 
 -- Differential test: runs Yul programs on the semantics and prints the outcomes as JSON for

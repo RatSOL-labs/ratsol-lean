@@ -1,6 +1,7 @@
 import RatsolTest.Vault.Code
 import Ratsol.Layout.Mapping
 import Ratsol.Abi.Calldata
+import RatsolTest.Outcome
 
 /-!
 # Vault example: concrete scenarios
@@ -36,7 +37,7 @@ def runVault (code : YulContract) (aliceBal bobBal caller value : Nat) (calldata
         returndata={(EvmYul.uInt256OfByteArray s.toSharedState.H_return).toNat}"
   match callDispatcher 1000 .none
       (txStateWith code σ (AccountAddress.ofUInt256 (.ofNat caller)) (.ofNat value) calldata) with
-  | .error .Revert => "Revert"
+  | .error (.Revert d) => showRevert d
   | .error (.YulHalt s _) => s!"Halt {summary s}"
   | .error e => s!"error {repr e}"
   | .ok (s, _) => s!"Ok {summary s}"
@@ -67,7 +68,7 @@ def main : IO UInt32 := do
     "Halt alice=0 bob=9 returndata=9"
   -- 8. deposit overflows: checked arithmetic panics
   check "deposit overflow panics" (runVault vaultCode (2 ^ 256 - 1) 0 alice 1 (calldataOf selDeposit []))
-    "Revert"
+    panicOverflowRevert
   -- 9. mutant: withdrawing more than the balance wraps around
   check "mutant: withdraw too much wraps" (runVault vaultBuggyCode 7 0 alice 0 (calldataOf selWithdraw [8]))
     s!"Halt alice={2 ^ 256 - 1} bob=0 returndata=0"

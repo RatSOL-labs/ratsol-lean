@@ -2,6 +2,7 @@ import Ratsol.Yul.Elab
 import Ratsol.Tactic.KernelRfl
 import Ratsol.Yul.Harness
 import RatsolTest.Addresses
+import RatsolTest.Outcome
 
 /-!
 # Receiver example: Yul code
@@ -53,7 +54,7 @@ def run (code : YulContract) (received fallbackCalls value : Nat) (calldata : By
         returndata={(EvmYul.uInt256OfByteArray s.toSharedState.H_return).toNat}"
   match callDispatcher 1000 .none
       (txStateWith code σ (AccountAddress.ofUInt256 (.ofNat alice)) (.ofNat value) calldata) with
-  | .error .Revert => "Revert"
+  | .error (.Revert d) => showRevert d
   | .error (.YulHalt s _) => s!"Halt {summary s}"
   | .error e => s!"error {repr e}"
   | .ok (s, _) => s!"Ok {summary s}"

@@ -1,6 +1,7 @@
 import RatsolTest.Tally.Code
 import Ratsol.Layout.Mapping
 import Ratsol.Abi.Calldata
+import RatsolTest.Outcome
 
 /-!
 # Tally example: concrete scenarios
@@ -37,7 +38,7 @@ def runTally (code : YulContract) (aliceCount bobCount total caller value : Nat)
         returndata={(EvmYul.uInt256OfByteArray s.toSharedState.H_return).toNat}"
   match callDispatcher 1000 .none
       (txStateWith code σ (AccountAddress.ofUInt256 (.ofNat caller)) (.ofNat value) calldata) with
-  | .error .Revert => "Revert"
+  | .error (.Revert d) => showRevert d
   | .error (.YulHalt s _) => s!"Halt {summary s}"
   | .error e => s!"error {repr e}"
   | .ok (s, _) => s!"Ok {summary s}"
@@ -62,10 +63,10 @@ def main : IO UInt32 := do
     "Revert"
   -- 6. the count overflows: checked arithmetic panics
   check "count overflow panics" (runTally tallyCode (2 ^ 256 - 1) 0 0 alice 0 (calldataOf selAdd [1]))
-    "Revert"
+    panicOverflowRevert
   -- 7. the total overflows: checked arithmetic panics
   check "total overflow panics" (runTally tallyCode 0 0 (2 ^ 256 - 1) alice 0 (calldataOf selAdd [1]))
-    "Revert"
+    panicOverflowRevert
   -- 8. getter counts(bob), called by alice
   check "getter" (runTally tallyCode 0 9 0 alice 0 (calldataOf selCounts [bob]))
     "Halt alice=0 bob=9 total=0 returndata=9"
