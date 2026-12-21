@@ -5,6 +5,7 @@ import Ratsol.Abi.Calldata
 import Ratsol.Yul.Harness
 import RatsolTest.Addresses
 import RatsolTest.Outcome
+import RatsolTest.Owner.Interface
 
 /-!
 # Owner example: Yul code and concrete transactions
@@ -41,9 +42,6 @@ def ownerBuggyYul : String := include_str "OwnerBuggy.yul"
 def ownerBuggyCode : YulContract := yul_runtime% ownerBuggyYul
 
 theorem ownerBuggyCode_read : readRuntime ownerBuggyYul = .ok ownerBuggyCode := by kernel_rfl
-
-def selSetOwner : Nat := 0x13af4035
-def selOwner : Nat := 0x8da5cb5b
 
 /-- `txStateWith` with only storage slot 0 set (to `slot0`); caller and value are numbers. -/
 def txState (code : YulContract) (slot0 caller value : Nat) (calldata : ByteArray) : State :=

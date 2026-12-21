@@ -2,6 +2,7 @@ import Ratsol.Yul.Elab
 import Ratsol.Tactic.KernelRfl
 import Ratsol.Yul.Harness
 import RatsolTest.Addresses
+import RatsolTest.Tally.Interface
 
 /-!
 # Tally example: Yul code
@@ -41,10 +42,5 @@ def tallyBuggyYul : String := include_str "TallyBuggy.yul"
 def tallyBuggyCode : YulContract := yul_runtime% tallyBuggyYul
 
 theorem tallyBuggyCode_read : Ratsol.Yul.readRuntime tallyBuggyYul = .ok tallyBuggyCode := by kernel_rfl
-
-def selAdd : Nat := 0x1003e2d2
-def selCounts : Nat := 0x0568e65e
-def selTotal : Nat := 0x2ddbd13a
-def selCap : Nat := 0x355274ea
 
 end RatsolTest.Tally
