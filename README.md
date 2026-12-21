@@ -4,7 +4,7 @@ The trusted core of Ratsol, written in Lean 4.
 
 Ratsol aims to give Solidity smart contracts, including contracts written by AI, a machine-checked proof that they meet their specification. It verifies the Yul IR that `solc` produces (via-IR pipeline), without a new programming language and without replacing `solc`.
 
-> **Status:** early. There is no CLI or specification language yet. What works today: the Yul semantics dependency, a Yul parser that reads `solc`'s output, a `yul_exec` tactic for symbolic execution, an axiom-policy checker, and machine-checked proofs about the whole runtime dispatcher of four examples, Owner, Vault (a mapping, so storage slots computed with keccak256, and an addition checked for overflow), Tally (Yul functions, including an early return with `leave`) and Token (an ERC-20-style `transfer`: `require` with a message, checked subtraction, revert data), with symbolic storage and caller (see below).
+> **Status:** early. There is no CLI or specification language yet. What works today: the Yul semantics dependency, a Yul parser that reads `solc`'s output, a `yul_exec` tactic for symbolic execution, an axiom-policy checker, and machine-checked proofs about the whole runtime dispatcher of five examples, Owner, Vault (a mapping, so storage slots computed with keccak256, and an addition checked for overflow), Tally (Yul functions, including an early return with `leave`), Token (an ERC-20-style `transfer`: `require` with a message, checked subtraction, revert data) and Range (packed storage, `if/else` and `assert`), with symbolic storage and caller (see below).
 
 ## What lives here
 
@@ -34,6 +34,7 @@ lake exe receiverScenarios  # runs the Receiver example's concrete scenarios
 lake exe vaultScenarios     # runs the Vault example's concrete scenarios
 lake exe tallyScenarios     # runs the Tally example's concrete scenarios
 lake exe tokenScenarios     # runs the Token example's concrete scenarios
+lake exe rangeScenarios     # runs the Range example's concrete scenarios
 ./difftest/run.sh           # differential test against the EVM (also needs Foundry and solc 0.8.39)
 python3 scripts/check_yul.py ../ratsol-examples  # checks the Yul snapshots against solc (needs Foundry)
 ```
@@ -51,13 +52,14 @@ A result counts as `PROVED` only if the theorem depends on Lean's standard axiom
 | `Ratsol/Axioms.lean` | `#assert_proved`: fails the build unless a theorem satisfies the axiom policy |
 | `Ratsol/Yul/StepLemmas.lean` | One `rfl` lemma per supported opcode, unfolding EVMYulLean's `step` |
 | `Ratsol/Yul/UInt256.lean` | `simp` lemmas that evaluate `UInt256` operations on literals (comparisons, shifts, bitwise, add, sub, signed less-than), and small facts about words (`ofNat_toNat`, `sub_mod`) |
-| `Ratsol/Abi/Panic.lean` | `panicData code`, the ABI encoding of the error `Panic(uint256)` that `solc`'s checks revert with, and `panic_H_return`: after `solc`'s panic writes (`mstore(0, shl(224, 0x4e487b71))`, `mstore(4, code)`), `revert(0, 0x24)` returns exactly `panicData code`, whatever memory held before |
+| `Ratsol/Abi/Panic.lean` | `panicData code`, the ABI encoding of the error `Panic(uint256)` that `solc`'s checks revert with (code `0x11` for arithmetic, `0x01` for `assert`), and `panic_H_return`: after `solc`'s panic writes (`mstore(0, shl(224, 0x4e487b71))`, `mstore(4, code)`), `revert(0, 0x24)` returns exactly `panicData code`, whatever memory held before |
 | `Ratsol/Abi/Error.lean` | `errorData msg`, the ABI encoding of the error `Error(string)` that `require` with a message reverts with (messages of at most 32 bytes), and `error_H_return`: after `solc`'s four writes from the free memory pointer, `revert(memPtr, 100)` returns the selector, the offset, the length and the message, whatever memory held before |
 | `Ratsol/Abi/Calldata.lean` | Static ABI calldata (`calldataOf`) and what a dispatcher reads from it for any arguments: `calldatasize`, `calldataload(4)` (and `calldataload(36)` for a second argument), and the selector of any calldata of at least 4 bytes; the result of `solc`'s check that an address argument is clean |
 | `Ratsol/Yul/Storage.lean` | `Std.TransCmp` for the storage and account map comparators, so `simp` can read a slot back after `sstore` on symbolic storage; reading the same slot or any other slot after `sstore` of 0 (which erases the slot); `sstore` keeps the account's code, so Yul functions are still found after a write |
-| `Ratsol/Yul/Memory.lean` | The return data of `mstore` followed by `return`: a word written to memory reads back as the same word. The bytes `keccak256(0, 64)` hashes after `mstore(0, k)` and `mstore(32, p)`, the way `solc` computes a mapping slot. The bytes of any memory after `mstore(p, v)` at any offset (`mstore_toList`). `mload(64)` reads back the free memory pointer every call sets first, also after slot computations (`lookupMemory_word2`), and `return_word_at_free_pointer` gives the word `solc` returns from there. Several writes from one offset (`mstore_toList_split`) |
+| `Ratsol/Yul/Memory.lean` | The return data of `mstore` followed by `return`: a word written to memory reads back as the same word. The bytes `keccak256(0, 64)` hashes after `mstore(0, k)` and `mstore(32, p)`, the way `solc` computes a mapping slot. The bytes of any memory after `mstore(p, v)` at any offset (`mstore_toList`). `mload(64)` reads back the free memory pointer every call sets first, also after slot computations (`lookupMemory_word2`), and `return_word_at_free_pointer` gives the word `solc` returns from there. Several writes from one offset (`mstore_toList_split`). Memory after `mstore(64, 128)`, as every call starts (`free_pointer_memory`) |
 | `Ratsol/Yul/Checked.lean` | Checked arithmetic: `solc`'s overflow check for `x + y` (`gt(x, add(x, y))`) fires exactly when the sum does not fit in 256 bits, and its check for `x - y` (`gt(sub(x, y), x)`) exactly when `y > x`; `solc`'s panic block as statements (`panicBlock`), and what running it does (`exec_panicStores`, `exec_panicBlock`) |
 | `Ratsol/Layout/Mapping.lean` | `mappingSlot p k`, the slot of `m[k]` for a mapping at slot `p`, and `MappingSlotsInjective`, the collision freedom of keccak256 that proofs about mappings take as a hypothesis (see "Assumption: keccak256" below), and what it gives for address keys: different addresses have different slots (`addr_ne`), none of them a static slot (`ne_static`) |
+| `Ratsol/Layout/Packed.lean` | Packed storage: `Field`, a state variable's slot, byte offset and size as `solc`'s `storageLayout` gives them; `bits` and `setBits`, which read and write a range of bits of a slot word; reading a field after writing it gives the value written (`get_set_self`), and writing a field leaves every field of the slot that does not overlap it (`get_set_of_disjoint`). Lemmas that turn `solc`'s masks and shifts into `bits` and `setBits` |
 | `Ratsol/Yul/Exec.lean` | `yul_exec` and `yul_exec [extra lemmas]`: one `simp` call that unfolds the interpreter and state operations, calls of Yul functions included; `mapping_exec`, the same with the memory and `keccak256` lemmas for mapping slots |
 | `Ratsol/Yul/Cst.lean`, `Lexer.lean`, `Parser.lean` | The Yul parser: `solc`'s Yul text (code blocks and the `object` notation) to a syntax tree that keeps everything the text says (see "Reading `solc`'s Yul" below) |
 | `Ratsol/Yul/Print.lean`, `RoundTrip.lean` | The tree printed back as Yul; `readBlock` and `readObject` parse and check that the tree prints back as the text |
@@ -80,9 +82,12 @@ A result counts as `PROVED` only if the theorem depends on Lean's standard axiom
 | `test/RatsolTest/Tally/Functions.lean`, `Add.lean`, `Calldata.lean`, `Getters.lean` | Proofs about Tally's Yul functions, called directly, and about its whole runtime dispatcher (see below) |
 | `test/RatsolTest/Token/Code.lean`, `Scenarios.lean` | Runtime Yul of the Token example and its mutant, and eleven concrete scenarios, the same as the Foundry tests in `ratsol-examples` |
 | `test/RatsolTest/Token/Transfer.lean`, `Getters.lean`, `Calldata.lean` | Proofs about Token's whole runtime dispatcher (see below) |
+| `test/RatsolTest/Range/Code.lean`, `Scenarios.lean` | Runtime Yul of the Range example (packed storage) and its mutant, and twelve concrete scenarios, the same as the Foundry tests in `ratsol-examples` |
+| `test/RatsolTest/Range/Fields.lean` | Range's four packed fields, and the packed field lemmas with the numerals its code uses |
+| `test/RatsolTest/Range/Include.lean`, `SetFrozen.lean`, `Getters.lean`, `Calldata.lean` | Proofs about Range's whole runtime dispatcher (see below) |
 | `test/RatsolTest/Diff/` | The EVMYulLean side of the differential test: Yul programs with their source text (`<yul ... >`), and `lake exe yulDiff` |
 | `difftest/` | The EVM side of the differential test (see below) |
-| `test/RatsolTest/Parser/` | Tests of each stage of the parser, and the check that it agrees with EVMYulLean's notation on the 48 differential test programs |
+| `test/RatsolTest/Parser/` | Tests of each stage of the parser, and the check that it agrees with EVMYulLean's notation on the 49 differential test programs |
 | `scripts/check_yul.py` | Checks that the snapshots of `solc`'s output (`test/RatsolTest/*/*.yul`) are current, byte for byte, against `forge inspect` in `ratsol-examples`; `--update` rewrites them |
 
 ### Owner: proofs about the whole dispatcher
@@ -165,6 +170,23 @@ The total is read after the count is written, so theorems that reach that read t
 
 Revert data is part of a call's outcome because the fork's Yul `revert` keeps it since `ratsol-v0.5`; before, a reverted call's outcome was only `Revert`. Limits: as for Vault (fixed fuel, well-formed calldata, Yul from a snapshot of one pinned `solc` version). The constructor, which mints the supply to the deployer, is not covered: the proofs run the runtime code.
 
+### Range: packed storage, `if/else` and `assert`
+
+`src/Range.sol` in `ratsol-examples` keeps the smallest and the largest value included so far, `low` and `high`, two `uint128` packed in slot 0, and a `frozen` flag packed with the `keeper` address in slot 1. `include(x)` reverts with `Error("frozen")` if the flag is set, then takes an `if/else`: `x < low` writes `low`, otherwise `x > high` writes `high`; then `assert(low <= high)`. `setFrozen(f)` lets the keeper write the flag. `solc` writes a packed field by reading the slot, clearing the field with a mask and putting the shifted value in, so the other field of the slot is kept by the mask alone. The `if/else` becomes a Yul `switch` with `case 0` and `default`, and the `assert` an inline `Panic(0x01)` block.
+
+`test/RatsolTest/Range/Fields.lean` names the four fields as `Ratsol.Layout.Field`s. The theorems run the whole dispatcher with symbolic storage, caller and arguments; `word σ k` is the word in slot `k`.
+
+- `includeBelow`, `includeAbove` (`Include.lean`): from a range with `low ≤ high` and `frozen` clear, `x < low` sets slot 0 to the old word with `low` set to `x`, and `x > high` to the old word with `high` set to `x`; `includeBelowKeepsOtherSlots` and `includeAboveKeepsOtherSlots`: no other slot changes. `includeInside`: for `low ≤ x ≤ high` the storage is unchanged.
+- `includeBelowFields`, `includeAboveFields`: read back as fields, the written field holds `x` and the other field of the slot keeps its value. They follow from the theorems above and the packed field lemmas alone.
+- `includeWidens`: from a range with `low ≤ high` and `frozen` clear, the call succeeds and the new range contains `x` and the old range, so `include` keeps `low ≤ high`.
+- `includeBrokenRangePanics`: the `assert` fails only from storage that already breaks the invariant: for `high < x < low` the call reverts with `Panic(0x01)`. From a range with `low ≤ high`, the three theorems above show that it does not fail.
+- `includeFrozenReverts`, `includeValueReverts`, `includeDirtyReverts`: a set `frozen` byte reverts with `Error("frozen")`; a value, or an argument word with a bit set above bit 127, reverts.
+- `setFrozenByKeeper`, `setFrozenKeepsOtherSlots`, `setFrozenFields` (`SetFrozen.lean`): called by the keeper, `setFrozen(f)` sets the `frozen` byte to `f`, keeps `keeper` and every other slot. `setFrozenNotKeeperReverts`: anyone else reverts with `Error("not keeper")`. `setFrozenDirtyBoolReverts`, `setFrozenValueReverts`: an argument word other than 0 or 1, or a value, reverts.
+- `dispatcherLowGetter`, `dispatcherHighGetter`, `dispatcherKeeperGetter`, `dispatcherFrozenGetter` (`Getters.lean`): each getter returns its field of the packed slot; `frozen()` returns 1 for any non-zero byte. `dispatcherShortCalldataReverts`, `dispatcherUnknownSelectorReverts` (`Calldata.lean`): as for the other examples.
+- Control `mutantIncludeSetsHigh`, `mutantIncludeInsideShrinks`: `RangeBuggy`, whose `else` branch does not compare `x` with `high`, lowers `high` for `low ≤ x < high`. So `includeInside` depends on the nested `if`.
+
+Limits: as for Vault (fixed fuel, well-formed calldata, Yul from a snapshot of one pinned `solc` version). The layout of the four fields is written by hand in `Fields.lean`; the getter theorems tie it to what the contract reports, but it is not yet compared with `solc`'s `storageLayout`. The constructor is not covered.
+
 ### Assumption: keccak256
 
 The semantics computes keccak256 with a C function that is opaque to the Lean kernel, so a proof knows nothing about its values. Proofs that need different keys to have different slots state what they assume as an explicit hypothesis, `MappingSlotsInjective n` (`Ratsol/Layout/Mapping.lean`): for address keys and mappings at slots below `n`, different (slot, key) pairs give different slots, and none of them is below `n`. No axiom is added, so the axiom policy is unchanged, and every theorem that relies on the assumption says so in its statement.
@@ -190,7 +212,7 @@ def ownerCode : YulContract := yul_runtime% ownerYul        -- the parser, run w
 theorem ownerCode_read : readRuntime ownerYul = .ok ownerCode := by kernel_rfl
 ```
 
-The theorem is checked by the kernel evaluating the parser on the snapshot, so neither the `yul_runtime%` elaborator nor compiled code is trusted for it. Kernel time grows faster than the text: 1–2 s for each example (2–4 KB), 5 s for a 10 KB `irOptimized` output, and 66 s for a 35 KB unoptimized output with 110 functions. What stays trusted is the parser and the lowering themselves, as definitions. They are cross-checked in two ways: the round trip above covers the parser, and the lowering is compared with EVMYulLean's notation, an independent translation from text to AST, on the six example contracts (their old hand-pasted code, removed now, was equal to the parser's result) and on all 48 differential test programs, which cover loops, `break`, `continue`, `leave` and functions with several return values (`test/RatsolTest/Parser/DiffPrograms.lean`).
+The theorem is checked by the kernel evaluating the parser on the snapshot, so neither the `yul_runtime%` elaborator nor compiled code is trusted for it. Kernel time grows faster than the text: 1–2 s for each example (2–4 KB), 5 s for a 10 KB `irOptimized` output, and 66 s for a 35 KB unoptimized output with 110 functions. What stays trusted is the parser and the lowering themselves, as definitions. They are cross-checked in two ways: the round trip above covers the parser, and the lowering is compared with EVMYulLean's notation, an independent translation from text to AST, on the six example contracts (their old hand-pasted code, removed now, was equal to the parser's result) and on all 49 differential test programs, which cover loops, `break`, `continue`, `leave` and functions with several return values (`test/RatsolTest/Parser/DiffPrograms.lean`).
 
 Snapshots (`test/RatsolTest/*/*.yul`) are compared with `solc`'s current output by `scripts/check_yul.py`, which is not part of `lake build`. Lake does not see files read with `include_str`, so `lakefile.lean` declares the snapshots as an input of the test library: changing one rebuilds the tests.
 
@@ -198,13 +220,13 @@ Snapshots (`test/RatsolTest/*/*.yul`) are compared with `solc`'s current output 
 
 Every proof here is only as good as the Yul semantics it runs on, so the semantics is tested against the EVM.
 
-**Differential test.** `difftest/run.sh` runs 48 small Yul programs on both sides and compares status, return data (or revert data) and storage:
+**Differential test.** `difftest/run.sh` runs 49 small Yul programs on both sides and compares status, return data (or revert data) and storage:
 
 1. `lake exe yulDiff` runs each program (`test/RatsolTest/Diff/`) on EVMYulLean and prints, as JSON, the program's source text, the transaction and the outcome. The programs are written with `<yul ... >`, which keeps the exact text the AST was elaborated from, so a mistake in the translation from text to AST is caught too.
 2. `difftest/gen.py` compiles each text with the pinned `solc` (strict assembly, `cancun`, no optimizer) and writes one Foundry test per program.
 3. `forge test` runs the bytecode on the EVM with the same storage, caller, value and calldata, and fails on any difference. Storage slots the EVM writes, or that were set before the call, must hold 0 unless EVMYulLean lists them. A revert's data is compared too.
 
-The programs cover the patterns in `solc`'s output: `switch` with and without `default` (also inside loops), `for` with `break` and `continue`, `leave`, functions with several return values, recursion, right-to-left argument evaluation, arithmetic and bit operations at their edge cases, memory, calldata, storage, transient storage, `keccak256`, the call environment, and revert data (with `solc`'s `Panic` and `Error(string)` layouts).
+The programs cover the patterns in `solc`'s output: `switch` with and without `default` (also inside loops), `for` with `break` and `continue`, `leave`, functions with several return values, recursion, right-to-left argument evaluation, arithmetic and bit operations at their edge cases, `solc`'s reads and writes of packed fields, memory, calldata, storage, transient storage, `keccak256`, the call environment, and revert data (with `solc`'s `Panic` and `Error(string)` layouts).
 
 On the fork at `ratsol-v0.3`, 8 of the 43 programs the test had then disagreed with the EVM. They exposed three bugs, all fixed in the fork: statements after `break`, `continue` or `leave` still ran (and a later `sstore` failed with `StaticModeViolation`), the `<s ... >` notation gave a `switch` without `default` the default `{ break }`, and the notation did not know `stop`, `mstore8`, `tload`, `tstore` and other builtins. The fork's `docs/INTERPRETER-REVIEW.md` describes them and the rest of a review of the interpreter. Until `ratsol-v0.5`, Yul `revert` also dropped its revert data, so the test could not compare it; the fork now keeps it, and five programs revert with non-empty data.
 

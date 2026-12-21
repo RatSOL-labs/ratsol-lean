@@ -30,6 +30,8 @@ CASES = [  # (forge target, snapshot)
     ("src/mutants/TallyBuggy.sol:TallyBuggy", TEST / "Tally" / "TallyBuggy.yul"),
     ("src/Token.sol:Token", TEST / "Token" / "Token.yul"),
     ("src/mutants/TokenBuggy.sol:TokenBuggy", TEST / "Token" / "TokenBuggy.yul"),
+    ("src/Range.sol:Range", TEST / "Range" / "Range.yul"),
+    ("src/mutants/RangeBuggy.sol:RangeBuggy", TEST / "Range" / "RangeBuggy.yul"),
 ]
 
 

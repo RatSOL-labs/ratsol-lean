@@ -224,6 +224,17 @@ theorem write_empty_64 (x : UInt256) :
   rw [ByteArray.ext_iff, ← Array.toList_inj]
   simp [ffi.ByteArray.zeroesNat, ByteArray.size]
 
+/-- Memory after the free memory pointer is set, as every call starts: `mstore(64, 128)` on empty
+memory. -/
+theorem free_pointer_memory (ms : MachineState) (h : ms.memory = .mk #[]) :
+    (ms.mstore (.ofNat 64) (.ofNat 128)).memory
+      = (UInt256.ofNat 0).toByteArray ++ (UInt256.ofNat 0).toByteArray ++ (UInt256.ofNat 128).toByteArray := by
+  rw [mstore_memory_eq, h]; exact write_empty_64 _
+
+/-- Three words are 96 bytes. -/
+theorem size_three_words (a b c : UInt256) : (a.toByteArray ++ b.toByteArray ++ c.toByteArray).size = 96 := by
+  simp [ByteArray.size_append, size_toByteArray]
+
 /-- `mstore(0, v)` on three words replaces the first. -/
 theorem write_words_0 (v a b c : UInt256) :
     v.toByteArray.write 0 (a.toByteArray ++ b.toByteArray ++ c.toByteArray) 0 32

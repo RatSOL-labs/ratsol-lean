@@ -40,15 +40,6 @@ theorem dispatcherBalanceOfGetter (σ : Storage) (caller : AccountAddress) (n : 
 
 #assert_proved dispatcherBalanceOfGetter
 
-/-- Memory after the free memory pointer is set, as every call starts. -/
-private theorem free_pointer_memory (ms : MachineState) (h : ms.memory = .mk #[]) :
-    (ms.mstore (.ofNat 64) (.ofNat 128)).memory
-      = (UInt256.ofNat 0).toByteArray ++ (UInt256.ofNat 0).toByteArray ++ (UInt256.ofNat 128).toByteArray := by
-  rw [mstore_memory_eq, h]; exact write_empty_64 _
-
-private theorem size_96 (a b c : UInt256) : (a.toByteArray ++ b.toByteArray ++ c.toByteArray).size = 96 := by
-  simp [ByteArray.size_append, size_toByteArray]
-
 set_option maxRecDepth 200000 in
 set_option maxHeartbeats 4000000 in
 /-- `totalSupply()` returns the word in slot 1, ABI-encoded as 32 bytes. -/
@@ -58,7 +49,7 @@ theorem dispatcherTotalSupplyGetter (σ : Storage) (caller : AccountAddress) :
       = some ((σ.find? (.ofNat 1)).getD (.ofNat 0)).toByteArray := by
   simp only [returnData, callDispatcher, txStateWith, tokenCode, selTotalSupply]
   yul_exec
-  rw [evmReturn_H_return, mstore_memory _ _ _ (by rw [free_pointer_memory _ rfl, size_96]; decide),
+  rw [evmReturn_H_return, mstore_memory _ _ _ (by rw [free_pointer_memory _ rfl, size_three_words]; decide),
     free_pointer_memory _ rfl]
   exact readWithPadding_append _ _ 128 (by simp [ByteArray.size_append, size_toByteArray, size_zeroesNat])
     (size_toByteArray _)
