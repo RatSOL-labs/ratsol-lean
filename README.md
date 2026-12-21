@@ -4,7 +4,7 @@ The trusted core of Ratsol, written in Lean 4.
 
 Ratsol aims to give Solidity smart contracts, including contracts written by AI, a machine-checked proof that they meet their specification. It verifies the Yul IR that `solc` produces (via-IR pipeline), without a new programming language and without replacing `solc`.
 
-> **Status:** early. There is no CLI or specification language yet. What works today: the Yul semantics dependency, a Yul parser that reads `solc`'s output, a `yul_exec` tactic for symbolic execution, an axiom-policy checker, and machine-checked proofs about the whole runtime dispatcher of two examples, Owner and Vault (a mapping, so storage slots computed with keccak256), with symbolic storage and caller (see below).
+> **Status:** early. There is no CLI or specification language yet. What works today: the Yul semantics dependency, a Yul parser that reads `solc`'s output, a `yul_exec` tactic for symbolic execution, an axiom-policy checker, and machine-checked proofs about the whole runtime dispatcher of two examples, Owner and Vault (a mapping, so storage slots computed with keccak256, and an addition checked for overflow), with symbolic storage and caller (see below).
 
 ## What lives here
 
@@ -49,9 +49,11 @@ A result counts as `PROVED` only if the theorem depends on Lean's standard axiom
 | `Ratsol/Axioms.lean` | `#assert_proved`: fails the build unless a theorem satisfies the axiom policy |
 | `Ratsol/Yul/StepLemmas.lean` | One `rfl` lemma per supported opcode, unfolding EVMYulLean's `step` |
 | `Ratsol/Yul/UInt256.lean` | `simp` lemmas that evaluate `UInt256` operations on literals (comparisons, shifts, bitwise, add, sub, signed less-than), and small facts about words (`ofNat_toNat`, `sub_mod`) |
+| `Ratsol/Abi/Panic.lean` | `panicData code`, the ABI encoding of the error `Panic(uint256)` that `solc`'s checks revert with, and `panic_H_return`: after `solc`'s panic writes (`mstore(0, shl(224, 0x4e487b71))`, `mstore(4, code)`), `revert(0, 0x24)` returns exactly `panicData code`, whatever memory held before |
 | `Ratsol/Abi/Calldata.lean` | Static ABI calldata (`calldataOf`) and what a dispatcher reads from it for any argument: `calldatasize`, `calldataload(4)`, and the selector of any calldata of at least 4 bytes; the result of `solc`'s check that an address argument is clean |
 | `Ratsol/Yul/Storage.lean` | `Std.TransCmp` for the storage and account map comparators, so `simp` can read a slot back after `sstore` on symbolic storage; reading the same slot or any other slot after `sstore` of 0 (which erases the slot) |
-| `Ratsol/Yul/Memory.lean` | The return data of `mstore` followed by `return`: a word written to memory reads back as the same word. The bytes `keccak256(0, 64)` hashes after `mstore(0, k)` and `mstore(32, p)`, the way `solc` computes a mapping slot |
+| `Ratsol/Yul/Memory.lean` | The return data of `mstore` followed by `return`: a word written to memory reads back as the same word. The bytes `keccak256(0, 64)` hashes after `mstore(0, k)` and `mstore(32, p)`, the way `solc` computes a mapping slot. The bytes of any memory after `mstore(p, v)` at any offset (`mstore_toList`) |
+| `Ratsol/Yul/Checked.lean` | Checked arithmetic: `solc`'s overflow check for `x + y` (`gt(x, add(x, y))`) fires exactly when the sum does not fit in 256 bits; `solc`'s panic block as statements (`panicBlock`), and what running it does (`exec_panicStores`, `exec_panicBlock`) |
 | `Ratsol/Layout/Mapping.lean` | `mappingSlot p k`, the slot of `m[k]` for a mapping at slot `p`, and `MappingSlotsInjective`, the collision freedom of keccak256 that proofs about mappings take as a hypothesis (see "Assumption: keccak256" below) |
 | `Ratsol/Yul/Exec.lean` | `yul_exec` and `yul_exec [extra lemmas]`: one `simp` call that unfolds the interpreter and state operations |
 | `Ratsol/Yul/Cst.lean`, `Lexer.lean`, `Parser.lean` | The Yul parser: `solc`'s Yul text (code blocks and the `object` notation) to a syntax tree that keeps everything the text says (see "Reading `solc`'s Yul" below) |
@@ -68,8 +70,8 @@ A result counts as `PROVED` only if the theorem depends on Lean's standard axiom
 | `test/RatsolTest/Owner/AccessCheck.lean`, `AccessCheckAny.lean` | Proofs about the access-check fragment alone |
 | `test/RatsolTest/Owner/Dispatcher.lean` | Proofs about the whole runtime dispatcher (see below) |
 | `test/RatsolTest/Receiver/Code.lean`, `Scenarios.lean` | Runtime Yul of the Receiver example (`receive` and `fallback`) and its mutant, and eight concrete scenarios, the same as the Foundry tests in `ratsol-examples` |
-| `test/RatsolTest/Vault/Code.lean`, `Scenarios.lean` | Runtime Yul of the Vault example and its mutant, and nine concrete scenarios, the same as the Foundry tests in `ratsol-examples` |
-| `test/RatsolTest/Vault/Withdraw.lean`, `Getter.lean`, `Calldata.lean` | Proofs about Vault's whole runtime dispatcher (see below) |
+| `test/RatsolTest/Vault/Code.lean`, `Scenarios.lean` | Runtime Yul of the Vault example and its two mutants, and ten concrete scenarios, the same as the Foundry tests in `ratsol-examples` |
+| `test/RatsolTest/Vault/Withdraw.lean`, `Deposit.lean`, `Getter.lean`, `Calldata.lean` | Proofs about Vault's whole runtime dispatcher (see below) |
 | `test/RatsolTest/Diff/` | The EVMYulLean side of the differential test: Yul programs with their source text (`<yul ... >`), and `lake exe yulDiff` |
 | `difftest/` | The EVM side of the differential test (see below) |
 | `test/RatsolTest/Parser/` | Tests of each stage of the parser, and the check that it agrees with EVMYulLean's notation on the 43 differential test programs |
@@ -110,7 +112,15 @@ Limits, stated plainly:
 - `dispatcherBalancesGetter` (`Getter.lean`): the getter `balances(a)` returns exactly the word at `mappingSlot 0 a`, so the slot the theorems call a balance is the one the contract reports.
 - Control `mutantWithdrawTooMuchWraps`: in the mutant without the balance check, withdrawing more than the balance succeeds and the balance wraps around. So `withdrawTooMuchReverts` depends on the check in the code.
 
-Limits, stated plainly: the same as for Owner (fixed fuel, Yul read from a snapshot of one pinned `solc` version). The `withdraw` theorems take well-formed calldata, exactly the selector and one word (`calldataOf`); calldata with extra bytes after the argument is not covered. `deposit` is only covered by the concrete scenarios.
+`test/RatsolTest/Vault/Deposit.lean` does the same for `deposit`, which is payable and adds with checked arithmetic: `solc` emits `sum := add(balance, callvalue())`, then `if gt(balance, sum)` runs its panic block with code `0x11`. Storage, caller and `msg.value` are symbolic.
+
+- `depositCredits`: when the balance plus `msg.value` fits in 256 bits, the call succeeds and the caller's balance becomes that sum.
+- `depositOverflowReverts`: when it does not fit, the call reverts.
+- `depositPanicBranch`: the branch taken on overflow is `solc`'s panic block with code `0x11` (checked by the kernel on the code read from `solc`'s output), so by `exec_panicStores` its revert data is the encoding of `Panic(0x11)`. These are two theorems rather than one because the semantics drops revert data: a reverted call's outcome is `Revert`, without the state `revert` read. The Foundry test checks the same revert data on the EVM.
+- `depositKeepsOtherSlots` (no assumption about keccak256) and `depositKeepsOtherBalances` (with `MappingSlotsInjective 1`): a successful deposit changes nothing but the caller's balance.
+- Control `mutantDepositOverflowWraps`: in `VaultUncheckedDeposit`, whose addition is `unchecked`, an overflowing deposit succeeds and the balance wraps around to the sum minus `2^256`. So `depositOverflowReverts` depends on the check in the code.
+
+Limits, stated plainly: the same as for Owner (fixed fuel, Yul read from a snapshot of one pinned `solc` version). The `withdraw` and `deposit` theorems take well-formed calldata (`calldataOf`): exactly the selector and one word for `withdraw`, exactly the selector for `deposit`; calldata with extra bytes is not covered. `msg.value` ranges over every word, although the total supply of ether keeps a real deposit far from overflowing.
 
 ### Assumption: keccak256
 
