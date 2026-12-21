@@ -1,0 +1,292 @@
+import Ratsol.Abi.Selector
+import Ratsol.Layout.Storage
+import Ratsol.Spec.Parser
+import Ratsol.Spec.Term
+
+/-!
+# Checking a specification against the contract
+
+`check` takes a parsed specification and the contract's interface (`Interface`: its state variables
+in declaration order, and the selector of each function by signature) and gives each function's
+clauses their meaning, as `Formula`s (`Ratsol.Spec.Term`), or fails with the line and column of the
+clause at fault.
+
+Names. A name is, in this order of lookup, a `forall` variable, a parameter or a state variable. A
+name may be declared once: a parameter or a `forall` variable cannot reuse the name of a state
+variable, a parameter or an enclosing `forall` variable. A state variable is placed by
+`Ratsol.Layout.layout`, the rule `lake exe crossCheck` compares with `solc`'s `storageLayout`.
+
+Types. Every expression is a number (`uintN` values, `msg.value`, literals, arithmetic), an address
+(`msg.sender`, `address` values) or a proposition (`bool` values, comparisons, connectives):
+
+- `+ - *` and `< <= > >=` take numbers; `==` and `!=` take two numbers, two addresses or two
+  propositions (then `==` is `↔`); `&& || ! ==>` take propositions; `c ? a : b` takes a proposition and
+  two numbers or two addresses;
+- `m[k]` needs a mapping state variable with `address` keys and `uint256` values (the only mappings
+  supported so far), and an address `k`;
+- `type(T).max` needs `T = uintN`; `forall (T x) e` ranges over the values of `T`;
+- every clause is a proposition.
+
+Where. `old(e)` and `result` are only allowed in `ensures`, `result` only for a function that
+returns a value, and `old` cannot be nested. Outside `old`, a state variable in `ensures` is read
+after the call; in `requires` and `reverts_if` there is only the state before it.
+
+Each function must be in the interface (its signature `f(T1,T2)` has a selector), and specified at
+most once. A function's clauses combine into one formula of each kind: `requires` clauses with `∧`,
+`reverts_if` clauses with `∨` and `ensures` clauses with `∧` (none: `true`, `false` and `true`).
+
+If the contract has a mapping, the theorems for its specification assume that keccak256 gives
+distinct slots (`Ratsol.Layout.MappingSlotsInjective n`), where `n` is the number of slots its state
+variables take: `slotsHyp`.
+-/
+
+namespace Ratsol.Spec
+
+open Ratsol.Abi Ratsol.Layout Ratsol.Spec.Syntax
+open Ratsol.Yul.Lexer (Error)
+
+/-- What a specification is checked against: the contract's state variables, in declaration order,
+and the selector of each of its functions, by signature. -/
+structure Interface where
+  vars : List Decl
+  selectors : List (String × Nat)
+
+/-- A checked function specification. -/
+structure FunSpec where
+  name : String
+  params : List Param
+  returns : Option SolType
+  selector : Nat
+  requires : Formula
+  revertsIf : Formula
+  ensures : Formula
+
+/-- A checked specification. -/
+structure Checked where
+  contract : String
+  /-- `some n` if the theorems assume `MappingSlotsInjective n`. -/
+  slotsHyp : Option Nat
+  functions : List FunSpec
+
+/-- The number of values of a type `T`: `forall (T x)` and a parameter of type `T` range over the
+numbers below it. -/
+def _root_.Ratsol.Abi.SolType.bound : SolType → Nat
+  | .uint bits => 2 ^ bits
+  | .address => 2 ^ 160
+  | .bool => 2
+  | .mapping _ _ => 0
+
+namespace Resolve
+
+/-- A checked expression: a number, an address or a proposition. -/
+inductive Typed where
+  | num (t : Term)
+  | addr (t : Term)
+  | prop (p : Formula)
+
+def Typed.describe : Typed → String
+  | .num _ => "a number"
+  | .addr _ => "an address"
+  | .prop _ => "a proposition"
+
+def _root_.Ratsol.Spec.Syntax.BinOp.symbol : BinOp → String
+  | .add => "+" | .sub => "-" | .mul => "*"
+  | .eq => "==" | .ne => "!=" | .lt => "<" | .le => "<=" | .gt => ">" | .ge => ">="
+  | .and => "&&" | .or => "||" | .imp => "==>"
+
+/-- Where an expression is. -/
+structure Scope where
+  vars : List Placed
+  params : List Param
+  /-- The enclosing `forall` variables, innermost first. -/
+  bound : List Param
+  /-- The type of `result`, if it may be used here. -/
+  result : Option SolType
+  /-- Whether this is an `ensures` clause. -/
+  ensures : Bool
+  /-- Whether this is inside `old(...)`. -/
+  old : Bool
+
+/-- The position and type of the name `x` in a list of declarations. -/
+def lookup (x : String) : List Param → Option (Nat × SolType)
+  | [] => none
+  | p :: ps => if p.name = x then some (0, p.type) else (lookup x ps).map fun (i, t) => (i + 1, t)
+
+/-- A value of type `t` denoted by `term`. -/
+def typed (t : SolType) (term : Term) : Typed :=
+  match t with
+  | .address => .addr term
+  | .bool => .prop (.isTrue term)
+  | _ => .num term
+
+/-- A state variable of a value type, read before the call if `old`. -/
+def stateVar (old : Bool) (p : Placed) : Except String Typed :=
+  match p.type with
+  | .mapping _ _ => .error s!"the mapping '{p.name}' needs an index"
+  | t => .ok (typed t (if p.offset = 0 ∧ p.size = 32 then .word old p.slot else .field old p.field))
+
+/-- Whether `x` is already declared where `s` is. -/
+def Scope.declares (s : Scope) (x : String) : Bool :=
+  (lookup x s.bound).isSome || (lookup x s.params).isSome || (findPlaced? s.vars x).isSome
+
+def resolve (s : Scope) : Expr → Except String Typed
+  | .num n => .ok (.num (.lit n))
+  | .bool b => .ok (.prop (if b then .tt else .ff))
+  | .sender => .ok (.addr .sender)
+  | .value => .ok (.num .value)
+  | .result =>
+    match s.result with
+    | some t => .ok (typed t .result)
+    | none =>
+      if s.ensures then .error "result needs a function that returns a value"
+      else .error "result is only allowed in ensures"
+  | .name x =>
+    match lookup x s.bound with
+    | some (i, t) => .ok (typed t (.bound i))
+    | none =>
+      match lookup x s.params with
+      | some (i, t) => .ok (typed t (.param i))
+      | none =>
+        match findPlaced? s.vars x with
+        | some p => stateVar s.old p
+        | none => .error s!"unknown name '{x}'"
+  | .index m k => do
+    let p ← match m with
+      | .name x =>
+        if (lookup x s.bound).isSome || (lookup x s.params).isSome then .error s!"'{x}' is not a mapping"
+        else match findPlaced? s.vars x with
+          | some p => .ok p
+          | none => .error s!"unknown name '{x}'"
+      | _ => .error "only a state variable can be indexed"
+    match p.type with
+    | .mapping .address (.uint 256) =>
+      match ← resolve s k with
+      | .addr key => .ok (.num (.entry s.old p.slot key))
+      | r => .error s!"the key of '{p.name}' must be an address, not {r.describe}"
+    | .mapping _ _ =>
+      .error s!"'{p.name}': only mappings from address to uint256 are supported"
+    | _ => .error s!"'{p.name}' is not a mapping"
+  | .old e =>
+    if !s.ensures then .error "old(...) is only allowed in ensures"
+    else if s.old then .error "old(...) inside old(...)"
+    else resolve { s with old := true } e
+  | .max t =>
+    match t with
+    | .uint bits => .ok (.num (.lit (2 ^ bits - 1)))
+    | _ => .error s!"type({t.name}).max needs an unsigned integer type"
+  | .not e => do
+    match ← resolve s e with
+    | .prop p => .ok (.prop (.not p))
+    | r => .error s!"'!' needs a proposition, not {r.describe}"
+  | .bin op a b => do
+    let ra ← resolve s a
+    let rb ← resolve s b
+    match op, ra, rb with
+    | .add, .num x, .num y => .ok (.num (.add x y))
+    | .sub, .num x, .num y => .ok (.num (.sub x y))
+    | .mul, .num x, .num y => .ok (.num (.mul x y))
+    | .lt, .num x, .num y => .ok (.prop (.lt x y))
+    | .le, .num x, .num y => .ok (.prop (.le x y))
+    | .gt, .num x, .num y => .ok (.prop (.lt y x))
+    | .ge, .num x, .num y => .ok (.prop (.le y x))
+    | .eq, .num x, .num y => .ok (.prop (.eq x y))
+    | .eq, .addr x, .addr y => .ok (.prop (.eq x y))
+    | .eq, .prop p, .prop q => .ok (.prop (.iff p q))
+    | .ne, .num x, .num y => .ok (.prop (.not (.eq x y)))
+    | .ne, .addr x, .addr y => .ok (.prop (.not (.eq x y)))
+    | .ne, .prop p, .prop q => .ok (.prop (.not (.iff p q)))
+    | .and, .prop p, .prop q => .ok (.prop (.and p q))
+    | .or, .prop p, .prop q => .ok (.prop (.or p q))
+    | .imp, .prop p, .prop q => .ok (.prop (.imp p q))
+    | _, _, _ => .error s!"'{op.symbol}' cannot take {ra.describe} and {rb.describe}"
+  | .cond c a b => do
+    let rc ← resolve s c
+    let ra ← resolve s a
+    let rb ← resolve s b
+    match rc, ra, rb with
+    | .prop p, .num x, .num y => .ok (.num (.ite p x y))
+    | .prop p, .addr x, .addr y => .ok (.addr (.ite p x y))
+    | .prop _, _, _ => .error s!"'?:' needs two numbers or two addresses, not {ra.describe} and {rb.describe}"
+    | _, _, _ => .error s!"the condition of '?:' must be a proposition, not {rc.describe}"
+  | .all t x body => do
+    if s.declares x then .error s!"the name '{x}' is already used"
+    else match ← resolve { s with bound := ⟨t, x⟩ :: s.bound } body with
+      | .prop p => .ok (.prop (.all t.bound p))
+      | r => .error s!"the body of forall must be a proposition, not {r.describe}"
+
+/-- `p₁ ∧ (p₂ ∧ ...)`, or `tt` for no formula. -/
+def conj : List Formula → Formula
+  | [] => .tt
+  | [p] => p
+  | p :: ps => .and p (conj ps)
+
+/-- `p₁ ∨ (p₂ ∨ ...)`, or `ff` for no formula. -/
+def disj : List Formula → Formula
+  | [] => .ff
+  | [p] => p
+  | p :: ps => .or p (disj ps)
+
+/-- The first name that appears twice. -/
+def duplicate? : List String → Option String
+  | [] => none
+  | x :: xs => if x ∈ xs then some x else duplicate? xs
+
+/-- The second occurrence of the first name that appears twice, with its position. -/
+def repeated? : List (String × Nat) → Option (String × Nat)
+  | [] => none
+  | (x, _) :: rest =>
+    match rest.find? (·.1 = x) with
+    | some q => some q
+    | none => repeated? rest
+
+/-- The meaning of one clause of `f`. -/
+def clause (vars : List Placed) (f : Function) (c : Clause) : Except Error Formula :=
+  let ensures := c.kind = .ensures
+  let s : Scope := ⟨vars, f.params, [], if ensures then f.returns else none, ensures, false⟩
+  match resolve s c.expr with
+  | .ok (.prop p) => .ok p
+  | .ok r => .error ⟨c.pos, s!"a clause must be a proposition, not {r.describe}"⟩
+  | .error msg => .error ⟨c.pos, msg⟩
+
+/-- The formulas of the clauses of `f` of kind `k`, in order. -/
+def clausesOf (vars : List Placed) (f : Function) (k : ClauseKind) : Except Error (List Formula) :=
+  (f.clauses.filter (·.kind = k)).mapM (clause vars f)
+
+/-- One checked function. -/
+def function (i : Interface) (vars : List Placed) (f : Function) : Except Error FunSpec := do
+  let names := f.params.map (·.name)
+  if let some x := duplicate? names then throw ⟨f.pos, s!"the parameter '{x}' is declared twice"⟩
+  if let some x := names.find? (fun x => (findPlaced? vars x).isSome) then
+    throw ⟨f.pos, s!"the parameter '{x}' has the name of a state variable"⟩
+  let sig := signature f.name (f.params.map (·.type))
+  let some sel := i.selectors.lookup sig | throw ⟨f.pos, s!"the contract has no function {sig}"⟩
+  let requires ← clausesOf vars f .requires
+  let revertsIf ← clausesOf vars f .revertsIf
+  let ensures ← clausesOf vars f .ensures
+  return ⟨f.name, f.params, f.returns, sel, conj requires, disj revertsIf, conj ensures⟩
+
+end Resolve
+
+/-- The number of slots the state variables take. -/
+def slotCount (vars : List Placed) : Nat := (vars.map (·.slot)).foldl max 0 + 1
+
+/-- Checks `s` against the interface `i`. -/
+def check (i : Interface) (s : SpecFile) : Except Error Checked := do
+  let vars := layout i.vars
+  let fs ← s.functions.mapM (Resolve.function i vars)
+  let sigs := s.functions.map fun f => (signature f.name (f.params.map (·.type)), f.pos)
+  if let some (sig, pos) := Resolve.repeated? sigs then
+    throw ⟨pos, s!"the function {sig} is specified twice"⟩
+  let hasMapping := vars.any fun p => match p.type with
+    | .mapping _ _ => true
+    | _ => false
+  return ⟨s.contract, if hasMapping then some (slotCount vars) else none, fs⟩
+
+/-- The specification written in `text`, checked against `i`, or an error with a line and column. -/
+def checkText (i : Interface) (text : String) : Except String Checked := do
+  let s ← Parser.parse text
+  match check i s with
+  | .ok c => .ok c
+  | .error e => .error (e.render text)
+
+end Ratsol.Spec
