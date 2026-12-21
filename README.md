@@ -4,7 +4,7 @@ The trusted core of Ratsol, written in Lean 4.
 
 Ratsol aims to give Solidity smart contracts, including contracts written by AI, a machine-checked proof that they meet their specification. It verifies the Yul IR that `solc` produces (via-IR pipeline), without a new programming language and without replacing `solc`.
 
-> **Status:** early. There is no CLI or specification language yet. What works today: the Yul semantics dependency, a Yul parser that reads `solc`'s output, a `yul_exec` tactic for symbolic execution, an axiom-policy checker, Solidity's storage layout rule and function selectors in Lean, cross-checked against `solc`'s output, and machine-checked proofs about the whole runtime dispatcher of five examples, Owner, Vault (a mapping, so storage slots computed with keccak256, and an addition checked for overflow), Tally (Yul functions, including an early return with `leave`), Token (an ERC-20-style `transfer`: `require` with a message, checked subtraction, revert data) and Range (packed storage, `if/else` and `assert`), with symbolic storage and caller (see below).
+> **Status:** early. There is no CLI yet. What works today: the Yul semantics dependency, a Yul parser that reads `solc`'s output, a `yul_exec` tactic for symbolic execution, an axiom-policy checker, Solidity's storage layout rule and function selectors in Lean, cross-checked against `solc`'s output, and machine-checked proofs about the whole runtime dispatcher of five examples, Owner, Vault (a mapping, so storage slots computed with keccak256, and an addition checked for overflow), Tally (Yul functions, including an early return with `leave`), Token (an ERC-20-style `transfer`: `require` with a message, checked subtraction, revert data) and Range (packed storage, `if/else` and `assert`), with symbolic storage and caller (see below), and a first version of the specification language: a specification of each of the five examples, translated into Lean statements that are proved for the contract and disproved for its mutants (see "Specifications").
 
 ## What lives here
 
@@ -40,6 +40,8 @@ lake exe rangeScenarios     # runs the Range example's concrete scenarios
 python3 scripts/check_yul.py ../ratsol-examples  # checks the Yul snapshots against solc (needs Foundry)
 python3 scripts/check_solc_json.py ../ratsol-examples  # checks the solc JSON snapshots (needs Foundry and solc 0.8.39)
 lake exe crossCheck         # compares Lean's storage layout and selectors with the solc JSON snapshots
+lake exe specCheck          # checks each example's specification and prints its SHA-256
+python3 scripts/check_specs.py ../ratsol-examples  # checks the specification snapshots and their hashes
 ```
 
 `lake build` fails if any proof stops checking or if a theorem marked with `#assert_proved` depends on an axiom outside the policy below.
@@ -74,6 +76,12 @@ A result counts as `PROVED` only if the theorem depends on Lean's standard axiom
 | `Ratsol/Yul/Lower.lean` | From the tree to EVMYulLean's AST; `readRuntime` goes from `irOptimized` text to the runtime `YulContract` |
 | `Ratsol/Yul/Elab.lean` | `yul_runtime%`: defines a contract from `solc`'s output while elaborating |
 | `Ratsol/Tactic/KernelRfl.lean` | `kernel_rfl`: an equality checked by the kernel alone, for claims such as "the parser reads this text as this contract" |
+| `Ratsol/Spec/Sha256.lean` | SHA-256 in Lean, for the hash that names a specification; tested on the FIPS 180-4 vectors |
+| `Ratsol/Spec/Syntax.lean`, `Lexer.lean`, `Parser.lean` | The specification language: its syntax tree, and the parser from `.spec` text to it, with line and column in errors |
+| `Ratsol/Spec/Term.lean` | What an expression means: a number (`Term`) or a proposition (`Formula`) about the storage before and after a call, the caller, `msg.value`, the arguments and the result |
+| `Ratsol/Spec/Resolve.lean` | Names and types: state variables through the layout rule, functions through their selectors; anything outside the language is an error |
+| `Ratsol/Spec/Statement.lean` | `translate`: one theorem statement per specified function; `Meets`; `specHash` |
+| `Ratsol/Spec/Lemmas.lean` | Lemmas that turn the theorems about a dispatcher (revert data, slots after a call) into the form of a translated statement |
 | `Ratsol/Yul/Harness.lean` | `txStateWith`: the state for one call to a contract at `contractAddr`, with any storage, caller, value and calldata; `callReverted`, `revertData`, `returnData`, `storageAfter` and `slotAfter` read the outcome |
 | `test/RatsolTest/*/Interface.lean` | Each example's state variables, the layout the kernel computes from them (the slots its proofs use), and the selector constants its proofs use |
 | `test/RatsolTest/Solc/` | Tests of the JSON reader and of the storage comparison, and `lake exe crossCheck` (`Main.lean`) |
@@ -96,10 +104,13 @@ A result counts as `PROVED` only if the theorem depends on Lean's standard axiom
 | `test/RatsolTest/Range/Code.lean`, `Scenarios.lean` | Runtime Yul of the Range example (packed storage) and its mutant, and twelve concrete scenarios, the same as the Foundry tests in `ratsol-examples` |
 | `test/RatsolTest/Range/Fields.lean` | Range's four packed fields, proved equal to what `layout` gives its declarations (`fields_layout`), and the packed field lemmas with the numerals its code uses |
 | `test/RatsolTest/Range/Include.lean`, `SetFrozen.lean`, `Getters.lean`, `Calldata.lean` | Proofs about Range's whole runtime dispatcher (see below) |
+| `test/RatsolTest/*/Spec.lean` | Each example's specification (a snapshot, `<Example>.spec`), its translation checked by the kernel against statements written out in the file, the proof that the contract meets it, and the proof that each mutant does not (see "Specifications") |
+| `test/RatsolTest/Spec/` | Tests of the specification language, from SHA-256 to translation, and `lake exe specCheck` (`Main.lean`) |
 | `test/RatsolTest/Diff/` | The EVMYulLean side of the differential test: Yul programs with their source text (`<yul ... >`), and `lake exe yulDiff` |
 | `difftest/` | The EVM side of the differential test (see below) |
 | `test/RatsolTest/Parser/` | Tests of each stage of the parser, and the check that it agrees with EVMYulLean's notation on the 49 differential test programs |
 | `scripts/check_yul.py` | Checks that the snapshots of `solc`'s output (`test/RatsolTest/*/*.yul`) are current, byte for byte, against `forge inspect` in `ratsol-examples`; `--update` rewrites them |
+| `scripts/check_specs.py` | Checks that the specification snapshots (`test/RatsolTest/*/*.spec`) are the files in `ratsol-examples/spec/`, byte for byte, and that the hash Lean computes for each is the SHA-256 that Python computes; `--update` rewrites them |
 | `scripts/check_solc_json.py` | The same for the snapshots of `solc`'s standard JSON output (`test/RatsolTest/*/*.json`: AST, `storageLayout`, `methodIdentifiers`), compiled with the input `forge inspect ... standardJson` gives; it also checks that the `irOptimized` of the same compilation is the Yul snapshot, byte for byte |
 
 ### Owner: proofs about the whole dispatcher
@@ -204,6 +215,80 @@ Limits: as for Vault (fixed fuel, well-formed calldata, Yul from a snapshot of o
 The semantics computes keccak256 with a C function that is opaque to the Lean kernel, so a proof knows nothing about its values. Proofs that need different keys to have different slots state what they assume as an explicit hypothesis, `MappingSlotsInjective n` (`Ratsol/Layout/Mapping.lean`): for address keys and mappings at slots below `n`, different (slot, key) pairs give different slots, and none of them is below `n`. No axiom is added, so the axiom policy is unchanged, and every theorem that relies on the assumption says so in its statement.
 
 The hypothesis is restricted on purpose. Stated for all inputs, or for 256-bit keys, it would be false for every function, and a theorem assuming it would hold for no reason. `slotsInjective_satisfiable` proves that some function does have the property as stated. Mappings with `uint256` keys will need a weaker form.
+
+## Specifications
+
+A specification says what each public function of a contract must do, in a language close to
+Solidity. Specifications live in `ratsol-examples/spec/`, one `.spec` file per contract:
+
+```
+spec Owner {
+  function setOwner(address newOwner) {
+    reverts_if msg.value != 0 || msg.sender != owner;
+    ensures owner == newOwner;
+  }
+
+  function owner() returns (address) {
+    reverts_if msg.value != 0;
+    ensures result == owner;
+    ensures owner == old(owner);
+  }
+}
+```
+
+**The language (v0).** A function has three kinds of clauses: `requires`, assumed of the storage
+before the call; `reverts_if`, which says exactly when the call reverts (several are joined with
+`||`); and `ensures`, which holds after a call that does not revert (several are joined with `&&`).
+Expressions are made of `msg.sender`, `msg.value`, the parameters, the state variables (a packed
+variable is read as its own field), `m[k]` for a mapping from `address` to `uint256`, `old(e)` (the
+value of `e` before the call, in `ensures`), `result` (the single return value),
+`forall (address a) e`, `type(uintN).max`, `true`, `false`, `+ - *`, `< <= > >= == !=`,
+`&& || ! ==>` and `c ? a : b`. Arithmetic is on mathematical integers, so `a + b` does not wrap:
+`balances[msg.sender] + msg.value > type(uint256).max` says that the sum overflows. A `bool` is
+true when it is not 0. Not in v0: revert data, events, several return values, other mappings, other
+types under `forall`, calls, and invariants.
+
+**What a specification means.** `Ratsol.Spec.translate` gives one Lean statement per function: for
+any storage, caller, `msg.value` and arguments of the declared types (well-encoded calldata), if
+`requires` holds, then the call reverts if `reverts_if` holds, and otherwise it ends normally (with a
+return value that fits the declared type, if there is one) and `ensures` holds of the storage before
+and after the call. For a contract with a mapping, each statement assumes `MappingSlotsInjective n`,
+with `n` the number of slots its variables use (see "Assumption: keccak256"). `Meets i code text`
+says that `text` is a valid specification for the interface `i` and that every statement holds for
+`code`. The parser, the name resolution and the translation are written with structural recursion,
+so the kernel can run them.
+
+**How each example is checked** (`test/RatsolTest/<Example>/Spec.lean`):
+
+1. The kernel checks that the translation of the example's specification is exactly a list of
+   statements written out in the file, with the same notions as the theorems about the dispatcher
+   (`ownerSpec_translate`, ...). A reader can check those statements instead of the translator.
+2. Each statement is proved from the theorems about the dispatcher, so the contract meets its
+   specification (`owner_meets`, ...). No new symbolic execution is needed, except for small
+   theorems that the earlier ones did not state: every getter leaves the storage as it was and is
+   not payable, and a transfer to oneself leaves every other slot as it was.
+3. The same specification is proved false for each mutant (`ownerBuggy_fails`, ...): it catches
+   every bug the mutants were written for.
+
+| Example | Functions | Mutants that do not meet it |
+|---|---|---|
+| Owner | `setOwner`, `owner` | OwnerBuggy (no access check) |
+| Vault | `deposit`, `withdraw`, `balances` | VaultBuggy (no balance check), VaultUncheckedDeposit (deposit can overflow) |
+| Tally | `add`, `counts`, `total`, `cap` | TallyBuggy (adds the larger of `x` and `cap`) |
+| Token | `transfer`, `balanceOf`, `totalSupply` | TokenBuggy (a transfer to oneself mints) |
+| Range | `include`, `setFrozen`, `low`, `high`, `keeper`, `frozen` | RangeBuggy (an `x` inside the range shrinks it) |
+
+**The hash.** A report names a specification by `specHash`: the SHA-256 of the file's bytes, computed
+in Lean. `lake exe specCheck` checks each example's specification against its interface and prints
+the hash; `scripts/check_specs.py` checks that the snapshots here are the files in
+`ratsol-examples`, byte for byte, and that Lean's hash is the one Python's `hashlib` computes. As for
+the Yul snapshots, `lakefile.lean` declares the `.spec` snapshots as an input of the test library.
+
+Limits: as for the proofs they come from (fixed fuel, well-formed calldata, Yul from a snapshot of
+one pinned `solc` version). Range's `include` states `low <= high` as a `requires`: the contract
+keeps it, and from a storage that breaks it `include` can panic (`includeBrokenRangePanics`), but
+v0 cannot state invariants yet. `frozen == old(frozen)` compares two bools, so it says the stored
+byte is still zero or still non-zero.
 
 ## Storage layout and selectors, checked against `solc`
 

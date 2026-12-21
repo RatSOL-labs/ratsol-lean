@@ -20,8 +20,8 @@ proved from the theorems of `Add.lean` and `Getters.lean`, so `tallyCode` meets 
 (`tally_meets`). The specification writes the capped amount as `x < cap ? x : cap`; `capped_eq` turns
 it into the `min x cap` of the theorems.
 
-Control: `tallyBuggy_fails` proves that `TallyBuggy`, which adds `x` without the cap, does not meet the
-same specification (`mutantAddExceedsCap`).
+Control: `tallyBuggy_fails` proves that `TallyBuggy`, whose `_min` returns the larger value, does not
+meet the same specification: it adds `x` above the cap (`mutantAddExceedsCap`).
 -/
 
 namespace RatsolTest.Tally
