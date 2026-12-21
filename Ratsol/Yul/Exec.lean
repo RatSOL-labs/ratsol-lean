@@ -12,7 +12,8 @@ accessors, and the state operations used by the supported subset, using the per-
 
 This is a single `simp` call. With the literal arithmetic of `Ratsol.Yul.UInt256`, the decidable
 side conditions, and the `RBMap` comparators of `Ratsol.Yul.Storage`, it runs Owner's whole
-dispatcher in a few seconds.
+dispatcher in a few seconds. Calls of Yul functions are unfolded too: the function is looked up in
+the contract's function table, its body runs in a fresh variable scope, and `leave` ends it.
 -/
 
 namespace Ratsol.Yul
@@ -35,6 +36,8 @@ macro_rules
     EvmYul.Yul.reverse', EvmYul.Yul.cons', EvmYul.Yul.multifill', EvmYul.Yul.head',
     EvmYul.Yul.execSwitchCases,
     EvmYul.Yul.Ast.FunctionDefinition.body, EvmYul.Yul.Ast.FunctionDefinition.params,
+    EvmYul.Yul.Ast.FunctionDefinition.rets, EvmYul.Yul.call, EvmYul.Yul.evalCall, EvmYul.Yul.execCall,
+    EvmYul.Yul.State.revive,
     EvmYul.Yul.State.initcall, EvmYul.Yul.State.executionEnv, EvmYul.Yul.State.toSharedState,
     EvmYul.Yul.State.sharedState, EvmYul.Yul.State.insert, EvmYul.Yul.State.multifill,
     EvmYul.Yul.State.lookup!, EvmYul.Yul.State.store, EvmYul.Yul.State.toMachineState,
