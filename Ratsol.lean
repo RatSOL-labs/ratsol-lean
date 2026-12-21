@@ -28,3 +28,4 @@ import Ratsol.Spec.Sha256
 import Ratsol.Spec.Syntax
 import Ratsol.Spec.Lexer
 import Ratsol.Spec.Parser
+import Ratsol.Spec.Term
