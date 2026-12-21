@@ -30,7 +30,7 @@ theorem dispatcherBalancesGetter (σ : Storage) (caller : AccountAddress) (n : N
   have hm := and_addr_mod
   simp only [Nat.reducePow] at h256 h160 hm
   simp only [returnData, callDispatcher, txStateWith, vaultCode, selBalances]
-  vault_exec [h256, h160, hm, and_addr_of_lt n hn]
+  mapping_exec [h256, h160, hm, and_addr_of_lt n hn]
   have h96 : ∀ a b c : UInt256, (a.toByteArray ++ b.toByteArray ++ c.toByteArray).size = 96 := by
     intro a b c; simp [ByteArray.size_append, size_toByteArray]
   rw [evmReturn_H_return, mstore_memory _ _ _ (by

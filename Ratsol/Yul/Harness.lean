@@ -6,7 +6,8 @@ import EvmYul.Yul.Interpreter
 `txStateWith` builds the Yul state for one call: a single account at `contractAddr` holding the
 contract's code and storage, a caller, a value and calldata. Everything else is default. The proofs
 run `callDispatcher` on this state, so the storage, the caller, the value and the calldata can all be
-symbolic. `callReverted` and `returnData` read the outcome of such a call.
+symbolic. `callReverted`, `returnData`, `storageAfter` and `slotAfter` read the outcome of such a
+call.
 -/
 
 namespace Ratsol.Yul
@@ -60,6 +61,18 @@ def txStateWith (code : YulContract) (storage : Storage) (caller : AccountAddres
 def callReverted : Except EvmYul.Yul.Exception (EvmYul.Yul.State × List EvmYul.Literal) → Bool
   | .error .Revert => true
   | _ => false
+
+/-- The contract's storage after the call, if it ended normally or with `return`/`stop`; `none` if
+it failed. -/
+def storageAfter : Except EvmYul.Yul.Exception (EvmYul.Yul.State × List EvmYul.Literal) → Option Storage
+  | .error (.YulHalt s _) => (s.toSharedState.accountMap.find? contractAddr).map (·.storage)
+  | .ok (s, _) => (s.toSharedState.accountMap.find? contractAddr).map (·.storage)
+  | _ => none
+
+/-- The word in slot `k` after the call (0 if absent); `none` if the call failed. -/
+def slotAfter (k : UInt256) (r : Except EvmYul.Yul.Exception (EvmYul.Yul.State × List EvmYul.Literal)) :
+    Option UInt256 :=
+  (storageAfter r).map fun st => (st.find? k).getD (.ofNat 0)
 
 /-- The return data, if the call returned (`return` halts with `YulHalt`). -/
 def returnData : Except EvmYul.Yul.Exception (EvmYul.Yul.State × List EvmYul.Literal) → Option ByteArray

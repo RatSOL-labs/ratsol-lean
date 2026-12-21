@@ -44,6 +44,11 @@ lean_exe vaultScenarios where
   root := `RatsolTest.Vault.Scenarios
   srcDir := "test"
 
+-- Concrete scenarios for the Tally example, compared with the EVM in ratsol-examples.
+lean_exe tallyScenarios where
+  root := `RatsolTest.Tally.Scenarios
+  srcDir := "test"
+
 -- Differential test: runs Yul programs on the semantics and prints the outcomes as JSON for
 -- `difftest/`, which replays them on the EVM.
 lean_exe yulDiff where
