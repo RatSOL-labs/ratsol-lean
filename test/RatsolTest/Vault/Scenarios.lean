@@ -5,7 +5,7 @@ import Ratsol.Abi.Calldata
 /-!
 # Vault example: concrete scenarios
 
-The same nine scenarios as `test/Vault.t.sol` in ratsol-examples, which runs them on the real EVM.
+The same ten scenarios as `test/Vault.t.sol` in ratsol-examples, which runs them on the real EVM.
 Run with `lake exe vaultScenarios`; it exits with a non-zero code if any scenario fails.
 
 Balances are set and read at `Ratsol.Layout.mappingSlot 0 a`, computed with the real keccak256 of the
@@ -71,6 +71,10 @@ def main : IO UInt32 := do
   -- 9. mutant: withdrawing more than the balance wraps around
   check "mutant: withdraw too much wraps" (runVault vaultBuggyCode 7 0 alice 0 (calldataOf selWithdraw [8]))
     s!"Halt alice={2 ^ 256 - 1} bob=0 returndata=0"
+  -- 10. mutant: an unchecked deposit that overflows wraps around
+  check "mutant: unchecked deposit wraps"
+    (runVault vaultUncheckedDepositCode (2 ^ 256 - 1) 0 alice 2 (calldataOf selDeposit []))
+    "Halt alice=1 bob=0 returndata=0"
   let n ← failures.get
-  IO.println s!"{9 - n}/9 scenarios passed"
+  IO.println s!"{10 - n}/10 scenarios passed"
   return (if n = 0 then 0 else 1)
