@@ -51,6 +51,11 @@ theorem slotWord_of_slotAfter {r : Outcome} {σ : Storage} (h : storageAfter r =
     (hk : slotAfter k r = some v) : slotWord σ k = v.toNat := by
   rw [slotWord, slotAfter_eq h hk]
 
+/-- A slot that a theorem keeps is the same after the call as before, as the specification reads it. -/
+theorem slotWord_kept {r : Outcome} {σ σ' : Storage} (hσ' : storageAfter r = some σ') {k : UInt256}
+    (hk : slotAfter k r = some ((σ.find? k).getD (.ofNat 0))) : slotWord σ' k = slotWord σ k :=
+  slotWord_of_slotAfter hσ' hk
+
 theorem slotWord_def (σ : Storage) (k : UInt256) : slotWord σ k = ((σ.find? k).getD (.ofNat 0)).toNat :=
   rfl
 
