@@ -13,12 +13,17 @@ Enough about EVMYulLean's memory for three patterns of `solc`'s output.
   `mstore(32, p)` and `keccak256(0, 64)`. Memory then holds three words, and the lemmas below keep it
   in that form (`write_words_0`, `write_words_32`), so `keccak256(0, 64)` hashes exactly `k` and `p`
   (`read_words_64`). The writes at 0 and 32 land inside memory that already exists.
-- The free memory pointer: after that first `mstore(64, x)` on empty memory, `mload(64)` reads `x`
-  (`lookupMemory_free_pointer`). Getters such as Tally's `total()` write their result there.
+- The free memory pointer: on memory of three words with three active words, `mload(64)` reads the
+  third (`lookupMemory_word2`), which is the `x` of the first `mstore(64, x)` before and after slot
+  computations (`lookupMemory_free_pointer`). Getters such as Tally's `total()` write their result
+  there, and `return_word_at_free_pointer` covers `solc`'s `mload(64)`, `mstore`, `return` of one
+  word after slot computations, as at the end of Token's `transfer`.
 
 For any other memory, `mstore_toList` gives the bytes after `mstore(p, v)` as lists: the old bytes
 (padded with zeros up to `p` if memory is shorter) with bytes `p` to `p + 32` replaced by `v`'s
-big-endian bytes. `solc`'s panic, `mstore(4, code)`, writes across a word boundary this way.
+big-endian bytes. `solc`'s panic, `mstore(4, code)`, writes across a word boundary this way, and
+`mstore_toList_prefix` and `mstore_toList_split` follow several writes from one offset, as in the
+revert data of `require` with a message (`Ratsol.Abi.Error`).
 
 Not covered: writes of other lengths (`mstore8`, `calldatacopy`, ...).
 
@@ -274,26 +279,27 @@ theorem fromByteArrayBigEndian_toByteArray (v : UInt256) :
 theorem mstore_activeWords (ms : MachineState) (p v : UInt256) :
     (ms.mstore p v).activeWords = .ofNat (MachineState.M ms.activeWords.toNat p.toNat 32) := rfl
 
-/-- `solc`'s free memory pointer: every call starts with `mstore(64, x)` on empty memory, and a later
-`mload(64)` (with no other memory operation in between) reads `x` back. -/
-theorem lookupMemory_free_pointer (ms : MachineState) (x : UInt256) (hm : ms.memory = .mk #[])
-    (ha : ms.activeWords = .ofNat 0) : (ms.mstore (.ofNat 64) x).lookupMemory (.ofNat 64) = x := by
-  have hmem : (ms.mstore (.ofNat 64) x).memory
-      = (UInt256.ofNat 0).toByteArray ++ (UInt256.ofNat 0).toByteArray ++ x.toByteArray := by
-    rw [mstore_memory_eq, hm]; exact write_empty_64 x
-  have hact : (ms.mstore (.ofNat 64) x).activeWords = .ofNat 3 := by
-    rw [mstore_activeWords, ha]; rfl
-  have h64 : ((UInt256.ofNat 0).toByteArray ++ (UInt256.ofNat 0).toByteArray).size = 64 := by
-    simp [ByteArray.size_append, size_toByteArray]
+/-- `mload(64)` on memory of three words, with three active words, reads the third. -/
+theorem lookupMemory_word2 (ms : MachineState) (a b c : UInt256)
+    (hm : ms.memory = a.toByteArray ++ b.toByteArray ++ c.toByteArray) (ha : ms.activeWords = .ofNat 3) :
+    ms.lookupMemory (.ofNat 64) = c := by
+  have h64 : (a.toByteArray ++ b.toByteArray).size = 64 := by simp [ByteArray.size_append, size_toByteArray]
   unfold MachineState.lookupMemory
-  rw [hmem, hact]
+  rw [hm, ha]
   split
   · next h =>
     rw [ByteArray.size_append, h64, size_toByteArray] at h
     exact absurd h (by decide)
   · dsimp only
-    rw [show (UInt256.ofNat 64).toNat = 64 from rfl, readWithPadding_append _ _ 64 h64 (size_toByteArray x)]
-    exact fromByteArrayBigEndian_toByteArray x
+    rw [show (UInt256.ofNat 64).toNat = 64 from rfl, readWithPadding_append _ _ 64 h64 (size_toByteArray c)]
+    exact fromByteArrayBigEndian_toByteArray c
+
+/-- `solc`'s free memory pointer: every call starts with `mstore(64, x)` on empty memory, and a later
+`mload(64)` (with no other memory operation in between) reads `x` back. -/
+theorem lookupMemory_free_pointer (ms : MachineState) (x : UInt256) (hm : ms.memory = .mk #[])
+    (ha : ms.activeWords = .ofNat 0) : (ms.mstore (.ofNat 64) x).lookupMemory (.ofNat 64) = x :=
+  lookupMemory_word2 _ (.ofNat 0) (.ofNat 0) x (by rw [mstore_memory_eq, hm]; exact write_empty_64 x)
+    (by rw [mstore_activeWords, ha]; rfl)
 
 /-! ## Several writes from one offset -/
 
@@ -342,5 +348,33 @@ theorem readWithPadding_mid (mem : ByteArray) (P D C : List UInt8) (h : mem.data
   rw [hsz, Nat.sub_self]
   simp only [ffi.ByteArray.zeroesNat, Array.replicate_zero]
   exact ByteArray.append_empty
+
+/-! ## Returning one word at the free memory pointer -/
+
+/-- `keccak256` makes the active memory cover the hashed range. -/
+theorem keccak256_activeWords (ms : MachineState) (p s : UInt256) :
+    (ms.keccak256 p s).2.activeWords = .ofNat (MachineState.M ms.activeWords.toNat p.toNat s.toNat) := rfl
+
+/-- The value `mload(p)` reads. -/
+theorem mload_fst (ms : MachineState) (p : UInt256) : (ms.mload p).1 = ms.lookupMemory p := rfl
+
+/-- `mload` leaves memory as it is. -/
+theorem mload_memory (ms : MachineState) (p : UInt256) : (ms.mload p).2.memory = ms.memory := rfl
+
+/-- `solc`'s return of one word: `let memPos := mload(64)`, `mstore(memPos, v)`, `return(memPos, 32)`,
+from memory of three words whose third, the free memory pointer, is `q ≥ 96` (as after a mapping
+slot computation): the call returns `v`'s 32 bytes. -/
+theorem return_word_at_free_pointer (ms : MachineState) (a b : UInt256) (q : Nat) (hq96 : 96 ≤ q)
+    (hq : q < 2 ^ 64) (hm : ms.memory = a.toByteArray ++ b.toByteArray ++ (UInt256.ofNat q).toByteArray)
+    (ha : ms.activeWords = .ofNat 3) (v : UInt256) :
+    (((ms.mload (.ofNat 64)).2.mstore (ms.mload (.ofNat 64)).1 v).evmReturn (ms.mload (.ofNat 64)).1
+      (.ofNat 32)).H_return = v.toByteArray := by
+  have hsz : ms.memory.size = 96 := by rw [hm]; simp [ByteArray.size_append, size_toByteArray]
+  have hqn : (UInt256.ofNat q).toNat = q := by
+    rw [Ratsol.UInt256.toNat_ofNat]; exact Nat.mod_eq_of_lt (by omega)
+  rw [mload_fst, lookupMemory_word2 ms a b _ hm ha, evmReturn_H_return,
+    mstore_memory _ _ _ (by rw [mload_memory, hsz, hqn]; exact hq96), mload_memory, hqn]
+  exact readWithPadding_append _ _ q (by simp [ByteArray.size_append, size_zeroesNat, hsz]; omega)
+    (size_toByteArray v)
 
 end Ratsol.Yul
