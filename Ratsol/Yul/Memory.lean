@@ -14,8 +14,8 @@ Enough about EVMYulLean's memory for three patterns of `solc`'s output.
   in that form (`write_words_0`, `write_words_32`), so `keccak256(0, 64)` hashes exactly `k` and `p`
   (`read_words_64`). The writes at 0 and 32 land inside memory that already exists.
 - The free memory pointer: on memory of three words with three active words, `mload(64)` reads the
-  third (`lookupMemory_word2`), which is the `x` of the first `mstore(64, x)` before and after slot
-  computations (`lookupMemory_free_pointer`). Getters such as Tally's `total()` write their result
+  third (`lookupMemory_word2`). Right after the first `mstore(64, x)` that word is `x`
+  (`lookupMemory_free_pointer`), and slot computations keep memory at those three words. Getters such as Tally's `total()` write their result
   there, and `return_word_at_free_pointer` covers `solc`'s `mload(64)`, `mstore`, `return` of one
   word after slot computations, as at the end of Token's `transfer`.
 
