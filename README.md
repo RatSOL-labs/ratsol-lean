@@ -122,7 +122,7 @@ A result counts as `PROVED` only if the theorem depends on Lean's standard axiom
 - `dispatcherValueReverts`: a `setOwner` call with any non-zero `msg.value` reverts, since it is not payable.
 - `dispatcherDirtyAddressReverts`: an argument word with a bit set above bit 159 reverts, even for the owner.
 - `dispatcherShortCalldataReverts`, `dispatcherUnknownSelectorReverts`: calldata shorter than 4 bytes, or with a selector the contract does not have, reverts (any caller, value and bytes).
-- `dispatcherOwnerGetter`: the getter `owner()` with `msg.value = 0` returns exactly the 32-byte encoding of the stored owner, for any caller (the return data is read through `mstore` and `return`, `Ratsol/Yul/Memory.lean`). `dispatcherGetterValueReverts`: with a non-zero `msg.value` it reverts.
+- `dispatcherOwnerGetter`: the getter `owner()` with `msg.value = 0` returns exactly the 32-byte encoding of the stored owner, for any caller (the return data is read through `mstore` and `return`, `Ratsol/Yul/Memory.lean`), and leaves the storage as it was (`dispatcherOwnerGetterKeeps`). `dispatcherGetterValueReverts`: with a non-zero `msg.value` it reverts.
 - Control `mutantDispatcherAnyoneSets`: in the mutant without the check, **any** caller sets the owner to any clean `n`. So `dispatcherNonOwnerReverts` depends on the check in the code; it is not true for trivial reasons.
 
 The fragment proofs (`AccessCheck*.lean`) cover the same check in isolation, with the controls `ownerPassesAny` and `mutantNonOwnerPasses`.
@@ -145,7 +145,7 @@ Limits, stated plainly:
 - `withdrawKeepsOtherBalances`: the same call leaves every other user's balance as it was. This needs another user's slot to differ from the caller's, so the theorem takes `MappingSlotsInjective 1` as a hypothesis.
 - `withdrawValueReverts`: `withdraw` is not payable.
 - `dispatcherShortCalldataReverts`, `dispatcherUnknownSelectorReverts` (`Calldata.lean`): calldata shorter than 4 bytes, or with a selector that is none of the three functions, reverts (any caller, value and bytes).
-- `dispatcherBalancesGetter` (`Getter.lean`): the getter `balances(a)` returns exactly the word at `mappingSlot 0 a`, so the slot the theorems call a balance is the one the contract reports.
+- `dispatcherBalancesGetter` (`Getter.lean`): the getter `balances(a)` returns exactly the word at `mappingSlot 0 a`, so the slot the theorems call a balance is the one the contract reports. It leaves the storage as it was (`dispatcherBalancesGetterKeeps`) and reverts with a non-zero `msg.value` (`dispatcherBalancesGetterValueReverts`).
 - Control `mutantWithdrawTooMuchWraps`: in the mutant without the balance check, withdrawing more than the balance succeeds and the balance wraps around. So `withdrawTooMuchReverts` depends on the check in the code.
 
 `test/RatsolTest/Vault/Deposit.lean` does the same for `deposit`, which is payable and adds with checked arithmetic: `solc` emits `sum := add(balance, callvalue())`, then `if gt(balance, sum)` runs its panic block with code `0x11`. Storage, caller and `msg.value` are symbolic.
@@ -171,7 +171,7 @@ Limits, stated plainly: the same as for Owner (fixed fuel, Yul read from a snaps
 - `addCountOverflowReverts`, `addTotalOverflowReverts`: if either sum would overflow, the call reverts with `Panic(0x11)`. `checkedAddPanicBranch`: the function that checks is `solc`'s checked addition with the panic block for code `0x11`.
 - `addValueReverts`: `add` is not payable.
 - `dispatcherShortCalldataReverts`, `dispatcherUnknownSelectorReverts` (`Calldata.lean`): calldata shorter than 4 bytes, or with a selector that is none of the four functions, reverts.
-- `dispatcherCountsGetter`, `dispatcherTotalGetter`, `dispatcherCapGetter` (`Getters.lean`): each getter returns exactly the word in its slot (`counts(a)` the word at `countSlot a`), so the slots the theorems talk about are the ones the contract reports. `total()` and `cap()` write their result at the free memory pointer, read back with `mload(64)`.
+- `dispatcherCountsGetter`, `dispatcherTotalGetter`, `dispatcherCapGetter` (`Getters.lean`): each getter returns exactly the word in its slot (`counts(a)` the word at `countSlot a`), so the slots the theorems talk about are the ones the contract reports. `total()` and `cap()` write their result at the free memory pointer, read back with `mload(64)`. Each getter leaves the storage as it was and reverts with a non-zero `msg.value` (`dispatcherCountsGetterKeeps`, `dispatcherCountsGetterValueReverts`, ...).
 - Control `mutantAddExceedsCap`: in the mutant, whose `_min` returns the larger value, an addition above the cap credits all of `x`. So the cap in `addCredits` comes from `fun_min` in the code.
 
 The total is read after the count is written, so theorems that reach that read take `countSlot caller ≠ 1` as a hypothesis (it follows from `MappingSlotsInjective 3`, `countSlot_ne_total`). Limits: as for Vault (fixed fuel, well-formed calldata, Yul from a snapshot of one pinned `solc` version).
@@ -183,7 +183,7 @@ The total is read after the count is written, so theorems that reach that read t
 `test/RatsolTest/Token/Transfer.lean` runs the whole dispatcher with symbolic storage, caller, receiver and amount. The balance of `a` is the word at `balSlot a` (`mappingSlot 0 a`).
 
 - `transferMoves`: with enough balance, and when the receiver's new balance fits, the call returns `true` (its 32-byte encoding), the caller's balance drops by the amount and the receiver's grows by it. The receiver's balance is read after the caller's is written, so the theorem takes the two slots to differ; `transferMovesBetween` gets that from `MappingSlotsInjective 2` for two different addresses.
-- `transferToSelfKeeps`: a transfer to oneself, with enough balance, returns `true` and leaves the balance as it was.
+- `transferToSelfKeeps`: a transfer to oneself, with enough balance, returns `true` and leaves the balance as it was; `transferToSelfKeepsOtherSlots`: and every other slot.
 - `transferKeepsOtherSlots` (no assumption about keccak256), `transferKeepsOtherBalances` and `transferKeepsTotalSupply` (`MappingSlotsInjective 2`): nothing else changes.
 - `transferInsufficientReverts`: with less than the amount, the call reverts with the encoding of `Error("insufficient balance")` as revert data.
 - `transferReceiverOverflowPanics`: when the receiver's balance would overflow, the call reverts with `Panic(0x11)`.
@@ -205,7 +205,7 @@ Revert data is part of a call's outcome because the fork's Yul `revert` keeps it
 - `includeBrokenRangePanics`: the `assert` fails only from storage that already breaks the invariant: for `high < x < low` the call reverts with `Panic(0x01)`. From a range with `low ≤ high`, the three theorems above show that it does not fail.
 - `includeFrozenReverts`, `includeValueReverts`, `includeDirtyReverts`: a set `frozen` byte reverts with `Error("frozen")`; a value, or an argument word with a bit set above bit 127, reverts.
 - `setFrozenByKeeper`, `setFrozenKeepsOtherSlots`, `setFrozenFields` (`SetFrozen.lean`): called by the keeper, `setFrozen(f)` sets the `frozen` byte to `f`, keeps `keeper` and every other slot. `setFrozenNotKeeperReverts`: anyone else reverts with `Error("not keeper")`. `setFrozenDirtyBoolReverts`, `setFrozenValueReverts`: an argument word other than 0 or 1, or a value, reverts.
-- `dispatcherLowGetter`, `dispatcherHighGetter`, `dispatcherKeeperGetter`, `dispatcherFrozenGetter` (`Getters.lean`): each getter returns its field of the packed slot; `frozen()` returns 1 for any non-zero byte. `dispatcherShortCalldataReverts`, `dispatcherUnknownSelectorReverts` (`Calldata.lean`): as for the other examples.
+- `dispatcherLowGetter`, `dispatcherHighGetter`, `dispatcherKeeperGetter`, `dispatcherFrozenGetter` (`Getters.lean`): each getter returns its field of the packed slot, leaves the storage as it was and reverts with a non-zero `msg.value` (`dispatcherLowGetterKeeps`, `dispatcherLowGetterValueReverts`, ...); `frozen()` returns 1 for any non-zero byte. `dispatcherShortCalldataReverts`, `dispatcherUnknownSelectorReverts` (`Calldata.lean`): as for the other examples.
 - Control `mutantIncludeSetsHigh`, `mutantIncludeInsideShrinks`: `RangeBuggy`, whose `else` branch does not compare `x` with `high`, lowers `high` for `low ≤ x < high`. So `includeInside` depends on the nested `if`.
 
 Limits: as for Vault (fixed fuel, well-formed calldata, Yul from a snapshot of one pinned `solc` version). The layout of the four fields comes from the layout rule, which `lake exe crossCheck` compares with `solc`'s `storageLayout` (see below), and the getter theorems tie it to what the contract reports. The constructor is not covered.
