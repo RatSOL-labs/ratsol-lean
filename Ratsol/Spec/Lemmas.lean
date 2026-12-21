@@ -61,6 +61,12 @@ theorem slotWord_lt (σ : Storage) (k : UInt256) : slotWord σ k < 2 ^ 256 :=
 theorem getD_find?_eq_slotWord (σ : Storage) (k : UInt256) :
     (σ.find? k).getD (.ofNat 0) = .ofNat (slotWord σ k) := (Ratsol.UInt256.ofNat_toNat _).symm
 
+/-- Return data that is the word in slot `k`, as the specification reads it. -/
+theorem returnData_slotWord {r : Outcome} {σ : Storage} {k : UInt256}
+    (h : returnData r = some ((σ.find? k).getD (.ofNat 0)).toByteArray) :
+    returnData r = some (UInt256.ofNat (slotWord σ k)).toByteArray := by
+  rw [h, getD_find?_eq_slotWord]
+
 /-- The empty storage reads 0 everywhere. -/
 @[simp] theorem slotWord_empty (k : UInt256) : slotWord ∅ k = 0 := rfl
 
@@ -69,6 +75,14 @@ theorem toNat_eq_zero_iff (v : UInt256) : v.toNat = 0 ↔ v = .ofNat 0 := by
   constructor
   · intro h; exact Ratsol.UInt256.ext' (by rw [Ratsol.UInt256.val_ofNat]; exact h)
   · rintro rfl; rfl
+
+/-- `msg.value != 0`, as the theorems state it. -/
+theorem value_ne_zero {v : UInt256} (h : (v.toNat : Int) ≠ 0) : v ≠ .ofNat 0 :=
+  fun e => h (by rw [e]; rfl)
+
+/-- `!(msg.value != 0)`: the call has no value, as the theorems write it. -/
+theorem value_eq_zero {v : UInt256} (h : ¬(v.toNat : Int) ≠ 0) : v = ⟨0⟩ :=
+  (toNat_eq_zero_iff v).1 (by omega)
 
 /-- The word 0 is `⟨0⟩`, as the harness writes `msg.value = 0`. -/
 theorem ofNat_zero_eq : (UInt256.ofNat 0 : UInt256) = ⟨0⟩ := rfl
@@ -98,7 +112,7 @@ theorem entry_kept {r : Outcome} {σ σ' : Storage} (hσ' : storageAfter r = som
   rw [show b = (addrOf b hb).val from rfl, slotWord_of_slotAfter hσ' (keep _ hP)]; rfl
 
 /-- `cond c a b`, as `if`. -/
-theorem cond_eq_ite (c : Prop) [Decidable c] (a b : Int) : cond c a b = if c then a else b := by
+theorem cond_eq_if (c : Prop) [Decidable c] (a b : Int) : cond c a b = if c then a else b := by
   by_cases h : c <;> simp [cond, h]
 
 /-- `Meets` from a proof of each translated statement. -/
