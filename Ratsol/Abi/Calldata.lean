@@ -166,6 +166,31 @@ theorem calldataload_word0 (sel n : Nat) :
   rw [Nat.shiftRight_eq_div_pow, show 224 % 2 ^ 256 = 224 from rfl]
   omega
 
+/-! ## Calldata with two static arguments -/
+
+@[simp] theorem size_calldataOf_two (sel n m : Nat) : (calldataOf sel [n, m]).size = 68 := by
+  simp [calldataOf, ByteArray.size]
+
+/-- `calldataload(4)` with two arguments: the first. -/
+@[simp] theorem calldataload_arg0_two (sel n m : Nat) :
+    uInt256OfByteArray ((calldataOf sel [n, m]).readBytes 4 32) = UInt256.ofNat n := by
+  have : (calldataOf sel [n, m]).readBytes 4 32 = ByteArray.mk (beBytes 32 n).toArray := by
+    unfold calldataOf
+    rw [readBytes_mk] <;> simp
+  rw [this, uInt256OfByteArray_mk, fromBytes'_reverse_beBytes]
+  exact Ratsol.UInt256.ofNat_mod n
+
+/-- `calldataload(36)` with two arguments: the second. -/
+@[simp] theorem calldataload_arg1_two (sel n m : Nat) :
+    uInt256OfByteArray ((calldataOf sel [n, m]).readBytes 36 32) = UInt256.ofNat m := by
+  have : (calldataOf sel [n, m]).readBytes 36 32 = ByteArray.mk (beBytes 32 m).toArray := by
+    unfold calldataOf
+    rw [readBytes_mk] <;> simp
+    rw [show 36 = (beBytes 4 sel ++ beBytes 32 n).length by simp, ← List.append_assoc, List.drop_left,
+      List.take_of_length_le (by simp)]
+  rw [this, uInt256OfByteArray_mk, fromBytes'_reverse_beBytes]
+  exact Ratsol.UInt256.ofNat_mod m
+
 /-! ## Any calldata: the selector -/
 
 /-- `calldataload(0)` reads the calldata padded with zeros. -/
@@ -216,6 +241,12 @@ theorem selectorOf_calldataOf (sel : Nat) (args : List Nat) :
   rw [List.take_append_of_le_length (by simp), List.take_of_length_le (by simp),
     fromBytes'_reverse_beBytes]
   rfl
+
+/-- `shr(224, calldataload(0))` is the selector of `calldataOf sel args`, for any arguments. -/
+@[simp] theorem selector_calldataOf_any (sel : Nat) (args : List Nat) :
+    (uInt256OfByteArray ((calldataOf sel args).readBytes 0 32)).shiftRight (UInt256.ofNat 224)
+      = UInt256.ofNat (sel % 2 ^ 32) := by
+  rw [selector_eq _ (by simp [calldataOf, ByteArray.size]), selectorOf_calldataOf]
 
 /-! ## Address arguments
 
