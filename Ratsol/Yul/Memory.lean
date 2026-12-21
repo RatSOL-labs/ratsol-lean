@@ -295,4 +295,52 @@ theorem lookupMemory_free_pointer (ms : MachineState) (x : UInt256) (hm : ms.mem
     rw [show (UInt256.ofNat 64).toNat = 64 from rfl, readWithPadding_append _ _ 64 h64 (size_toByteArray x)]
     exact fromByteArrayBigEndian_toByteArray x
 
+/-! ## Several writes from one offset -/
+
+/-- After `mstore(q, v)` on any memory, the memory is some `q` bytes, `v`'s 32 bytes, then the rest. -/
+theorem mstore_toList_prefix (ms : MachineState) (q : Nat) (hq : q < 2 ^ 256) (v : UInt256) :
+    ∃ P R : List UInt8, (ms.mstore (.ofNat q) v).memory.data.toList = P ++ Ratsol.Abi.beBytes 32 v.toNat ++ R
+      ∧ P.length = q := by
+  refine ⟨_, _, mstore_toList ms (.ofNat q) v, ?_⟩
+  rw [Ratsol.UInt256.toNat_ofNat, Nat.mod_eq_of_lt hq, List.length_take, List.length_append,
+    List.length_replicate]
+  have : ms.memory.data.toList.length = ms.memory.size := by rw [Array.length_toList]; rfl
+  omega
+
+/-- `mstore(q, v)` on memory whose first `q` bytes are `P`: `v`'s 32 bytes replace the next 32. -/
+theorem mstore_toList_split (ms : MachineState) (q : Nat) (hq : q < 2 ^ 256) (P R : List UInt8)
+    (h : ms.memory.data.toList = P ++ R) (hP : P.length = q) (v : UInt256) :
+    (ms.mstore (.ofNat q) v).memory.data.toList = P ++ Ratsol.Abi.beBytes 32 v.toNat ++ R.drop 32 := by
+  subst hP
+  have hs : P.length ≤ ms.memory.size := by
+    show P.length ≤ ms.memory.data.size
+    rw [← Array.length_toList, h, List.length_append]; omega
+  rw [mstore_toList, Ratsol.UInt256.toNat_ofNat, Nat.mod_eq_of_lt hq, h,
+    show P.length - ms.memory.size = 0 by omega, List.replicate_zero, List.append_nil,
+    List.take_left, ← List.drop_drop, List.drop_left]
+
+/-- Reading `n` bytes from `q` in memory whose bytes are `P ++ D ++ C`, with `P` of length `q` and `D`
+of length `n > 0`, gives `D`. -/
+theorem readWithPadding_mid (mem : ByteArray) (P D C : List UInt8) (h : mem.data.toList = P ++ D ++ C)
+    (q n : Nat) (hP : P.length = q) (hD : D.length = n) (hn0 : 0 < n) (hn : n < 2 ^ 64) :
+    mem.readWithPadding q n = ⟨D.toArray⟩ := by
+  have hs : mem.size = P.length + D.length + C.length := by
+    show mem.data.size = _
+    rw [← Array.length_toList, h, List.length_append, List.length_append]
+  unfold ByteArray.readWithPadding ByteArray.readWithoutPadding
+  have hn' : ¬ (n ≥ 2 ^ 64) := by omega
+  have hq' : ¬ (q ≥ mem.size) := by omega
+  have hmin : min n mem.size = n := by omega
+  simp only [hn', hq', ite_false, hmin]
+  have he : mem.extract q (q + n) = ⟨D.toArray⟩ := by
+    subst hP hD
+    rw [ByteArray.ext_iff, ByteArray.data_extract, ← Array.toList_inj, Array.toList_extract, h,
+      List.extract_eq_take_drop, show P.length + D.length - P.length = D.length by omega,
+      List.append_assoc, List.drop_left, List.take_left]
+  rw [he]
+  have hsz : (ByteArray.mk D.toArray).size = n := by simp [ByteArray.size, hD]
+  rw [hsz, Nat.sub_self]
+  simp only [ffi.ByteArray.zeroesNat, Array.replicate_zero]
+  exact ByteArray.append_empty
+
 end Ratsol.Yul
