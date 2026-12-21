@@ -2,6 +2,7 @@ import Ratsol.Yul.Elab
 import Ratsol.Tactic.KernelRfl
 import Ratsol.Yul.Harness
 import RatsolTest.Addresses
+import RatsolTest.Range.Interface
 
 /-!
 # Range example: Yul code
@@ -43,12 +44,5 @@ def rangeBuggyYul : String := include_str "RangeBuggy.yul"
 def rangeBuggyCode : YulContract := yul_runtime% rangeBuggyYul
 
 theorem rangeBuggyCode_read : Ratsol.Yul.readRuntime rangeBuggyYul = .ok rangeBuggyCode := by kernel_rfl
-
-def selInclude : Nat := 0x84a63757
-def selSetFrozen : Nat := 0x7e932d32
-def selLow : Nat := 0xc40de79a
-def selHigh : Nat := 0x713658f3
-def selKeeper : Nat := 0xaced1661
-def selFrozen : Nat := 0x054f7d9c
 
 end RatsolTest.Range
