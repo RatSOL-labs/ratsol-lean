@@ -32,7 +32,10 @@ def lean_hashes() -> dict[str, str] | None:
             hashes[m.group(1)] = m.group(2)
         elif line.startswith("FAIL"):
             print(line)
-    return hashes if run.returncode == 0 else None
+    if run.returncode != 0:
+        print(run.stderr.strip())
+        return None
+    return hashes
 
 
 def main() -> int:
@@ -49,14 +52,18 @@ def main() -> int:
         snapshot = TEST / name / f"{name}.spec"
         rel = snapshot.relative_to(ROOT)
         if update:
+            if not source.exists():
+                print(f"MISSING {source}")
+                failed = True
+                continue
             snapshot.write_bytes(source.read_bytes())
             print(f"WROTE {rel}")
             continue
-        ok = snapshot.exists() and snapshot.read_bytes() == source.read_bytes()
+        ok = source.exists() and snapshot.exists() and snapshot.read_bytes() == source.read_bytes()
         print(f"{'OK  ' if ok else 'DIFF'} {rel} == spec/{name}.spec")
         failed |= not ok
     if update:
-        return 0
+        return 1 if failed else 0
     hashes = lean_hashes()
     if hashes is None:
         print("FAIL lake exe specCheck")
