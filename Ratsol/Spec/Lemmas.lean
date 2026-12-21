@@ -56,9 +56,6 @@ theorem slotWord_kept {r : Outcome} {σ σ' : Storage} (hσ' : storageAfter r = 
     (hk : slotAfter k r = some ((σ.find? k).getD (.ofNat 0))) : slotWord σ' k = slotWord σ k :=
   slotWord_of_slotAfter hσ' hk
 
-theorem slotWord_def (σ : Storage) (k : UInt256) : slotWord σ k = ((σ.find? k).getD (.ofNat 0)).toNat :=
-  rfl
-
 theorem slotWord_lt (σ : Storage) (k : UInt256) : slotWord σ k < 2 ^ 256 :=
   ((σ.find? k).getD (.ofNat 0)).val.isLt
 
@@ -88,9 +85,6 @@ theorem value_ne_zero {v : UInt256} (h : (v.toNat : Int) ≠ 0) : v ≠ .ofNat 0
 /-- `!(msg.value != 0)`: the call has no value, as the theorems write it. -/
 theorem value_eq_zero {v : UInt256} (h : ¬(v.toNat : Int) ≠ 0) : v = ⟨0⟩ :=
   (toNat_eq_zero_iff v).1 (by omega)
-
-/-- The word 0 is `⟨0⟩`, as the harness writes `msg.value = 0`. -/
-theorem ofNat_zero_eq : (UInt256.ofNat 0 : UInt256) = ⟨0⟩ := rfl
 
 /-- An address is determined by its number. -/
 theorem addr_eq_of_val {a b : AccountAddress} (h : a.val = b.val) : a = b := Fin.ext h
