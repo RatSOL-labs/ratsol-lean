@@ -156,15 +156,10 @@ theorem withdrawKeepsOtherSlots (σ : Storage) (caller : AccountAddress) (n : Na
 
 #assert_proved withdrawKeepsOtherSlots
 
-/-- Withdrawing at most the balance leaves every other user's balance as it was, assuming keccak256
-gives different users different slots. -/
-theorem withdrawKeepsOtherBalances (hinj : MappingSlotsInjective 1) (σ : Storage)
-    (caller other : AccountAddress) (n : Nat) (h : n ≤ (balanceOf σ caller).toNat)
+/-- Under collision freedom, different users' balances live in different slots. -/
+theorem balanceSlot_ne (hinj : MappingSlotsInjective 1) {other caller : AccountAddress}
     (ho : other ≠ caller) :
-    balanceAfter other (callDispatcher 100 .none
-      (txStateWith vaultCode σ caller ⟨0⟩ (calldataOf selWithdraw [n])))
-      = some (balanceOf σ other) := by
-  apply withdrawKeepsOtherSlots σ caller n _ h
+    mappingSlot (.ofNat 0) (.ofNat other.val) ≠ mappingSlot (.ofNat 0) (.ofNat caller.val) := by
   intro he
   have hA : AccountAddress.size = 2 ^ 160 := by decide
   have hz : (UInt256.ofNat 0).toNat < 1 := by decide
@@ -176,6 +171,16 @@ theorem withdrawKeepsOtherBalances (hinj : MappingSlotsInjective 1) (σ : Storag
   have := hlt160 other; have := hlt160 caller
   rw [ofNat_eq_ofNat, Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)] at *
   exact ho (Fin.ext ‹other.val = caller.val›)
+
+/-- Withdrawing at most the balance leaves every other user's balance as it was, assuming keccak256
+gives different users different slots. -/
+theorem withdrawKeepsOtherBalances (hinj : MappingSlotsInjective 1) (σ : Storage)
+    (caller other : AccountAddress) (n : Nat) (h : n ≤ (balanceOf σ caller).toNat)
+    (ho : other ≠ caller) :
+    balanceAfter other (callDispatcher 100 .none
+      (txStateWith vaultCode σ caller ⟨0⟩ (calldataOf selWithdraw [n])))
+      = some (balanceOf σ other) :=
+  withdrawKeepsOtherSlots σ caller n _ h (balanceSlot_ne hinj ho)
 
 #assert_proved withdrawKeepsOtherBalances
 
