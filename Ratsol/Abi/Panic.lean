@@ -9,8 +9,8 @@ array index out of bounds, ...) by reverting with the ABI encoding of the error 
 selector `0x4e487b71`, then the panic code as one word. Checked arithmetic that overflows uses code
 `0x11`.
 
-In `solc` 0.8.39's optimized Yul (Vault's `deposit`, Tally's `checked_add_uint256`), the panic is
-three statements:
+In `solc` 0.8.39's optimized Yul (Vault's `deposit`, Tally's `checked_add_uint256`, Token's
+`transfer`), the panic is three statements (Token's prints the length as `36`, the same number):
 
 ```
 mstore(0, shl(224, 0x4e487b71))
