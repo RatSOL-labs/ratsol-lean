@@ -200,6 +200,13 @@ theorem Account.find?_updateStorage_of_ne {τ} (acc : Account τ) {k k' : UInt25
   · rw [Account.updateStorage_of_ne _ _ _ hv]
     exact RBTree.RBMap.find?_insert_of_ne _ (UInt256.compare_ne h)
 
+/-- `sstore` changes only the storage of the account: its code stays, so a Yul function called after
+a write is still found in the contract's function table. -/
+@[simp] theorem Account.code_updateStorage {τ} (acc : Account τ) (k v : UInt256) :
+    (acc.updateStorage k v).code = acc.code := by
+  unfold Account.updateStorage
+  split <;> rfl
+
 /-- Reading a slot right after `sstore` gives the stored value, zero included (an erased slot reads
 as 0). -/
 theorem Account.getD_find?_updateStorage {τ} (acc : Account τ) (k v : UInt256) :
