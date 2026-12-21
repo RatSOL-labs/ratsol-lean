@@ -21,6 +21,7 @@ import RatsolTest.Token.Transfer
 import RatsolTest.Token.Getters
 import RatsolTest.Token.Calldata
 import RatsolTest.Range.Code
+import RatsolTest.Range.Fields
 import RatsolTest.Parser.Lexer
 import RatsolTest.Parser.Parser
 import RatsolTest.Parser.Print
