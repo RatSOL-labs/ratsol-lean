@@ -76,3 +76,8 @@ lean_exe yulDiff where
 lean_exe crossCheck where
   root := `RatsolTest.Solc.Main
   srcDir := "test"
+
+-- Specifications: checks each example's `.spec` against its interface and prints its hash.
+lean_exe specCheck where
+  root := `RatsolTest.Spec.Main
+  srcDir := "test"
