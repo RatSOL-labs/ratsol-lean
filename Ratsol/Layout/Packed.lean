@@ -188,6 +188,8 @@ def set (f : Field) (w v : Nat) : Nat := setBits w (8 * f.offset) (8 * f.size) v
 /-- Two fields whose bytes do not overlap. Only meaningful for fields of the same slot. -/
 def Disjoint (f g : Field) : Prop := f.offset + f.size ≤ g.offset ∨ g.offset + g.size ≤ f.offset
 
+theorem Disjoint.symm {f g : Field} (h : f.Disjoint g) : g.Disjoint f := Or.symm h
+
 /-- Reading a field after writing it gives the value written, cut to the field's size. -/
 theorem get_set_self (f : Field) (w v : Nat) : f.get (f.set w v) = v % 2 ^ (8 * f.size) :=
   bits_setBits_self _ _ _ _
