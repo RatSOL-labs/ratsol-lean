@@ -3,6 +3,7 @@ import Ratsol.Tactic.KernelRfl
 import Ratsol.Yul.Harness
 import RatsolTest.Addresses
 import RatsolTest.Outcome
+import RatsolTest.Receiver.Interface
 
 /-!
 # Receiver example: Yul code
@@ -38,9 +39,6 @@ def receiverBuggyYul : String := include_str "ReceiverBuggy.yul"
 def receiverBuggyCode : YulContract := yul_runtime% receiverBuggyYul
 
 theorem receiverBuggyCode_read : readRuntime receiverBuggyYul = .ok receiverBuggyCode := by kernel_rfl
-
-def selReceived : Nat := 0x83a6deb5
-def selFallbackCalls : Nat := 0x6dbdf9db
 
 /-- Outcome of one call: storage slots 0 (`received`) and 1 (`fallbackCalls`) and the return data. -/
 def run (code : YulContract) (received fallbackCalls value : Nat) (calldata : ByteArray) : String :=

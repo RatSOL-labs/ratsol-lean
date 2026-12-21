@@ -4,8 +4,8 @@ import Ratsol
 /-!
 # Range example: the packed fields
 
-Range's four state variables, as `solc`'s `storageLayout` places them (`forge inspect Range
-storageLayout` in ratsol-examples):
+Range's four state variables, as `Ratsol.Layout.layout` places them (`fields_layout`); `lake exe
+crossCheck` checks that `solc`'s `storageLayout` places them the same way:
 
 | Variable | Type | Slot | Offset | Bytes |
 |---|---|---|---|---|
@@ -27,6 +27,10 @@ def lowField : Field := ⟨0, 0, 16⟩
 def highField : Field := ⟨0, 16, 16⟩
 def keeperField : Field := ⟨1, 0, 20⟩
 def frozenField : Field := ⟨1, 20, 1⟩
+
+/-- The fields are the ones the layout rule gives Range's declarations. -/
+theorem fields_layout :
+    (layout stateVars).map Placed.field = [lowField, highField, keeperField, frozenField] := by decide
 
 theorem lowField_disjoint_highField : lowField.Disjoint highField := .inl (Nat.le_refl _)
 theorem keeperField_disjoint_frozenField : keeperField.Disjoint frozenField := .inl (Nat.le_refl _)

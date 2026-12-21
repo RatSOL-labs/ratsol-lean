@@ -2,6 +2,7 @@ import Ratsol.Yul.Elab
 import Ratsol.Tactic.KernelRfl
 import Ratsol.Yul.Harness
 import RatsolTest.Addresses
+import RatsolTest.Vault.Interface
 
 /-!
 # Vault example: Yul code
@@ -46,9 +47,5 @@ def vaultUncheckedDepositCode : YulContract := yul_runtime% vaultUncheckedDeposi
 
 theorem vaultUncheckedDepositCode_read :
     Ratsol.Yul.readRuntime vaultUncheckedDepositYul = .ok vaultUncheckedDepositCode := by kernel_rfl
-
-def selBalances : Nat := 0x27e235e3
-def selWithdraw : Nat := 0x2e1a7d4d
-def selDeposit : Nat := 0xd0e30db0
 
 end RatsolTest.Vault

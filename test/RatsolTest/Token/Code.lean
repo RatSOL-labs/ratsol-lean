@@ -2,6 +2,7 @@ import Ratsol.Yul.Elab
 import Ratsol.Tactic.KernelRfl
 import Ratsol.Yul.Harness
 import RatsolTest.Addresses
+import RatsolTest.Token.Interface
 
 /-!
 # Token example: Yul code
@@ -41,9 +42,5 @@ def tokenBuggyYul : String := include_str "TokenBuggy.yul"
 def tokenBuggyCode : YulContract := yul_runtime% tokenBuggyYul
 
 theorem tokenBuggyCode_read : Ratsol.Yul.readRuntime tokenBuggyYul = .ok tokenBuggyCode := by kernel_rfl
-
-def selTransfer : Nat := 0xa9059cbb
-def selBalanceOf : Nat := 0x70a08231
-def selTotalSupply : Nat := 0x18160ddd
 
 end RatsolTest.Token

@@ -4,7 +4,7 @@ The trusted core of Ratsol, written in Lean 4.
 
 Ratsol aims to give Solidity smart contracts, including contracts written by AI, a machine-checked proof that they meet their specification. It verifies the Yul IR that `solc` produces (via-IR pipeline), without a new programming language and without replacing `solc`.
 
-> **Status:** early. There is no CLI or specification language yet. What works today: the Yul semantics dependency, a Yul parser that reads `solc`'s output, a `yul_exec` tactic for symbolic execution, an axiom-policy checker, and machine-checked proofs about the whole runtime dispatcher of five examples, Owner, Vault (a mapping, so storage slots computed with keccak256, and an addition checked for overflow), Tally (Yul functions, including an early return with `leave`), Token (an ERC-20-style `transfer`: `require` with a message, checked subtraction, revert data) and Range (packed storage, `if/else` and `assert`), with symbolic storage and caller (see below).
+> **Status:** early. There is no CLI or specification language yet. What works today: the Yul semantics dependency, a Yul parser that reads `solc`'s output, a `yul_exec` tactic for symbolic execution, an axiom-policy checker, Solidity's storage layout rule and function selectors in Lean, cross-checked against `solc`'s output, and machine-checked proofs about the whole runtime dispatcher of five examples, Owner, Vault (a mapping, so storage slots computed with keccak256, and an addition checked for overflow), Tally (Yul functions, including an early return with `leave`), Token (an ERC-20-style `transfer`: `require` with a message, checked subtraction, revert data) and Range (packed storage, `if/else` and `assert`), with symbolic storage and caller (see below).
 
 ## What lives here
 
@@ -15,6 +15,7 @@ Everything that decides *what is proved* lives in Lean, so that every `PROVED` r
 | `Ratsol/Yul/` | Parser from `solc`'s Yul text to a Lean AST, and the bridge to the Yul/EVM semantics ([RatSOL-labs/EVMYulLean](https://github.com/RatSOL-labs/EVMYulLean), a pinned fork of Nethermind's [EVMYulLean](https://github.com/NethermindEth/EVMYulLean) taken from Apache-2.0 commit `047f630`, pinned at tag `ratsol-v0.5`: ported to Lean v4.37.1, with zero padding the Lean kernel can evaluate, the semantics fixes listed in `lakefile.lean`, and the revert data of Yul `revert` kept in the outcome) |
 | `Ratsol/Abi/` | ABI encoding for the supported subset (function selectors, static argument encoding), cross-checked against `solc` |
 | `Ratsol/Layout/` | Solidity storage layout rules, cross-checked against `solc`'s storage layout, and per-compilation getter lemmas |
+| `Ratsol/Solc/` | Reading `solc`'s standard JSON output, and the cross-check of Lean's layout and selectors against it |
 | `Ratsol/Spec/` | Translation of the specification language into Lean theorem statements |
 | `Ratsol/Ghost/` | Ghost variables (functions of state, and per-transaction ghosts) and their lemma library |
 | `Ratsol/VC/` | Verification condition generation and proof automation, including reconstruction of solver proofs |
@@ -37,6 +38,8 @@ lake exe tokenScenarios     # runs the Token example's concrete scenarios
 lake exe rangeScenarios     # runs the Range example's concrete scenarios
 ./difftest/run.sh           # differential test against the EVM (also needs Foundry and solc 0.8.39)
 python3 scripts/check_yul.py ../ratsol-examples  # checks the Yul snapshots against solc (needs Foundry)
+python3 scripts/check_solc_json.py ../ratsol-examples  # checks the solc JSON snapshots (needs Foundry and solc 0.8.39)
+lake exe crossCheck         # compares Lean's storage layout and selectors with the solc JSON snapshots
 ```
 
 `lake build` fails if any proof stops checking or if a theorem marked with `#assert_proved` depends on an axiom outside the policy below.
@@ -54,12 +57,17 @@ A result counts as `PROVED` only if the theorem depends on Lean's standard axiom
 | `Ratsol/Yul/UInt256.lean` | `simp` lemmas that evaluate `UInt256` operations on literals (comparisons, shifts, bitwise, add, sub, signed less-than), and small facts about words (`ofNat_toNat`, `sub_mod`) |
 | `Ratsol/Abi/Panic.lean` | `panicData code`, the ABI encoding of the error `Panic(uint256)` that `solc`'s checks revert with (code `0x11` for arithmetic, `0x01` for `assert`), and `panic_H_return`: after `solc`'s panic writes (`mstore(0, shl(224, 0x4e487b71))`, `mstore(4, code)`), `revert(0, 0x24)` returns exactly `panicData code`, whatever memory held before |
 | `Ratsol/Abi/Error.lean` | `errorData msg`, the ABI encoding of the error `Error(string)` that `require` with a message reverts with (messages of at most 32 bytes), and `error_H_return`: after `solc`'s four writes from the free memory pointer, `revert(memPtr, 100)` returns the selector, the offset, the length and the message, whatever memory held before |
+| `Ratsol/Abi/Types.lean` | `SolType`, the Solidity types of the supported subset (`uintN`, `address`, `bool`, mappings with a value-type key), with the name `solc` prints for each and its size in storage |
+| `Ratsol/Abi/Selector.lean` | A function's canonical signature (`signature`), the parameters of a public variable's getter (`getterParams`), and `selector`, the first 4 bytes of keccak256 of a signature, computed by native code |
 | `Ratsol/Abi/Calldata.lean` | Static ABI calldata (`calldataOf`) and what a dispatcher reads from it for any arguments: `calldatasize`, `calldataload(4)` (and `calldataload(36)` for a second argument), and the selector of any calldata of at least 4 bytes; the result of `solc`'s check that an address argument is clean |
 | `Ratsol/Yul/Storage.lean` | `Std.TransCmp` for the storage and account map comparators, so `simp` can read a slot back after `sstore` on symbolic storage; reading the same slot or any other slot after `sstore` of 0 (which erases the slot); `sstore` keeps the account's code, so Yul functions are still found after a write |
 | `Ratsol/Yul/Memory.lean` | The return data of `mstore` followed by `return`: a word written to memory reads back as the same word. The bytes `keccak256(0, 64)` hashes after `mstore(0, k)` and `mstore(32, p)`, the way `solc` computes a mapping slot. The bytes of any memory after `mstore(p, v)` at any offset (`mstore_toList`). `mload(64)` reads back the free memory pointer every call sets first, also after slot computations (`lookupMemory_word2`), and `return_word_at_free_pointer` gives the word `solc` returns from there. Several writes from one offset (`mstore_toList_split`). Memory after `mstore(64, 128)`, as every call starts (`free_pointer_memory`) |
 | `Ratsol/Yul/Checked.lean` | Checked arithmetic: `solc`'s overflow check for `x + y` (`gt(x, add(x, y))`) fires exactly when the sum does not fit in 256 bits, and its check for `x - y` (`gt(sub(x, y), x)`) exactly when `y > x`; `solc`'s panic block as statements (`panicBlock`), and what running it does (`exec_panicStores`, `exec_panicBlock`) |
 | `Ratsol/Layout/Mapping.lean` | `mappingSlot p k`, the slot of `m[k]` for a mapping at slot `p`, and `MappingSlotsInjective`, the collision freedom of keccak256 that proofs about mappings take as a hypothesis (see "Assumption: keccak256" below), and what it gives for address keys: different addresses have different slots (`addr_ne`), none of them a static slot (`ne_static`) |
 | `Ratsol/Layout/Packed.lean` | Packed storage: `Field`, a state variable's slot, byte offset and size as `solc`'s `storageLayout` gives them; `bits` and `setBits`, which read and write a range of bits of a slot word; reading a field after writing it gives the value written (`get_set_self`), and writing a field leaves every field of the slot that does not overlap it (`get_set_of_disjoint`). Lemmas that turn `solc`'s masks and shifts into `bits` and `setBits` |
+| `Ratsol/Layout/Storage.lean` | `layout`: Solidity's rule placing state variables in storage (declaration order, packing, a slot of its own for each mapping), and its properties: no two variables share a byte (`layout_pairwise_disjoint`), each fits in its slot (`layout_fits`), no variable shares a mapping's slot (`layout_mapping_alone`) |
+| `Ratsol/Solc/StandardJson.lean` | Reads a contract from `solc`'s standard JSON output: what the AST declares (state variables, functions, getters) and what `solc` computed (`storageLayout`, `methodIdentifiers`); anything outside the subset is an error |
+| `Ratsol/Solc/CrossCheck.lean` | `check`: Lean's layout and selectors, computed from the declarations, against `solc`'s; `checkExpected`: a development's hand-written variables and selector constants against the same output |
 | `Ratsol/Yul/Exec.lean` | `yul_exec` and `yul_exec [extra lemmas]`: one `simp` call that unfolds the interpreter and state operations, calls of Yul functions included; `mapping_exec`, the same with the memory and `keccak256` lemmas for mapping slots |
 | `Ratsol/Yul/Cst.lean`, `Lexer.lean`, `Parser.lean` | The Yul parser: `solc`'s Yul text (code blocks and the `object` notation) to a syntax tree that keeps everything the text says (see "Reading `solc`'s Yul" below) |
 | `Ratsol/Yul/Print.lean`, `RoundTrip.lean` | The tree printed back as Yul; `readBlock` and `readObject` parse and check that the tree prints back as the text |
@@ -67,6 +75,9 @@ A result counts as `PROVED` only if the theorem depends on Lean's standard axiom
 | `Ratsol/Yul/Elab.lean` | `yul_runtime%`: defines a contract from `solc`'s output while elaborating |
 | `Ratsol/Tactic/KernelRfl.lean` | `kernel_rfl`: an equality checked by the kernel alone, for claims such as "the parser reads this text as this contract" |
 | `Ratsol/Yul/Harness.lean` | `txStateWith`: the state for one call to a contract at `contractAddr`, with any storage, caller, value and calldata; `callReverted`, `revertData`, `returnData`, `storageAfter` and `slotAfter` read the outcome |
+| `test/RatsolTest/*/Interface.lean` | Each example's state variables, the layout the kernel computes from them (the slots its proofs use), and the selector constants its proofs use |
+| `test/RatsolTest/Solc/` | Tests of the JSON reader and of the storage comparison, and `lake exe crossCheck` (`Main.lean`) |
+| `test/RatsolTest/Abi/`, `test/RatsolTest/Layout/` | Tests of type names, signatures and the layout rule, checked by the kernel |
 | `test/RatsolTest/Addresses.lean` | `alice`, `bob` and `carol`, the addresses in the concrete scenarios (the same addresses as the Foundry tests) |
 | `test/RatsolTest/Outcome.lean` | How the concrete scenarios print a revert: with its revert data, as the Foundry tests check it |
 | `test/RatsolTest/Semantics/Switch.lean` | Regression proofs for the `switch` fix |
@@ -83,12 +94,13 @@ A result counts as `PROVED` only if the theorem depends on Lean's standard axiom
 | `test/RatsolTest/Token/Code.lean`, `Scenarios.lean` | Runtime Yul of the Token example and its mutant, and eleven concrete scenarios, the same as the Foundry tests in `ratsol-examples` |
 | `test/RatsolTest/Token/Transfer.lean`, `Getters.lean`, `Calldata.lean` | Proofs about Token's whole runtime dispatcher (see below) |
 | `test/RatsolTest/Range/Code.lean`, `Scenarios.lean` | Runtime Yul of the Range example (packed storage) and its mutant, and twelve concrete scenarios, the same as the Foundry tests in `ratsol-examples` |
-| `test/RatsolTest/Range/Fields.lean` | Range's four packed fields, and the packed field lemmas with the numerals its code uses |
+| `test/RatsolTest/Range/Fields.lean` | Range's four packed fields, proved equal to what `layout` gives its declarations (`fields_layout`), and the packed field lemmas with the numerals its code uses |
 | `test/RatsolTest/Range/Include.lean`, `SetFrozen.lean`, `Getters.lean`, `Calldata.lean` | Proofs about Range's whole runtime dispatcher (see below) |
 | `test/RatsolTest/Diff/` | The EVMYulLean side of the differential test: Yul programs with their source text (`<yul ... >`), and `lake exe yulDiff` |
 | `difftest/` | The EVM side of the differential test (see below) |
 | `test/RatsolTest/Parser/` | Tests of each stage of the parser, and the check that it agrees with EVMYulLean's notation on the 49 differential test programs |
 | `scripts/check_yul.py` | Checks that the snapshots of `solc`'s output (`test/RatsolTest/*/*.yul`) are current, byte for byte, against `forge inspect` in `ratsol-examples`; `--update` rewrites them |
+| `scripts/check_solc_json.py` | The same for the snapshots of `solc`'s standard JSON output (`test/RatsolTest/*/*.json`: AST, `storageLayout`, `methodIdentifiers`), compiled with the input `forge inspect ... standardJson` gives; it also checks that the `irOptimized` of the same compilation is the Yul snapshot, byte for byte |
 
 ### Owner: proofs about the whole dispatcher
 
@@ -174,7 +186,7 @@ Revert data is part of a call's outcome because the fork's Yul `revert` keeps it
 
 `src/Range.sol` in `ratsol-examples` keeps the smallest and the largest value included so far, `low` and `high`, two `uint128` packed in slot 0, and a `frozen` flag packed with the `keeper` address in slot 1. `include(x)` reverts with `Error("frozen")` if the flag is set, then takes an `if/else`: `x < low` writes `low`, otherwise `x > high` writes `high`; then `assert(low <= high)`. `setFrozen(f)` lets the keeper write the flag. `solc` writes a packed field by reading the slot, clearing the field with a mask and putting the shifted value in, so the other field of the slot is kept by the mask alone. The `if/else` becomes a Yul `switch` with `case 0` and `default`, and the `assert` an inline `Panic(0x01)` block.
 
-`test/RatsolTest/Range/Fields.lean` names the four fields as `Ratsol.Layout.Field`s. The theorems run the whole dispatcher with symbolic storage, caller and arguments; `word σ k` is the word in slot `k`.
+`test/RatsolTest/Range/Fields.lean` names the four fields as `Ratsol.Layout.Field`s, and `fields_layout` proves they are the ones the layout rule gives Range's declarations. The theorems run the whole dispatcher with symbolic storage, caller and arguments; `word σ k` is the word in slot `k`.
 
 - `includeBelow`, `includeAbove` (`Include.lean`): from a range with `low ≤ high` and `frozen` clear, `x < low` sets slot 0 to the old word with `low` set to `x`, and `x > high` to the old word with `high` set to `x`; `includeBelowKeepsOtherSlots` and `includeAboveKeepsOtherSlots`: no other slot changes. `includeInside`: for `low ≤ x ≤ high` the storage is unchanged.
 - `includeBelowFields`, `includeAboveFields`: read back as fields, the written field holds `x` and the other field of the slot keeps its value. They follow from the theorems above and the packed field lemmas alone.
@@ -185,13 +197,47 @@ Revert data is part of a call's outcome because the fork's Yul `revert` keeps it
 - `dispatcherLowGetter`, `dispatcherHighGetter`, `dispatcherKeeperGetter`, `dispatcherFrozenGetter` (`Getters.lean`): each getter returns its field of the packed slot; `frozen()` returns 1 for any non-zero byte. `dispatcherShortCalldataReverts`, `dispatcherUnknownSelectorReverts` (`Calldata.lean`): as for the other examples.
 - Control `mutantIncludeSetsHigh`, `mutantIncludeInsideShrinks`: `RangeBuggy`, whose `else` branch does not compare `x` with `high`, lowers `high` for `low ≤ x < high`. So `includeInside` depends on the nested `if`.
 
-Limits: as for Vault (fixed fuel, well-formed calldata, Yul from a snapshot of one pinned `solc` version). The layout of the four fields is written by hand in `Fields.lean`; the getter theorems tie it to what the contract reports, but it is not yet compared with `solc`'s `storageLayout`. The constructor is not covered.
+Limits: as for Vault (fixed fuel, well-formed calldata, Yul from a snapshot of one pinned `solc` version). The layout of the four fields comes from the layout rule, which `lake exe crossCheck` compares with `solc`'s `storageLayout` (see below), and the getter theorems tie it to what the contract reports. The constructor is not covered.
 
 ### Assumption: keccak256
 
 The semantics computes keccak256 with a C function that is opaque to the Lean kernel, so a proof knows nothing about its values. Proofs that need different keys to have different slots state what they assume as an explicit hypothesis, `MappingSlotsInjective n` (`Ratsol/Layout/Mapping.lean`): for address keys and mappings at slots below `n`, different (slot, key) pairs give different slots, and none of them is below `n`. No axiom is added, so the axiom policy is unchanged, and every theorem that relies on the assumption says so in its statement.
 
 The hypothesis is restricted on purpose. Stated for all inputs, or for 256-bit keys, it would be false for every function, and a theorem assuming it would hold for no reason. `slotsInjective_satisfiable` proves that some function does have the property as stated. Mappings with `uint256` keys will need a weaker form.
+
+## Storage layout and selectors, checked against `solc`
+
+A theorem about a contract names storage slots and function selectors as numbers. If a number is
+wrong, the theorem still holds, but about the wrong thing: a property of a slot nobody writes, or of
+calldata that calls another function. Three layers keep these numbers honest.
+
+1. **The rule in Lean.** `Ratsol.Layout.layout` places the state variables of the supported subset
+   as Solidity does: in declaration order, packing value types into a slot while they fit, and a
+   slot of its own for each mapping (`m[k]` itself lives at `mappingSlot p k`). Its result is proved
+   to keep variables apart: no two share a byte, and none shares a mapping's slot. Each example's
+   `Interface.lean` lists its state variables, and a theorem checked by the kernel states the slots
+   and offsets `layout` gives them. Range's proofs use the fields themselves, proved equal to that
+   layout (`fields_layout`); the other examples' proofs write their slots as numerals, the same
+   numbers that theorem states, and the getter theorems (layer 3) tie them to the contract.
+   `Ratsol.Abi.signature` and `getterParams` build the canonical signatures of functions and getters.
+2. **The cross-check.** `scripts/check_solc_json.py` keeps a snapshot of `solc`'s standard JSON output
+   next to each Yul snapshot, with the AST, `storageLayout` and `methodIdentifiers`, and checks that
+   the same compilation produces the Yul snapshot the proofs run on.
+   `lake exe crossCheck` reads each snapshot and compares, line by line: the layout Lean computes
+   from the declarations in the AST with `storageLayout` (name, type, slot, offset, size); the
+   selector Lean computes for each external or public function and getter with `methodIdentifiers`,
+   and both lists of functions with each other; and the example's hand-written variables and
+   selector constants with the same output. Selectors are hashed with the native keccak256 the
+   semantics uses, which the kernel cannot run, so this layer is a check by two independent
+   implementations, not a proof.
+3. **Getters.** For each public variable, a theorem runs its getter on the whole dispatcher with
+   symbolic storage and states that it returns the value at the slot (or field) the proofs use. A
+   wrong layout would make that theorem fail. These theorems are written by hand today, for every
+   example except Receiver, whose getters only run in its concrete scenarios.
+
+Reading `solc`'s output is strict: a base contract, a storage base slot set with `layout at`, a
+`constant`, `immutable` or `transient` variable, or a type outside the subset is an error, so no
+variable or function is left out of the comparison.
 
 ## Reading `solc`'s Yul
 

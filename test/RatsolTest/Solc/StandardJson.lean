@@ -1,0 +1,104 @@
+import Ratsol.Solc.StandardJson
+import Lean.Data.Json.Elab
+
+/-!
+# Reading `solc`'s AST: what is accepted and what is rejected
+
+Small hand-written AST fragments in the shape `solc` writes, run by `#guard` (evaluated when the
+file is built). The real outputs of the examples are read by `lake exe crossCheck`.
+-/
+
+namespace RatsolTest.Solc.StandardJson
+
+open Lean (Json)
+open Ratsol.Abi Ratsol.Layout Ratsol.Solc SolType
+
+def typeName (s : String) : Json :=
+  json% {nodeType: "ElementaryTypeName", typeDescriptions: {typeString: $s}}
+
+def mappingName (k v : Json) (s : String) : Json :=
+  json% {nodeType: "Mapping", keyType: $k, valueType: $v, typeDescriptions: {typeString: $s}}
+
+def var (name : String) (t : Json) (visibility := "public") (mutability := "mutable") : Json :=
+  json% {nodeType: "VariableDeclaration", name: $name, visibility: $visibility,
+    mutability: $mutability, typeName: $t}
+
+def function (name : String) (params : List Json) (kind := "function") (visibility := "external") :
+    Json :=
+  let ps := Json.arr (params.map (fun t => json% {typeName: $t})).toArray
+  json% {nodeType: "FunctionDefinition", name: $name, kind: $kind, visibility: $visibility,
+    parameters: {parameters: $ps}}
+
+def ast (members : List Json) (bases : List Json := []) : Json :=
+  let ms := Json.arr members.toArray
+  let bs := Json.arr bases.toArray
+  json% {nodes: [{nodeType: "PragmaDirective"},
+    {nodeType: "ContractDefinition", name: "C", contractKind: "contract", baseContracts: $bs,
+      nodes: $ms}]}
+
+/-- The error message, if reading fails. -/
+def error? (members : List Json) (bases : List Json := []) : Option String :=
+  match readDeclarations (ast members bases) "C" with
+  | .ok _ => none
+  | .error e => some e
+
+def mentions (e : Option String) (s : String) : Bool :=
+  match e with
+  | some e => (e.splitOn s).length > 1
+  | none => false
+
+def balances : Json := mappingName (typeName "address") (typeName "uint256") "mapping(address => uint256)"
+
+-- Variables in order, with getters for the public ones, and external or public functions.
+#guard match readDeclarations (ast [var "low" (typeName "uint128"), var "keeper" (typeName "address")
+    (visibility := "internal"), var "balances" balances, function "include" [typeName "uint128"],
+    function "helper" [] (visibility := "internal"), function "" [] (kind := "constructor")
+    (visibility := "public"), function "go" [typeName "bool", typeName "address"]
+    (visibility := "public")]) "C" with
+  | .ok d =>
+    d.vars == [⟨"low", uint 128⟩, ⟨"keeper", address⟩, ⟨"balances", mapping address (uint 256)⟩] &&
+    (d.functions.map Function.signature)
+      == ["low()", "balances(address)", "include(uint128)", "go(bool,address)"]
+  | .error _ => false
+
+-- Rejected: types outside the subset, wherever they appear.
+#guard mentions (error? [var "x" (typeName "int256")]) "type `int256` is outside the supported subset"
+#guard mentions (error? [var "x" (typeName "address payable")]) "outside the supported subset"
+#guard mentions (error? [var "x" (typeName "uint")]) "outside the supported subset"
+#guard mentions (error? [function "f" [typeName "bytes32"]]) "function `f`"
+#guard mentions (error? [var "m" (mappingName balances (typeName "bool")
+  "mapping(mapping(address => uint256) => bool)")]) "outside the supported subset"
+#guard mentions (error? [var "x" (json% {nodeType: "ArrayTypeName",
+  typeDescriptions: {typeString: "uint256[]"}})]) "type `uint256[]` is outside the supported subset"
+
+-- Rejected: variables that are not in storage, and inheritance.
+#guard mentions (error? [var "x" (typeName "uint256") (mutability := "constant")])
+  "constant state variables are outside the supported subset"
+#guard mentions (error? [var "x" (typeName "uint256") (mutability := "immutable")]) "immutable"
+#guard mentions (error? [var "x" (typeName "uint256") (mutability := "transient")]) "transient"
+#guard mentions (error? [] [json% {baseName: {name: "B"}}]) "inherits"
+-- `contract C layout at 10 { ... }`.
+#guard match readDeclarations (json% {nodes: [{nodeType: "ContractDefinition", name: "C",
+    contractKind: "contract", baseContracts: [], nodes: [],
+    storageLayout: {nodeType: "StorageLayoutSpecifier", baseSlotExpression: {value: "10"}}}]}) "C" with
+  | .ok _ => false
+  | .error e => (e.splitOn "layout at").length > 1
+
+-- Rejected: a contract that is not there.
+#guard (readDeclarations (ast []) "D").toOption.isNone
+
+-- `solc`'s output for a contract without state variables.
+#guard match readReported (json% {storageLayout: {storage: [], types: null},
+    evm: {methodIdentifiers: {"f()": "26121ff0"}}}) with
+  | .ok r => r.storage.isEmpty && r.methods == [("f()", 0x26121ff0)]
+  | .error _ => false
+
+#guard hex? "84a63757" == some 0x84a63757
+#guard hex? "84A63757" == none
+#guard hex? "" == none
+#guard decimal? "12" == some 12
+#guard decimal? "-1" == none
+#guard decimal? "1_0" == none
+#guard decimal? "+1" == none
+
+end RatsolTest.Solc.StandardJson

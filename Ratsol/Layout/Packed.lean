@@ -176,6 +176,7 @@ structure Field where
   slot : Nat
   offset : Nat
   size : Nat
+  deriving DecidableEq, Repr
 
 namespace Field
 
