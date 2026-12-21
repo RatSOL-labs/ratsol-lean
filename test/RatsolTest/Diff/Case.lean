@@ -65,7 +65,7 @@ def storageJson (s : Yul.State) : Json :=
     Json.arr <| acc.storage.toList.toArray.filterMap fun (k, v) =>
       if v.toNat = 0 then none else some (Json.arr #[hexNat k.toNat, hexNat v.toNat])
 
-/-- What EVMYulLean says the call does. Revert data is not compared. -/
+/-- What EVMYulLean says the call does, including the revert data of a `revert`. -/
 def outcomeJson : Except Yul.Exception (Yul.State × List Ast.Literal) → Json
   | .error (.YulHalt s _) =>
     Json.mkObj [("status", "success"), ("returndata", hexBytes s.toSharedState.H_return),
@@ -73,7 +73,7 @@ def outcomeJson : Except Yul.Exception (Yul.State × List Ast.Literal) → Json
   | .ok (s, _) =>
     Json.mkObj [("status", "success"), ("returndata", hexBytes s.toSharedState.H_return),
       ("storage", storageJson s)]
-  | .error (.Revert _) => Json.mkObj [("status", "revert")]
+  | .error (.Revert d) => Json.mkObj [("status", "revert"), ("returndata", hexBytes d)]
   | .error e => Json.mkObj [("status", s!"error: {repr e}")]
 
 def DiffCase.toJson (c : DiffCase) : Json :=

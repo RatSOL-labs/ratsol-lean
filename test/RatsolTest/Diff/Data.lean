@@ -43,6 +43,36 @@ def cases : List DiffCase := [
       mstore(0, 5)
       return(16, 64)
     } > },
+  { name := "revertWithData"
+    code := <yul {
+      sstore(0, 1)
+      mstore(0, 0x1234)
+      revert(0, 32)
+    } >
+    tx := { storage := [(0, 9)] } },
+  { name := "revertPastWrittenMemory"
+    code := <yul {
+      mstore(0, 5)
+      revert(16, 64)
+    } > },
+  { name := "revertPanicLayout"
+    code := <yul {
+      mstore(0, shl(224, 0x4e487b71))
+      mstore(4, 0x11)
+      revert(0, 0x24)
+    } > },
+  { name := "revertErrorStringLayout"
+    code := <yul {
+      mstore(64, 128)
+      mstore(0, 7)
+      mstore(32, 0)
+      let p := mload(64)
+      mstore(p, shl(229, 4594637))
+      mstore(add(p, 4), 32)
+      mstore(add(p, 36), 20)
+      mstore(add(p, 68), 0x696e73756666696369656e742062616c616e6365000000000000000000000000)
+      revert(p, 100)
+    } > },
   { name := "returnZeroLength"
     code := <yul {
       mstore(0, 5)

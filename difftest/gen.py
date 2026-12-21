@@ -79,7 +79,7 @@ def test_function(case, code):
         lines += words_array("expVals", [v for _, v in lean["storage"]])
         lines.append(f'        expectSuccess(c, hex"{hexstr(lean["returndata"])}", expSlots, expVals);')
     elif status == "revert":
-        lines.append("        expectRevert(c);")
+        lines.append(f'        expectRevert(c, hex"{hexstr(lean["returndata"])}");')
     else:
         lines.append(f"        expectLeanError(c, {json.dumps(status)});")
     lines.append("    }")

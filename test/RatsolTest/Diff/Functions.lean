@@ -101,7 +101,13 @@ def cases : List DiffCase := [
       sstore(0, 1)
       g()
     } >
-    functions := [<yulf function g() { revert(0, 0) } >] }
+    functions := [<yulf function g() { revert(0, 0) } >] },
+  { name := "revertDataInsideFunction"
+    code := <yul {
+      mstore(0, 7)
+      g()
+    } >
+    functions := [<yulf function g() { mstore(32, 0xabcd) revert(31, 33) } >] }
 ]
 
 end RatsolTest.Diff.Functions

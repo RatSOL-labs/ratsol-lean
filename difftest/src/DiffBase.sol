@@ -59,10 +59,14 @@ abstract contract DiffBase {
         _expectZeroUnlessListed(c.slots, expSlots);
     }
 
-    /// EVMYulLean reverted. Revert data is not compared: EVMYulLean does not model it.
-    function expectRevert(Case memory c) internal {
-        (bool ok,,) = _call(c);
+    /// EVMYulLean reverted with revert data `expRet`.
+    function expectRevert(Case memory c, bytes memory expRet) internal {
+        (bool ok, bytes memory ret,) = _call(c);
         require(!ok, "EVM succeeded, EVMYulLean reverted");
+        require(
+            keccak256(ret) == keccak256(expRet),
+            string.concat("revert data: EVM ", vm.toString(ret), ", EVMYulLean ", vm.toString(expRet))
+        );
     }
 
     /// EVMYulLean stopped with an error the EVM has no equivalent for; this is always a difference.
