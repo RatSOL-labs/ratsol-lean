@@ -1,5 +1,6 @@
 import RatsolTest.AxiomPolicy
 import RatsolTest.Addresses
+import RatsolTest.Abi.Types
 import RatsolTest.Owner.Code
 import RatsolTest.Owner.AccessCheck
 import RatsolTest.Owner.AccessCheckAny
