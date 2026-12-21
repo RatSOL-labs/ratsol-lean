@@ -68,6 +68,108 @@ theorem setBits_lt (w off width v n : Nat) (hw : w < 2 ^ n) (hn : off + width �
   rw [testBit_setBits, ite_eq_right (by omega)]
   exact Nat.testBit_lt_two_pow (Nat.lt_of_lt_of_le hw (Nat.pow_le_pow_right (by decide) hi))
 
+/-! ## Masks and shifts
+
+`solc` reads a field with a mask (`and(w, 0xff..ff)`), a shift (`shr(128, w)`), or both
+(`and(shr(160, w), 0xff)`), and writes one by clearing it with a mask and putting the shifted value
+in (`or(and(w, not(mask)), shl(off, v))`; for a field that runs to the top of the word, it keeps the
+bits below instead). `yul_exec` leaves these as `Nat` bit operations on the slot word. The lemmas
+below turn them into `bits` and `setBits`. Their masks are written as powers of two, so a proof
+instantiates them and lets `simp`'s `Nat` simprocs (`Nat.reducePow`, `Nat.reduceSub`,
+`Nat.reduceXor`, `Nat.reduceShiftLeft`) turn them into the numerals the code has.
+-/
+
+theorem bits_lt (w off width : Nat) : bits w off width < 2 ^ width := Nat.mod_lt _ (Nat.two_pow_pos _)
+
+theorem bits_mod_two_pow {width n : Nat} (h : width ≤ n) (w off : Nat) :
+    bits w off width % 2 ^ n = bits w off width :=
+  Nat.mod_eq_of_lt (Nat.lt_of_lt_of_le (bits_lt _ _ _) (Nat.pow_le_pow_right (by decide) h))
+
+/-- A mask of the low `k` bits reads the field at bit 0. -/
+theorem and_two_pow_sub_one (w k : Nat) : w &&& (2 ^ k - 1) = bits w 0 k := by
+  rw [Nat.and_two_pow_sub_one_eq_mod]; simp [bits]
+
+/-- A shift, then a mask, reads the field at the shift. -/
+theorem shiftRight_and_two_pow_sub_one (w off k : Nat) : w >>> off &&& (2 ^ k - 1) = bits w off k := by
+  rw [Nat.and_two_pow_sub_one_eq_mod, Nat.shiftRight_eq_div_pow]; rfl
+
+/-- A shift alone reads the field from the shift to the top of the word. -/
+theorem shiftRight_eq_bits {w n : Nat} (hw : w < 2 ^ n) (off : Nat) : w >>> off = bits w off (n - off) := by
+  apply Nat.eq_of_testBit_eq; intro i
+  rw [Nat.testBit_shiftRight, testBit_bits]
+  by_cases hi : i < n - off
+  · simp [hi, Nat.add_comm]
+  · simp only [hi, decide_false, Bool.false_and]
+    exact Nat.testBit_lt_two_pow (Nat.lt_of_lt_of_le hw (Nat.pow_le_pow_right (by decide) (by omega)))
+
+theorem shiftRight_mod_two_pow {w n : Nat} (hw : w < 2 ^ n) (off : Nat) : (w >>> off) % 2 ^ n = w >>> off :=
+  Nat.mod_eq_of_lt (Nat.lt_of_le_of_lt (by rw [Nat.shiftRight_eq_div_pow]; exact Nat.div_le_self _ _) hw)
+
+theorem and_mod_two_pow {w n : Nat} (hw : w < 2 ^ n) (c : Nat) : (w &&& c) % 2 ^ n = w &&& c :=
+  Nat.mod_eq_of_lt (Nat.lt_of_le_of_lt Nat.and_le_left hw)
+
+theorem mod_and_mod (a c n : Nat) : (a % 2 ^ n &&& c) % 2 ^ n = a % 2 ^ n &&& c :=
+  and_mod_two_pow (Nat.mod_lt _ (Nat.two_pow_pos _)) c
+
+/-- Clear the field with a mask, then put the shifted value in. -/
+theorem and_or_shiftLeft {w n : Nat} (hw : w < 2 ^ n) {off width v : Nat} (hn : off + width ≤ n)
+    (hv : v < 2 ^ width) :
+    (w &&& ((2 ^ n - 1) ^^^ ((2 ^ width - 1) <<< off))) ||| v <<< off = setBits w off width v := by
+  apply Nat.eq_of_testBit_eq; intro i
+  simp only [Nat.testBit_or, Nat.testBit_and, Nat.testBit_xor, Nat.testBit_shiftLeft,
+    Nat.testBit_two_pow_sub_one, testBit_setBits]
+  by_cases h : off ≤ i ∧ i < off + width
+  · have hi : i < n := by omega
+    simp [h.1, hi, show i - off < width by omega]
+    intro h'; omega
+  · rw [ite_eq_right h]
+    by_cases hi : i < n
+    · by_cases h1 : off ≤ i
+      · have h2 : ¬ i - off < width := by omega
+        simp [h1, hi, h2, Nat.testBit_lt_two_pow
+          (Nat.lt_of_lt_of_le hv (Nat.pow_le_pow_right (by decide) (Nat.le_of_not_lt h2)))]
+      · simp [h1, hi]
+    · have hwi : w.testBit i = false :=
+        Nat.testBit_lt_two_pow (Nat.lt_of_lt_of_le hw (Nat.pow_le_pow_right (by decide) (by omega)))
+      have hvi : v.testBit (i - off) = false :=
+        Nat.testBit_lt_two_pow (Nat.lt_of_lt_of_le hv (Nat.pow_le_pow_right (by decide) (by omega)))
+      simp [hwi, hvi]
+
+/-- Keep the bits below the field, then put the shifted value in, cut at bit `n`: the field runs to
+the top of the word. -/
+theorem bits_or_shiftLeft {w n : Nat} (hw : w < 2 ^ n) {off : Nat} (h : off ≤ n) (v : Nat) :
+    bits w 0 off ||| ((v <<< off) % 2 ^ n &&& ((2 ^ n - 1) ^^^ (2 ^ off - 1)))
+      = setBits w off (n - off) v := by
+  apply Nat.eq_of_testBit_eq; intro i
+  simp only [Nat.testBit_or, Nat.testBit_and, Nat.testBit_xor, Nat.testBit_shiftLeft,
+    Nat.testBit_two_pow_sub_one, Nat.testBit_mod_two_pow, testBit_bits, testBit_setBits, Nat.add_zero]
+  by_cases h1 : off ≤ i
+  · by_cases hi : i < n
+    · simp [h1, hi, show ¬ i < off by omega, show i < off + (n - off) by omega]
+    · have hwi : w.testBit i = false :=
+        Nat.testBit_lt_two_pow (Nat.lt_of_lt_of_le hw (Nat.pow_le_pow_right (by decide) (by omega)))
+      simp [h1, hi, hwi, show ¬ i < off by omega, show ¬ i < off + (n - off) by omega]
+  · simp [h1, show i < off by omega, show i < n by omega]
+
+/-- `solc`'s write of the low `uint128` of a slot, `or(and(w, not(0xff..ff)), v)`, as `yul_exec`
+leaves it. -/
+example (w x : Nat) (hw : w < 2 ^ 256) (hx : x < 2 ^ 128) :
+    (w &&& 115792089237316195423570985008687907852929702298719625575994209400481361428480) ||| x
+      = setBits w 0 128 x := by
+  have := and_or_shiftLeft hw (off := 0) (width := 128) (by decide) hx
+  simp only [Nat.reducePow, Nat.reduceSub, Nat.shiftLeft_zero, Nat.reduceXor] at this
+  exact this
+
+/-- `solc`'s write of the high `uint128` of a slot, `or(and(w, 0xff..ff), and(shl(128, v),
+not(0xff..ff)))`. -/
+example (w x : Nat) (hw : w < 2 ^ 256) :
+    bits w 0 128 ||| ((x <<< 128) % 2 ^ 256
+      &&& 115792089237316195423570985008687907852929702298719625575994209400481361428480)
+      = setBits w 128 128 x := by
+  have := bits_or_shiftLeft hw (off := 128) (by decide) x
+  simp only [Nat.reducePow, Nat.reduceSub, Nat.reduceXor] at this
+  exact this
+
 /-- A state variable's place in storage, as `solc`'s `storageLayout` gives it: its slot, and its
 offset and size in bytes within the slot's word, counted from the least significant byte. -/
 structure Field where
