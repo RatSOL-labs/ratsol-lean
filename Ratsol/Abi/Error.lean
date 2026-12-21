@@ -88,4 +88,22 @@ theorem error_H_return (ms : MachineState) (q len word : Nat) (hq : q + 100 < 2 
     ((((beBytes 28 0 ++ R).drop 32).drop 32).drop 32)
     (by rw [h4]; simp only [List.append_assoc]) q 100 hP (by simp) (by decide) (by decide)
 
+/-- `error_H_return` with `memPtr := mload(64)`, as `solc` writes it, on memory of three words whose
+third, the free memory pointer, is `q` (as after a mapping slot computation). -/
+theorem error_H_return_at_free_pointer (ms : MachineState) (a b : UInt256) (q len word : Nat)
+    (hq : q + 100 < 2 ^ 256)
+    (hm : ms.memory = a.toByteArray ++ b.toByteArray ++ (UInt256.ofNat q).toByteArray)
+    (ha : ms.activeWords = .ofNat 3) :
+    ((((((ms.mload (.ofNat 64)).2.mstore (ms.mload (.ofNat 64)).1 (.ofNat (errorSelector * 2 ^ 224))).mstore
+      ((ms.mload (.ofNat 64)).1.add (.ofNat 4)) (.ofNat 32)).mstore
+      ((ms.mload (.ofNat 64)).1.add (.ofNat 36)) (.ofNat len)).mstore
+      ((ms.mload (.ofNat 64)).1.add (.ofNat 68)) (.ofNat word)).evmRevert (ms.mload (.ofNat 64)).1
+      (.ofNat 100)).H_return
+      = ⟨(beBytes 4 errorSelector ++ beBytes 32 32 ++ beBytes 32 len ++ beBytes 32 word).toArray⟩ := by
+  rw [mload_fst, lookupMemory_word2 ms a b _ hm ha]
+  simp only [Ratsol.UInt256.add_ofNat]
+  rw [Nat.mod_eq_of_lt (by omega : q + 4 < 2 ^ 256), Nat.mod_eq_of_lt (by omega : q + 36 < 2 ^ 256),
+    Nat.mod_eq_of_lt (by omega : q + 68 < 2 ^ 256)]
+  exact error_H_return _ q len word hq
+
 end Ratsol.Abi
