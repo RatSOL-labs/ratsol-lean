@@ -23,11 +23,17 @@ input_dir yulSnapshots where
   text := true
   filter := .extension "yul"
 
+-- Snapshots of the specifications in ratsol-examples, read the same way.
+input_dir specSnapshots where
+  path := "test/RatsolTest"
+  text := true
+  filter := .extension "spec"
+
 -- Tests are proofs: `lake build` fails if any of them stops checking.
 @[default_target]
 lean_lib RatsolTest where
   srcDir := "test"
-  needs := #[yulSnapshots]
+  needs := #[yulSnapshots, specSnapshots]
 
 -- Concrete scenarios for the Owner example, compared with the EVM in ratsol-examples.
 lean_exe ownerScenarios where
