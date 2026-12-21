@@ -89,4 +89,38 @@ theorem slotsInjective_satisfiable (n : Nat) (hn : n ≤ 2 ^ 95) :
     simp only [Ratsol.UInt256.toNat_ofNat, Nat.mod_eq_of_lt (hbound _ _ hp hk)]
     omega
 
+/-! ## Consequences for address keys -/
+
+theorem addr_lt (a : AccountAddress) : a.val < 2 ^ 160 := by
+  have hA : AccountAddress.size = 2 ^ 160 := by decide
+  exact hA ▸ a.isLt
+
+/-- An address, as a mapping key, fits in 160 bits. -/
+theorem addrKey_lt (a : AccountAddress) : (UInt256.ofNat a.val).toNat < 2 ^ 160 := by
+  have := addr_lt a
+  rw [Ratsol.UInt256.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]; exact this
+
+/-- Under collision freedom, different addresses have different slots in the same mapping. -/
+theorem MappingSlotsInjective.addr_ne {n p : Nat} (hinj : MappingSlotsInjective n) (hp : p < n)
+    {a b : AccountAddress} (h : a ≠ b) :
+    mappingSlot (.ofNat p) (.ofNat a.val) ≠ mappingSlot (.ofNat p) (.ofNat b.val) := by
+  intro he
+  have hp' : (UInt256.ofNat p).toNat < n := by
+    rw [Ratsol.UInt256.toNat_ofNat]; exact Nat.lt_of_le_of_lt (Nat.mod_le _ _) hp
+  have hk := (hinj.1 _ _ _ _ hp' hp' (addrKey_lt a) (addrKey_lt b) he).2
+  have ha := addr_lt a; have hb := addr_lt b
+  rw [Ratsol.UInt256.ofNat_eq_ofNat, Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)] at hk
+  exact h (Fin.ext (by omega))
+
+/-- Under collision freedom, no address's slot in a mapping is one of the `n` static slots. -/
+theorem MappingSlotsInjective.ne_static {n p j : Nat} (hinj : MappingSlotsInjective n) (hp : p < n)
+    (hj : j < n) (a : AccountAddress) : mappingSlot (.ofNat p) (.ofNat a.val) ≠ .ofNat j := by
+  intro he
+  have hp' : (UInt256.ofNat p).toNat < n := by
+    rw [Ratsol.UInt256.toNat_ofNat]; exact Nat.lt_of_le_of_lt (Nat.mod_le _ _) hp
+  have := hinj.2 _ _ hp' (addrKey_lt a)
+  rw [he, Ratsol.UInt256.toNat_ofNat] at this
+  have := Nat.mod_le j (2 ^ 256)
+  omega
+
 end Ratsol.Layout

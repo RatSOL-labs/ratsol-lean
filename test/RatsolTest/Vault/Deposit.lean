@@ -55,7 +55,7 @@ theorem depositCredits (σ : Storage) (caller : AccountAddress) (value : UInt256
   simp only [Nat.reducePow] at hb256 hv256 hsum hov
   simp only [balanceOf] at hb
   simp only [balanceAfter, slotAfter, storageAfter, callDispatcher, txStateWith, vaultCode, selDeposit]
-  vault_exec [hb256, hv256, hb, hsum, hov]
+  mapping_exec [hb256, hv256, hb, hsum, hov]
   exact Account.getD_find?_updateStorage _ _ _
 
 #assert_proved depositCredits
@@ -84,7 +84,7 @@ theorem depositKeepsOtherSlots (σ : Storage) (caller : AccountAddress) (value :
   simp only [Nat.reducePow] at hb256 hv256 hsum hov
   simp only [balanceOf] at hb
   simp only [slotAfter, storageAfter, callDispatcher, txStateWith, vaultCode, selDeposit]
-  vault_exec [hb256, hv256, hb, hsum, hov]
+  mapping_exec [hb256, hv256, hb, hsum, hov]
   rw [Account.find?_updateStorage_of_ne _ _ hk]
 
 #assert_proved depositKeepsOtherSlots
@@ -97,7 +97,7 @@ theorem depositKeepsOtherBalances (hinj : MappingSlotsInjective 1) (σ : Storage
     balanceAfter other (callDispatcher 100 .none
       (txStateWith vaultCode σ caller value (calldataOf selDeposit [])))
       = some (balanceOf σ other) :=
-  depositKeepsOtherSlots σ caller value _ h (balanceSlot_ne hinj ho)
+  depositKeepsOtherSlots σ caller value _ h (hinj.addr_ne (by decide) ho)
 
 #assert_proved depositKeepsOtherBalances
 
@@ -123,7 +123,7 @@ theorem depositOverflowReverts (σ : Storage) (caller : AccountAddress) (value :
   simp only [Nat.reducePow] at hb256 hv256 hov
   simp only [balanceOf] at hb
   simp only [callReverted, callDispatcher, txStateWith, vaultCode, selDeposit]
-  vault_exec [hb256, hv256, hb, hov]
+  mapping_exec [hb256, hv256, hb, hov]
 
 #assert_proved depositOverflowReverts
 
@@ -175,7 +175,7 @@ theorem mutantDepositOverflowWraps (σ : Storage) (caller : AccountAddress) (val
   simp only [balanceOf] at hb
   simp only [balanceAfter, slotAfter, storageAfter, callDispatcher, txStateWith,
     vaultUncheckedDepositCode, selDeposit]
-  vault_exec [hb256, hv256, hb, hwrap]
+  mapping_exec [hb256, hv256, hb, hwrap]
   exact Account.getD_find?_updateStorage _ _ _
 
 #assert_proved mutantDepositOverflowWraps

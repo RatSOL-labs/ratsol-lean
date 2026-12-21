@@ -39,29 +39,10 @@ open EvmYul EvmYul.Yul EvmYul.Yul.Ast Ratsol.UInt256 Ratsol.Abi Ratsol.Yul Ratso
 def balanceOf (σ : Storage) (a : AccountAddress) : UInt256 :=
   (σ.find? (mappingSlot (.ofNat 0) (.ofNat a.val))).getD (.ofNat 0)
 
-/-- The contract's storage after the call; `none` if the call failed. -/
-def storageAfter : Except EvmYul.Yul.Exception (EvmYul.Yul.State × List EvmYul.Literal) → Option Storage
-  | .error (.YulHalt s _) => (s.toSharedState.accountMap.find? contractAddr).map (·.storage)
-  | .ok (s, _) => (s.toSharedState.accountMap.find? contractAddr).map (·.storage)
-  | _ => none
-
-/-- The word in slot `k` after the call (0 if absent); `none` if the call failed. -/
-def slotAfter (k : UInt256) (r : Except EvmYul.Yul.Exception (EvmYul.Yul.State × List EvmYul.Literal)) :
-    Option UInt256 :=
-  (storageAfter r).map fun st => (st.find? k).getD (.ofNat 0)
-
 /-- The balance of `a` after the call; `none` if the call failed. -/
 def balanceAfter (a : AccountAddress)
     (r : Except EvmYul.Yul.Exception (EvmYul.Yul.State × List EvmYul.Literal)) : Option UInt256 :=
   slotAfter (mappingSlot (.ofNat 0) (.ofNat a.val)) r
-
-/-- `yul_exec` with the memory and `keccak256` lemmas the slot computation needs. -/
-syntax (name := vaultExec) "vault_exec" " [" Lean.Parser.Tactic.simpArg,* "]" : tactic
-
-macro_rules
-  | `(tactic| vault_exec [$extra,*]) => `(tactic|
-      yul_exec [$extra,*, mstore_memory_eq, keccak256_fst, keccak256_memory, write_empty_64,
-        write_words_0, write_words_32, read_words_64, mappingSlot_fold])
 
 /-! ## Withdrawing too much -/
 
@@ -80,7 +61,7 @@ theorem withdrawTooMuchRevertsClean (σ : Storage) (caller : AccountAddress) (n 
   simp only [Nat.reducePow] at h256 hb256
   simp only [balanceOf] at hb
   simp only [callReverted, callDispatcher, txStateWith, vaultCode, selWithdraw]
-  vault_exec [h256, hb256, hb, hlt]
+  mapping_exec [h256, hb256, hb, hlt]
 
 #assert_proved withdrawTooMuchRevertsClean
 
@@ -128,7 +109,7 @@ theorem withdrawDebits (σ : Storage) (caller : AccountAddress) (n : Nat)
   simp only [Nat.reducePow] at h256 hb256 hsub
   simp only [balanceOf] at hb
   simp only [balanceAfter, slotAfter, storageAfter, callDispatcher, txStateWith, vaultCode, selWithdraw]
-  vault_exec [h256, hb256, hb, hlt, hsub]
+  mapping_exec [h256, hb256, hb, hlt, hsub]
   exact Account.getD_find?_updateStorage _ _ _
 
 #assert_proved withdrawDebits
@@ -151,26 +132,10 @@ theorem withdrawKeepsOtherSlots (σ : Storage) (caller : AccountAddress) (n : Na
   simp only [Nat.reducePow] at h256 hb256
   simp only [balanceOf] at hb
   simp only [slotAfter, storageAfter, callDispatcher, txStateWith, vaultCode, selWithdraw]
-  vault_exec [h256, hb256, hb, hlt]
+  mapping_exec [h256, hb256, hb, hlt]
   rw [Account.find?_updateStorage_of_ne _ _ hk]
 
 #assert_proved withdrawKeepsOtherSlots
-
-/-- Under collision freedom, different users' balances live in different slots. -/
-theorem balanceSlot_ne (hinj : MappingSlotsInjective 1) {other caller : AccountAddress}
-    (ho : other ≠ caller) :
-    mappingSlot (.ofNat 0) (.ofNat other.val) ≠ mappingSlot (.ofNat 0) (.ofNat caller.val) := by
-  intro he
-  have hA : AccountAddress.size = 2 ^ 160 := by decide
-  have hz : (UInt256.ofNat 0).toNat < 1 := by decide
-  have hlt160 : ∀ a : AccountAddress, a.val < 2 ^ 160 := fun a => hA ▸ a.isLt
-  have hlt : ∀ a : AccountAddress, (UInt256.ofNat a.val).toNat < 2 ^ 160 := fun a => by
-    have := hlt160 a
-    rw [toNat_ofNat, Nat.mod_eq_of_lt (by omega)]; exact this
-  have := (hinj.1 _ _ _ _ hz hz (hlt other) (hlt caller) he).2
-  have := hlt160 other; have := hlt160 caller
-  rw [ofNat_eq_ofNat, Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)] at *
-  exact ho (Fin.ext ‹other.val = caller.val›)
 
 /-- Withdrawing at most the balance leaves every other user's balance as it was, assuming keccak256
 gives different users different slots. -/
@@ -180,7 +145,7 @@ theorem withdrawKeepsOtherBalances (hinj : MappingSlotsInjective 1) (σ : Storag
     balanceAfter other (callDispatcher 100 .none
       (txStateWith vaultCode σ caller ⟨0⟩ (calldataOf selWithdraw [n])))
       = some (balanceOf σ other) :=
-  withdrawKeepsOtherSlots σ caller n _ h (balanceSlot_ne hinj ho)
+  withdrawKeepsOtherSlots σ caller n _ h (hinj.addr_ne (by decide) ho)
 
 #assert_proved withdrawKeepsOtherBalances
 
@@ -209,7 +174,7 @@ theorem mutantWithdrawTooMuchWraps (σ : Storage) (caller : AccountAddress) (n :
   simp only [balanceOf] at hb
   simp only [balanceAfter, slotAfter, storageAfter, callDispatcher, txStateWith, vaultBuggyCode,
     selWithdraw]
-  vault_exec [h256, hb256, hb, hwrap]
+  mapping_exec [h256, hb256, hb, hwrap]
   exact Account.getD_find?_updateStorage _ _ _
 
 #assert_proved mutantWithdrawTooMuchWraps

@@ -1,6 +1,5 @@
 import RatsolTest.Tally.Code
-import RatsolTest.Vault.Withdraw
-import Ratsol.Yul.Checked
+import Ratsol
 
 /-!
 # Tally example: `add`
@@ -30,7 +29,6 @@ addition above the cap credits all of `x`. So the cap in `addCredits` comes from
 namespace RatsolTest.Tally
 
 open EvmYul EvmYul.Yul EvmYul.Yul.Ast Ratsol.UInt256 Ratsol.Abi Ratsol.Yul Ratsol.Layout
-open RatsolTest.Vault (storageAfter slotAfter)
 
 /-- The word in slot `k` of `σ` (0 if absent). -/
 def slotOf (σ : Storage) (k : UInt256) : UInt256 := (σ.find? k).getD (.ofNat 0)
@@ -40,30 +38,11 @@ def countSlot (a : AccountAddress) : UInt256 := mappingSlot (.ofNat 0) (.ofNat a
 
 /-- Under collision freedom for Tally's three static slots, a count is never in slot 1, `total`. -/
 theorem countSlot_ne_total (hinj : MappingSlotsInjective 3) (a : AccountAddress) :
-    countSlot a ≠ .ofNat 1 := by
-  intro he
-  have hA : AccountAddress.size = 2 ^ 160 := by decide
-  have ha : (UInt256.ofNat a.val).toNat < 2 ^ 160 := by
-    have : a.val < 2 ^ 160 := hA ▸ a.isLt
-    rw [toNat_ofNat, Nat.mod_eq_of_lt (by omega)]; exact this
-  have := hinj.2 (.ofNat 0) (.ofNat a.val) (by decide) ha
-  rw [show mappingSlot (.ofNat 0) (.ofNat a.val) = countSlot a from rfl, he] at this
-  exact absurd this (by decide)
+    countSlot a ≠ .ofNat 1 :=
+  hinj.ne_static (by decide) (by decide) a
 
-/-- Under collision freedom, different users' counts are in different slots. -/
-theorem countSlot_ne (hinj : MappingSlotsInjective 3) {a b : AccountAddress} (h : a ≠ b) :
-    countSlot a ≠ countSlot b := by
-  intro he
-  have hA : AccountAddress.size = 2 ^ 160 := by decide
-  have hz : (UInt256.ofNat 0).toNat < 3 := by decide
-  have hlt160 : ∀ a : AccountAddress, a.val < 2 ^ 160 := fun a => hA ▸ a.isLt
-  have hlt : ∀ a : AccountAddress, (UInt256.ofNat a.val).toNat < 2 ^ 160 := fun a => by
-    have := hlt160 a
-    rw [toNat_ofNat, Nat.mod_eq_of_lt (by omega)]; exact this
-  have := (hinj.1 _ _ _ _ hz hz (hlt a) (hlt b) he).2
-  have := hlt160 a; have := hlt160 b
-  rw [ofNat_eq_ofNat, Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)] at *
-  exact h (Fin.ext ‹a.val = b.val›)
+/-- The hypothesis of the theorems below has a model, for Tally's three static slots. -/
+example : ∃ f, SlotsInjective f 3 := slotsInjective_satisfiable 3 (by decide)
 
 /-! ## An addition that fits -/
 
@@ -104,7 +83,7 @@ theorem addCredits (σ : Storage) (caller : AccountAddress) (x : Nat) (hx : x < 
     have hovc := add_overflow_eq_false c x hClt hx hc
     have hovt := add_overflow_eq_false t x hTlt hx ht
     simp only [Nat.reducePow] at hx' hc' ht' hk' hcs hts hovc hovt
-    vault_exec [hx', hc', ht', hk', hC, hT, hK, hcs, hts, hovc, hovt, hxk,
+    mapping_exec [hx', hc', ht', hk', hC, hT, hK, hcs, hts, hovc, hovt, hxk,
       Account.find?_updateStorage_of_ne _ _ hne', Account.find?_updateStorage_of_ne _ _ hne,
       Account.getD_find?_updateStorage]
   · rw [Nat.min_eq_right (by omega)] at hc ht ⊢
@@ -113,7 +92,7 @@ theorem addCredits (σ : Storage) (caller : AccountAddress) (x : Nat) (hx : x < 
     have hovc := add_overflow_eq_false c k hClt hKlt hc
     have hovt := add_overflow_eq_false t k hTlt hKlt ht
     simp only [Nat.reducePow] at hx' hc' ht' hk' hcs hts hovc hovt
-    vault_exec [hx', hc', ht', hk', hC, hT, hK, hcs, hts, hovc, hovt, hxk,
+    mapping_exec [hx', hc', ht', hk', hC, hT, hK, hcs, hts, hovc, hovt, hxk,
       Account.find?_updateStorage_of_ne _ _ hne', Account.find?_updateStorage_of_ne _ _ hne,
       Account.getD_find?_updateStorage]
 
@@ -154,7 +133,7 @@ theorem addKeepsOtherSlots (σ : Storage) (caller : AccountAddress) (x : Nat) (h
     have hovc := add_overflow_eq_false c x hClt hx hc
     have hovt := add_overflow_eq_false t x hTlt hx ht
     simp only [Nat.reducePow] at hx' hc' ht' hk' hcs hts hovc hovt
-    vault_exec [hx', hc', ht', hk', hC, hT, hK, hcs, hts, hovc, hovt, hxk,
+    mapping_exec [hx', hc', ht', hk', hC, hT, hK, hcs, hts, hovc, hovt, hxk,
       Account.find?_updateStorage_of_ne _ _ hne', Account.find?_updateStorage_of_ne _ _ hne,
       Account.find?_updateStorage_of_ne _ _ hj1, Account.find?_updateStorage_of_ne _ _ hj2]
   · rw [Nat.min_eq_right (by omega)] at hc ht
@@ -163,7 +142,7 @@ theorem addKeepsOtherSlots (σ : Storage) (caller : AccountAddress) (x : Nat) (h
     have hovc := add_overflow_eq_false c k hClt hKlt hc
     have hovt := add_overflow_eq_false t k hTlt hKlt ht
     simp only [Nat.reducePow] at hx' hc' ht' hk' hcs hts hovc hovt
-    vault_exec [hx', hc', ht', hk', hC, hT, hK, hcs, hts, hovc, hovt, hxk,
+    mapping_exec [hx', hc', ht', hk', hC, hT, hK, hcs, hts, hovc, hovt, hxk,
       Account.find?_updateStorage_of_ne _ _ hne', Account.find?_updateStorage_of_ne _ _ hne,
       Account.find?_updateStorage_of_ne _ _ hj1, Account.find?_updateStorage_of_ne _ _ hj2]
 
@@ -179,7 +158,7 @@ theorem addKeepsOtherCounts (hinj : MappingSlotsInjective 3) (σ : Storage)
     slotAfter (countSlot other) (callDispatcher 100 .none
       (txStateWith tallyCode σ caller ⟨0⟩ (calldataOf selAdd [x])))
       = some (slotOf σ (countSlot other)) :=
-  addKeepsOtherSlots σ caller x hx (countSlot_ne_total hinj caller) hc ht _ (countSlot_ne hinj ho)
+  addKeepsOtherSlots σ caller x hx (countSlot_ne_total hinj caller) hc ht _ (hinj.addr_ne (by decide) ho)
     (countSlot_ne_total hinj other)
 
 #assert_proved addKeepsOtherCounts
@@ -213,11 +192,11 @@ theorem addCountOverflowReverts (σ : Storage) (caller : AccountAddress) (x : Na
   · rw [Nat.min_eq_left (by omega)] at hc
     have hovc := add_overflow_eq_true c x hClt hx hc
     simp only [Nat.reducePow] at hx' hc' ht' hk' hovc
-    vault_exec [hx', hc', ht', hk', hC, hT, hK, hovc, hxk]
+    mapping_exec [hx', hc', ht', hk', hC, hT, hK, hovc, hxk]
   · rw [Nat.min_eq_right (by omega)] at hc
     have hovc := add_overflow_eq_true c k hClt hKlt hc
     simp only [Nat.reducePow] at hx' hc' ht' hk' hovc
-    vault_exec [hx', hc', ht', hk', hC, hT, hK, hovc, hxk]
+    mapping_exec [hx', hc', ht', hk', hC, hT, hK, hovc, hxk]
 
 #assert_proved addCountOverflowReverts
 
@@ -254,14 +233,14 @@ theorem addTotalOverflowReverts (σ : Storage) (caller : AccountAddress) (x : Na
     have hovc := add_overflow_eq_false c x hClt hx hc
     have hovt := add_overflow_eq_true t x hTlt hx ht
     simp only [Nat.reducePow] at hx' hc' ht' hk' hcs hovc hovt
-    vault_exec [hx', hc', ht', hk', hC, hT, hK, hcs, hovc, hovt, hxk,
+    mapping_exec [hx', hc', ht', hk', hC, hT, hK, hcs, hovc, hovt, hxk,
       Account.find?_updateStorage_of_ne _ _ hne']
   · rw [Nat.min_eq_right (by omega)] at hc ht
     have hcs : (c + k) % 2 ^ 256 = c + k := Nat.mod_eq_of_lt hc
     have hovc := add_overflow_eq_false c k hClt hKlt hc
     have hovt := add_overflow_eq_true t k hTlt hKlt ht
     simp only [Nat.reducePow] at hx' hc' ht' hk' hcs hovc hovt
-    vault_exec [hx', hc', ht', hk', hC, hT, hK, hcs, hovc, hovt, hxk,
+    mapping_exec [hx', hc', ht', hk', hC, hT, hK, hcs, hovc, hovt, hxk,
       Account.find?_updateStorage_of_ne _ _ hne']
 
 #assert_proved addTotalOverflowReverts
@@ -325,7 +304,7 @@ theorem mutantAddExceedsCap (σ : Storage) (caller : AccountAddress) (x : Nat) (
   simp only [Nat.reducePow] at hx' hc' ht' hk' hcs hts hovc hovt
   simp only [slotOf, countSlot] at hC hT hK hne hne'
   simp only [slotAfter, storageAfter, callDispatcher, txStateWith, tallyBuggyCode, selAdd, countSlot]
-  vault_exec [hx', hc', ht', hk', hC, hT, hK, hcs, hts, hovc, hovt, hgt,
+  mapping_exec [hx', hc', ht', hk', hC, hT, hK, hcs, hts, hovc, hovt, hgt,
     Account.find?_updateStorage_of_ne _ _ hne', Account.find?_updateStorage_of_ne _ _ hne,
     Account.getD_find?_updateStorage]
 
