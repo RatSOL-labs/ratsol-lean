@@ -11,7 +11,7 @@ about `revertData`, `slotAfter` and words of type `UInt256`. These lemmas connec
 
 namespace Ratsol.Spec
 
-open EvmYul EvmYul.Yul Ratsol.Yul
+open EvmYul EvmYul.Yul Ratsol.Yul Ratsol.Layout
 
 /-- The outcome of a call. -/
 abbrev Outcome := Except Yul.Exception (Yul.State × List Literal)
@@ -46,6 +46,11 @@ theorem slotAfter_eq {r : Outcome} {σ : Storage} (h : storageAfter r = some σ)
     (hk : slotAfter k r = some v) : (σ.find? k).getD (.ofNat 0) = v := by
   rw [slotAfter_of_storageAfter h] at hk; exact Option.some.inj hk
 
+/-- A slot after a call, as the word the specification reads in the storage after it. -/
+theorem slotWord_of_slotAfter {r : Outcome} {σ : Storage} (h : storageAfter r = some σ) {k v : UInt256}
+    (hk : slotAfter k r = some v) : slotWord σ k = v.toNat := by
+  rw [slotWord, slotAfter_eq h hk]
+
 theorem slotWord_def (σ : Storage) (k : UInt256) : slotWord σ k = ((σ.find? k).getD (.ofNat 0)).toNat :=
   rfl
 
@@ -71,6 +76,27 @@ theorem ofNat_zero_eq : (UInt256.ofNat 0 : UInt256) = ⟨0⟩ := rfl
 /-- An address is determined by its number. -/
 theorem addr_eq_of_val {a b : AccountAddress} (h : a.val = b.val) : a = b := Fin.ext h
 
+/-- A number below `2^256`, as a word and back. -/
+theorem toNat_ofNat_lt {n : Nat} (h : n < 2 ^ 256) : (UInt256.ofNat n).toNat = n := by
+  rw [Ratsol.UInt256.toNat_ofNat, Nat.mod_eq_of_lt h]
+
+/-- The address with number `b`: a `forall (address b)` ranges over these. -/
+def addrOf (b : Nat) (hb : b < 2 ^ 160) : AccountAddress :=
+  ⟨b, by have hA : AccountAddress.size = 2 ^ 160 := by decide
+         omega⟩
+
+@[simp] theorem addrOf_val (b : Nat) (hb : b < 2 ^ 160) : (addrOf b hb).val = b := rfl
+
+/-- An entry of the mapping at slot `p` that a theorem keeps for every address `o` with `P o` is the
+same after the call as before, as the specification reads it. -/
+theorem entry_kept {r : Outcome} {σ σ' : Storage} (hσ' : storageAfter r = some σ') (p : Nat)
+    (P : AccountAddress → Prop)
+    (keep : ∀ o : AccountAddress, P o → slotAfter (mappingSlot (.ofNat p) (.ofNat o.val)) r
+      = some ((σ.find? (mappingSlot (.ofNat p) (.ofNat o.val))).getD (.ofNat 0)))
+    (b : Nat) (hb : b < 2 ^ 160) (hP : P (addrOf b hb)) :
+    (slotWord σ' (mappingSlot (.ofNat p) (.ofNat b)) : Int) = slotWord σ (mappingSlot (.ofNat p) (.ofNat b)) := by
+  rw [show b = (addrOf b hb).val from rfl, slotWord_of_slotAfter hσ' (keep _ hP)]; rfl
+
 /-- `cond c a b`, as `if`. -/
 theorem cond_eq_ite (c : Prop) [Decidable c] (a b : Int) : cond c a b = if c then a else b := by
   by_cases h : c <;> simp [cond, h]
@@ -86,6 +112,10 @@ theorem not_meets_of_translate {i : Interface} {code : Ast.YulContract} {text : 
     {ts : List (String × Prop)} (h : translate i code text = .ok ts) {t : String × Prop} (ht : t ∈ ts)
     (hf : ¬ t.2) : ¬ Meets i code text := by
   unfold Meets; rw [h]; exact fun hs => hf (hs t ht)
+
+/-- An address is determined by its number, as the specification compares them. -/
+theorem addrOf_ne {b : Nat} (hb : b < 2 ^ 160) {a : AccountAddress} (h : (b : Int) ≠ a.val) : addrOf b hb ≠ a :=
+  fun he => h (by rw [← he]; rfl)
 
 /-- The number of the address `ofUInt256 n`, for `n` below `2^160`. -/
 theorem ofUInt256_ofNat_val {n : Nat} (hn : n < 2 ^ 160) : (AccountAddress.ofUInt256 (.ofNat n)).val = n := by
