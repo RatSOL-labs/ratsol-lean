@@ -2,6 +2,9 @@ import RatsolTest.Diff.Case
 
 /-!
 # Differential cases: memory, calldata, storage, hashing and the call environment
+
+`packedFields` runs `solc`'s reads and writes of packed state variables (two `uint128` in one slot,
+a `bool` next to an `address`) on slots whose other bits are set.
 -/
 
 namespace RatsolTest.Diff.Data
@@ -98,6 +101,19 @@ def cases : List DiffCase := [
       sstore(4, sload(not(0)))
     } >
     tx := { storage := [(0, 5), (3, 7)] } },
+  { name := "packedFields"
+    code := <yul {
+      sstore(2, and(sload(0), 0xffffffffffffffffffffffffffffffff))
+      sstore(3, shr(128, sload(0)))
+      sstore(0, or(and(sload(0), not(0xffffffffffffffffffffffffffffffff)), 3))
+      let w := sload(0)
+      sstore(0, or(and(w, 0xffffffffffffffffffffffffffffffff), and(shl(128, 12), not(0xffffffffffffffffffffffffffffffff))))
+      let k := sload(1)
+      sstore(1, or(and(k, not(shl(160, 255))), and(shl(160, 1), shl(160, 255))))
+      sstore(4, and(shr(160, sload(1)), 0xff))
+      sstore(5, and(sload(1), sub(shl(160, 1), 1)))
+    } >
+    tx := { storage := [(0, 5 + 9 * 2 ^ 128), (1, 0xA11CE + 2 * 2 ^ 160 + 7 * 2 ^ 200)] } },
   { name := "transientStorage"
     code := <yul {
       tstore(0, 5)
