@@ -56,7 +56,7 @@ def slot0Of (s : State) : String :=
 
 def run (code : YulContract) (slot0 caller value : Nat) (calldata : ByteArray) : String :=
   match callDispatcher 1000 .none (txState code slot0 caller value calldata) with
-  | .error .Revert => "Revert"
+  | .error (.Revert _) => "Revert"
   | .error (.YulHalt s _) =>
       s!"Halt {slot0Of s} returndata={(EvmYul.uInt256OfByteArray s.toSharedState.H_return).toNat}"
   | .error e => s!"error {repr e}"

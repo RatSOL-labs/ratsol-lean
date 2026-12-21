@@ -27,7 +27,7 @@ def noMatchRevertingDefault : Stmt := <s {
 
 /-- `true` iff execution ended in `Revert`. -/
 def reverted : Except Exception State → Bool
-  | .error .Revert => true
+  | .error (.Revert _) => true
   | _ => false
 
 theorem matchingCaseIgnoresDefault (σ : Storage) (caller : AccountAddress) :

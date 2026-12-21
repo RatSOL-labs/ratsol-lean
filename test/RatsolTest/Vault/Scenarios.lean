@@ -36,7 +36,7 @@ def runVault (code : YulContract) (aliceBal bobBal caller value : Nat) (calldata
         returndata={(EvmYul.uInt256OfByteArray s.toSharedState.H_return).toNat}"
   match callDispatcher 1000 .none
       (txStateWith code σ (AccountAddress.ofUInt256 (.ofNat caller)) (.ofNat value) calldata) with
-  | .error .Revert => "Revert"
+  | .error (.Revert _) => "Revert"
   | .error (.YulHalt s _) => s!"Halt {summary s}"
   | .error e => s!"error {repr e}"
   | .ok (s, _) => s!"Ok {summary s}"

@@ -31,7 +31,7 @@ def resultR : Except EvmYul.Yul.Exception EvmYul.Yul.State → Option UInt256
 
 /-- The statement ended with `Revert`. -/
 def reverted : Except EvmYul.Yul.Exception EvmYul.Yul.State → Bool
-  | .error .Revert => true
+  | .error (.Revert _) => true
   | _ => false
 
 set_option maxRecDepth 200000 in

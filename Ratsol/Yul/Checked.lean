@@ -22,7 +22,8 @@ is the same with `sum := add(x, y)` assigning the return variable).
   the overflow condition in either direction.
 - `exec_panicStores`: the two `mstore`s of the panic block, run by the interpreter from any state,
   leave memory from which `revert(0, 0x24)` returns `Panic(code)`'s encoding (`Ratsol.Abi.panicData`).
-- `exec_panicBlock`: the whole panic block ends the call with `Revert`.
+- `exec_panicBlock`: the whole panic block ends the call with `Revert`, whose revert data is
+  `panicData code`.
 -/
 
 namespace Ratsol.Yul
@@ -73,10 +74,16 @@ theorem exec_panicStores (fuel : Nat) (shared : SharedState .Yul) (store : VarSt
   simp only [panicSelector] at h
   exact h
 
-/-- The panic block ends the call with `Revert`, from any state. -/
+/-- The panic block ends the call with `Revert`, from any state, and its revert data is
+`panicData code`. -/
 theorem exec_panicBlock (fuel : Nat) (shared : SharedState .Yul) (store : VarStore) (code : Nat) :
-    exec (fuel + 10) (.Block (panicBlock code)) .none (.Ok shared store) = .error .Revert := by
+    exec (fuel + 10) (.Block (panicBlock code)) .none (.Ok shared store)
+      = .error (.Revert (panicData code)) := by
   simp only [panicBlock, panicStores, List.cons_append, List.nil_append]
   yul_exec
+  have h := panic_H_return shared.toMachineState code
+  simp only [panicSelector] at h
+  rw [← h]
+  rfl
 
 end Ratsol.Yul
