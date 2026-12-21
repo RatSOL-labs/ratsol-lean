@@ -9,3 +9,6 @@ build/
 difftest/out/
 difftest/cache/
 difftest/generated/
+
+# Python
+__pycache__/
