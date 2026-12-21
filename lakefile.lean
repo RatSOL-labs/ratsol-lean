@@ -64,3 +64,9 @@ lean_exe rangeScenarios where
 lean_exe yulDiff where
   root := `RatsolTest.Diff.Main
   srcDir := "test"
+
+-- Cross-check with solc: the storage layout and selectors Lean computes, and the constants the
+-- proofs use, against the snapshots of solc's standard JSON output.
+lean_exe crossCheck where
+  root := `RatsolTest.Solc.Main
+  srcDir := "test"

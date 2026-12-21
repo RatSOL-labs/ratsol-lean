@@ -37,7 +37,8 @@ private def describePlaced (p : Placed) : String :=
 private def describeEntry (e : StorageEntry) : String :=
   s!"{e.label}: {e.typeLabel}, slot {e.slot}, offset {e.offset}, {e.size} bytes"
 
-private def hex8 (n : Nat) : String :=
+/-- A selector as `0x` and 8 hexadecimal digits. -/
+def selectorHex (n : Nat) : String :=
   let digits := Nat.toDigits 16 n
   "0x" ++ String.ofList (List.replicate (8 - digits.length) '0' ++ digits)
 
@@ -63,12 +64,12 @@ def checkMethods (c : Contract) : List Finding :=
     let lean := selector sig
     match c.reported.methods.lookup sig with
     | some reported =>
-      if lean == reported then ⟨true, s!"selector {sig} = {hex8 lean}"⟩
-      else ⟨false, s!"selector {sig}: Lean {hex8 lean} / solc {hex8 reported}"⟩
+      if lean == reported then ⟨true, s!"selector {sig} = {selectorHex lean}"⟩
+      else ⟨false, s!"selector {sig}: Lean {selectorHex lean} / solc {selectorHex reported}"⟩
     | none => ⟨false, s!"selector {sig}: declared, but not in solc's methodIdentifiers"⟩
   let undeclared := c.reported.methods.filterMap fun (sig, n) =>
     if sigs.contains sig then none
-    else some ⟨false, s!"selector {sig} = {hex8 n}: in solc's methodIdentifiers, but not declared"⟩
+    else some ⟨false, s!"selector {sig} = {selectorHex n}: in solc's methodIdentifiers, but not declared"⟩
   declared ++ undeclared
 
 /-- Every comparison for contract `c`. -/
@@ -88,7 +89,7 @@ def checkExpected (c : Contract) (e : Expected) : List Finding :=
   let sigs := c.decls.functions.map Function.signature
   vars :: e.selectors.map fun (sig, n) =>
     if !sigs.contains sig then ⟨false, s!"constant for {sig}: no such function in the AST"⟩
-    else if selector sig == n then ⟨true, s!"constant {hex8 n} = selector {sig}"⟩
-    else ⟨false, s!"constant {hex8 n} for {sig}: its selector is {hex8 (selector sig)}"⟩
+    else if selector sig == n then ⟨true, s!"constant {selectorHex n} = selector {sig}"⟩
+    else ⟨false, s!"constant {selectorHex n} for {sig}: its selector is {selectorHex (selector sig)}"⟩
 
 end Ratsol.Solc
