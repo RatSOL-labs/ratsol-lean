@@ -13,7 +13,8 @@ These theorems call Tally's two functions with symbolic arguments from a stateme
   the theorem checks that `leave` ends the function with the value assigned before it, and that
   the statement after the `if` does not run.
 - `checkedAddFits`: `checked_add_uint256(a, b)` returns `a + b` when it fits in 256 bits.
-- `checkedAddOverflowReverts`: it reverts (with `solc`'s panic, `Ratsol.Yul.Checked`) otherwise.
+- `checkedAddOverflowReverts`: it reverts with `Panic(0x11)` otherwise (`solc`'s panic block,
+  `Ratsol.Yul.Checked`).
 -/
 
 namespace RatsolTest.Tally
@@ -29,10 +30,10 @@ def resultR : Except EvmYul.Yul.Exception EvmYul.Yul.State → Option UInt256
   | .ok (.Ok _ store) => store.lookup "r"
   | _ => none
 
-/-- The statement ended with `Revert`. -/
-def reverted : Except EvmYul.Yul.Exception EvmYul.Yul.State → Bool
-  | .error (.Revert _) => true
-  | _ => false
+/-- The revert data, if the statement ended with `Revert`. -/
+def revertDataOf : Except EvmYul.Yul.Exception EvmYul.Yul.State → Option ByteArray
+  | .error (.Revert d) => some d
+  | _ => none
 
 set_option maxRecDepth 200000 in
 set_option maxHeartbeats 4000000 in
@@ -72,17 +73,20 @@ theorem checkedAddFits (σ : Storage) (caller : AccountAddress) (a b : Nat) (ha 
 
 set_option maxRecDepth 200000 in
 set_option maxHeartbeats 4000000 in
-/-- `checked_add_uint256(a, b)` reverts when the sum does not fit. -/
+/-- `checked_add_uint256(a, b)` reverts with `Panic(0x11)` when the sum does not fit. -/
 theorem checkedAddOverflowReverts (σ : Storage) (caller : AccountAddress) (a b : Nat)
     (ha : a < 2 ^ 256) (hb : b < 2 ^ 256) (h : 2 ^ 256 ≤ a + b) :
-    reverted (exec 20 (callFn "checked_add_uint256" a b) .none
-      (txStateWith tallyCode σ caller ⟨0⟩ .empty)) = true := by
+    revertDataOf (exec 20 (callFn "checked_add_uint256" a b) .none
+      (txStateWith tallyCode σ caller ⟨0⟩ .empty)) = some (Ratsol.Abi.panicData Ratsol.Abi.panicOverflow) := by
   have ha' : a % 2 ^ 256 = a := Nat.mod_eq_of_lt ha
   have hb' : b % 2 ^ 256 = b := Nat.mod_eq_of_lt hb
   have hov := add_overflow_eq_true a b ha hb h
   simp only [Nat.reducePow] at ha' hb' hov
-  simp only [reverted, callFn, txStateWith, tallyCode]
+  simp only [revertDataOf, callFn, txStateWith, tallyCode]
   yul_exec [ha', hb', hov]
+  rw [show (35408467139433450592217433187231851964531694900788300625387963629091585785856 : Nat)
+      = Ratsol.Abi.panicSelector * 2 ^ 224 from rfl]
+  exact Ratsol.Abi.panic_H_return _ Ratsol.Abi.panicOverflow
 
 #assert_proved checkedAddOverflowReverts
 

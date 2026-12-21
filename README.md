@@ -134,7 +134,7 @@ Limits, stated plainly: the same as for Owner (fixed fuel, Yul read from a snaps
 
 `src/Tally.sol` in `ratsol-examples` keeps a count per address (`counts`, a mapping at slot 0) and a `total` (slot 1); `add(x)` adds `min(x, cap)` to both (`cap` at slot 2). It is the first example whose runtime code has Yul functions besides the dispatcher: Solidity's `_min` stays a function, `fun_min`, which returns early with `leave`, and both additions call `solc`'s `checked_add_uint256`. `yul_exec` runs such calls: it finds the function in the contract's function table, runs its body in a fresh variable scope, and reads its return variables.
 
-`test/RatsolTest/Tally/Functions.lean` calls the two functions directly with symbolic arguments: `fun_min(a, b)` returns `min a b` (`funMin`; when `a < b` the `leave` ends the function with the value assigned before it), and `checked_add_uint256(a, b)` returns `a + b` when it fits (`checkedAddFits`) and reverts otherwise (`checkedAddOverflowReverts`).
+`test/RatsolTest/Tally/Functions.lean` calls the two functions directly with symbolic arguments: `fun_min(a, b)` returns `min a b` (`funMin`; when `a < b` the `leave` ends the function with the value assigned before it), and `checked_add_uint256(a, b)` returns `a + b` when it fits (`checkedAddFits`) and reverts with `Panic(0x11)` otherwise (`checkedAddOverflowReverts`).
 
 `test/RatsolTest/Tally/Add.lean` runs the whole dispatcher, with symbolic storage, caller and `x`:
 
