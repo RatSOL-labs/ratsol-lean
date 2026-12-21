@@ -1,0 +1,49 @@
+import Ratsol.Yul.Elab
+import Ratsol.Tactic.KernelRfl
+import Ratsol.Yul.Harness
+import RatsolTest.Addresses
+
+/-!
+# Token example: Yul code
+
+Runtime Yul (`irOptimized`) of `src/Token.sol` and its mutant `src/mutants/TokenBuggy.sol` in
+ratsol-examples, produced by `solc` 0.8.39 with the settings in that repository's `foundry.toml`,
+read from snapshots of that output (`Token.yul`, `TokenBuggy.yul`) by the Yul parser.
+
+Storage: `balanceOf`, a `mapping(address => uint256)`, at slot 0; `totalSupply` at slot 1.
+
+`transfer(to, amount)` first checks the caller's balance with `require` and a message: if it is
+below `amount`, the call reverts with `Error("insufficient balance")`, written to memory from the
+free memory pointer (the message is a Yul string literal). It then subtracts with `solc`'s checked
+subtraction (`diff := sub(x, y)`, panic `0x11` if `gt(diff, x)`), writes the caller's balance, adds
+with the checked addition, writes the receiver's balance, and returns `true`. The receiver's slot
+is computed after the caller's balance is written, so a transfer to oneself reads the new balance.
+
+The mutant reads both balances before writing either.
+-/
+
+namespace RatsolTest.Token
+
+open EvmYul EvmYul.Yul EvmYul.Yul.Ast
+
+/-- `solc`'s `irOptimized` output for `src/Token.sol` in ratsol-examples. -/
+def tokenYul : String := include_str "Token.yul"
+
+/-- Runtime object `Token_61_deployed`. -/
+def tokenCode : YulContract := yul_runtime% tokenYul
+
+theorem tokenCode_read : Ratsol.Yul.readRuntime tokenYul = .ok tokenCode := by kernel_rfl
+
+/-- `solc`'s `irOptimized` output for `src/mutants/TokenBuggy.sol` in ratsol-examples. -/
+def tokenBuggyYul : String := include_str "TokenBuggy.yul"
+
+/-- Runtime object `TokenBuggy_75_deployed`: the mutant that reads both balances first. -/
+def tokenBuggyCode : YulContract := yul_runtime% tokenBuggyYul
+
+theorem tokenBuggyCode_read : Ratsol.Yul.readRuntime tokenBuggyYul = .ok tokenBuggyCode := by kernel_rfl
+
+def selTransfer : Nat := 0xa9059cbb
+def selBalanceOf : Nat := 0x70a08231
+def selTotalSupply : Nat := 0x18160ddd
+
+end RatsolTest.Token
