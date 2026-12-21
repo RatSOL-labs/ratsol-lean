@@ -242,11 +242,14 @@ before the call; `reverts_if`, which says exactly when the call reverts (several
 Expressions are made of `msg.sender`, `msg.value`, the parameters, the state variables (a packed
 variable is read as its own field), `m[k]` for a mapping from `address` to `uint256`, `old(e)` (the
 value of `e` before the call, in `ensures`), `result` (the single return value),
-`forall (address a) e`, `type(uintN).max`, `true`, `false`, `+ - *`, `< <= > >= == !=`,
+`forall (T x) e` (over the values of `uintN`, `address` or `bool`; its body extends as far right as
+possible), `type(uintN).max`, `true`, `false`, `+ - *`, `< <= > >= == !=`,
 `&& || ! ==>` and `c ? a : b`. Arithmetic is on mathematical integers, so `a + b` does not wrap:
 `balances[msg.sender] + msg.value > type(uint256).max` says that the sum overflows. A `bool` is
-true when it is not 0. Not in v0: revert data, events, several return values, other mappings, other
-types under `forall`, calls, and invariants.
+true when it is not 0. Not in v0: revert data, events, several return values, other mappings, calls,
+and invariants. A specification names its contract (`spec Owner`) and specifies every function the
+contract's dispatcher selects, public getters included, exactly once; anything else is an error, so
+an empty specification is not met by every contract.
 
 **What a specification means.** `Ratsol.Spec.translate` gives one Lean statement per function: for
 any storage, caller, `msg.value` and arguments of the declared types (well-encoded calldata), if
@@ -288,7 +291,11 @@ Limits: as for the proofs they come from (fixed fuel, well-formed calldata, Yul 
 one pinned `solc` version). Range's `include` states `low <= high` as a `requires`: the contract
 keeps it, and from a storage that breaks it `include` can panic (`includeBrokenRangePanics`), but
 v0 cannot state invariants yet. `frozen == old(frozen)` compares two bools, so it says the stored
-byte is still zero or still non-zero.
+byte is still zero or still non-zero. A statement covers calls with the selector of a specified
+function. Calls with an unknown selector or short calldata are left to separate theorems (in Owner's
+`Dispatcher.lean` and each other example's `Calldata.lean`); `receive` and `fallback` cannot be
+specified yet. The type in `returns (T)` is not compared with the contract's: a wrong one changes
+what the statements say about the return data, so they become unprovable or weaker than intended.
 
 ## Storage layout and selectors, checked against `solc`
 
