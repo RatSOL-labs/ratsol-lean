@@ -21,6 +21,8 @@ constructor sets up and `include` keeps:
 - `includeBelowFields` and `includeAboveFields` read the written word back as fields: the written
   field holds `x`, and the other field of the slot keeps its value. They follow from the first
   theorems and the packed field lemmas alone.
+- `includeWidens` puts the three branches together: the new range contains `x` and the old range,
+  so `low ≤ high` still holds after the call.
 
 All three branches end without a revert, so from such a state the `assert` never fails. It can
 fail only when storage already breaks the invariant:
@@ -236,6 +238,38 @@ theorem includeAboveFields (σ : Storage) (caller : AccountAddress) (x : Nat) (h
     Field.get_set_of_disjoint lowField_disjoint_highField.symm, hm, and_self]
 
 #assert_proved includeAboveFields
+
+/-- From a range with `low ≤ high` and `frozen` clear, `include(x)` succeeds, and the new range
+`[low', high']` contains `x` and the old range. So `low' ≤ high'`: `include` keeps the invariant. -/
+theorem includeWidens (σ : Storage) (caller : AccountAddress) (x : Nat) (hx : x < 2 ^ 128)
+    (hnf : frozenField.get (word σ 1) = 0)
+    (hinv : lowField.get (word σ 0) ≤ highField.get (word σ 0)) :
+    ∃ w, slotAfter (.ofNat 0) (callDispatcher 100 .none
+        (txStateWith rangeCode σ caller ⟨0⟩ (calldataOf selInclude [x]))) = some w
+      ∧ lowField.get w.toNat ≤ x ∧ x ≤ highField.get w.toNat
+      ∧ lowField.get w.toNat ≤ lowField.get (word σ 0)
+      ∧ highField.get (word σ 0) ≤ highField.get w.toNat := by
+  have hw0 := word_lt σ 0
+  by_cases hlt : x < lowField.get (word σ 0)
+  · have hm : x % 2 ^ (8 * lowField.size) = x := Nat.mod_eq_of_lt hx
+    refine ⟨_, includeBelow σ caller x hx hnf hlt hinv, ?_⟩
+    rw [get_toNat_set lowField _ (by decide) _ _ hw0, get_toNat_set lowField _ (by decide) _ _ hw0,
+      Field.get_set_self, Field.get_set_of_disjoint lowField_disjoint_highField, hm]
+    omega
+  by_cases hgt : highField.get (word σ 0) < x
+  · have hm : x % 2 ^ (8 * highField.size) = x := Nat.mod_eq_of_lt hx
+    refine ⟨_, includeAbove σ caller x hx hnf hgt hinv, ?_⟩
+    rw [get_toNat_set highField _ (by decide) _ _ hw0, get_toNat_set highField _ (by decide) _ _ hw0,
+      Field.get_set_self, Field.get_set_of_disjoint lowField_disjoint_highField.symm, hm]
+    omega
+  · refine ⟨.ofNat (word σ 0), ?_, ?_⟩
+    · simp only [slotAfter, includeInside σ caller x hx hnf (by omega) (by omega), Option.map_some,
+        getD_find?_eq_word]
+    · rw [toNat_ofNat, Nat.mod_eq_of_lt hw0]
+      omega
+
+#assert_proved includeWidens
+
 
 /-! ## Calls that revert -/
 
