@@ -1,0 +1,94 @@
+import Ratsol.Solc.StandardJson
+
+/-!
+# Cross-checking Lean's layout and selectors with `solc`
+
+For a contract read from `solc`'s output (`Ratsol.Solc.Contract`), `check` recomputes in Lean what
+`solc` reported, from the declarations in the AST alone, and compares:
+
+- storage: `Ratsol.Layout.layout` of the state variables against `storageLayout`, variable by
+  variable: name, type, slot, offset and size;
+- selectors: `Ratsol.Abi.selector` of each function's signature against `methodIdentifiers`, and the
+  two lists of functions against each other, so that a function missing on either side is reported.
+
+`checkExpected` compares what a Lean development wrote by hand about the contract (`Expected`: the
+state variables, and the selector constants its theorems use) with the same output.
+
+Agreement is evidence, not proof: `solc` and Lean compute the same thing independently. The selector
+check runs compiled code (native keccak256), so it is run by `lake exe crossCheck`, not by the
+kernel.
+-/
+
+namespace Ratsol.Solc
+
+open Ratsol.Abi Ratsol.Layout
+
+/-- One comparison: whether Lean and `solc` agree, and what was compared. -/
+structure Finding where
+  ok : Bool
+  message : String
+  deriving Repr
+
+def Finding.render (f : Finding) : String := (if f.ok then "OK   " else "DIFF ") ++ f.message
+
+private def describePlaced (p : Placed) : String :=
+  s!"{p.name}: {p.type.name}, slot {p.slot}, offset {p.offset}, {p.size} bytes"
+
+private def describeEntry (e : StorageEntry) : String :=
+  s!"{e.label}: {e.typeLabel}, slot {e.slot}, offset {e.offset}, {e.size} bytes"
+
+private def hex8 (n : Nat) : String :=
+  let digits := Nat.toDigits 16 n
+  "0x" ++ String.ofList (List.replicate (8 - digits.length) '0' ++ digits)
+
+/-- Lean's layout of the declared variables against `storageLayout`. -/
+def checkStorage (c : Contract) : List Finding :=
+  let lean := layout c.decls.vars
+  let pairs := lean.zip c.reported.storage
+  let same := pairs.map fun (p, e) =>
+    let ok := p.name == e.label && p.type.name == e.typeLabel && p.slot == e.slot &&
+      p.offset == e.offset && p.size == e.size
+    if ok then ⟨true, s!"storage {describePlaced p}"⟩
+    else ⟨false, s!"storage Lean {describePlaced p} / solc {describeEntry e}"⟩
+  let extraLean := (lean.drop pairs.length).map fun p =>
+    ⟨false, s!"storage Lean {describePlaced p} / solc: no such variable"⟩
+  let extraSolc := (c.reported.storage.drop pairs.length).map fun e =>
+    ⟨false, s!"storage solc {describeEntry e} / Lean: no such variable"⟩
+  same ++ extraLean ++ extraSolc
+
+/-- Lean's selector of every declared function against `methodIdentifiers`, both ways. -/
+def checkMethods (c : Contract) : List Finding :=
+  let sigs := c.decls.functions.map Function.signature
+  let declared := sigs.map fun sig =>
+    let lean := selector sig
+    match c.reported.methods.lookup sig with
+    | some reported =>
+      if lean == reported then ⟨true, s!"selector {sig} = {hex8 lean}"⟩
+      else ⟨false, s!"selector {sig}: Lean {hex8 lean} / solc {hex8 reported}"⟩
+    | none => ⟨false, s!"selector {sig}: declared, but not in solc's methodIdentifiers"⟩
+  let undeclared := c.reported.methods.filterMap fun (sig, n) =>
+    if sigs.contains sig then none
+    else some ⟨false, s!"selector {sig} = {hex8 n}: in solc's methodIdentifiers, but not declared"⟩
+  declared ++ undeclared
+
+/-- Every comparison for contract `c`. -/
+def check (c : Contract) : List Finding := checkStorage c ++ checkMethods c
+
+/-- What a Lean development states by hand about a contract: its state variables, and the selector
+constants its theorems use, with the signature each one stands for. -/
+structure Expected where
+  vars : List Decl
+  selectors : List (String × Nat)
+
+/-- The hand-written facts against the contract's declarations and selectors. -/
+def checkExpected (c : Contract) (e : Expected) : List Finding :=
+  let vars : Finding :=
+    if e.vars == c.decls.vars then ⟨true, s!"Lean declarations = AST: {(e.vars.map (·.name))}"⟩
+    else ⟨false, s!"Lean declarations {repr e.vars} / AST {repr c.decls.vars}"⟩
+  let sigs := c.decls.functions.map Function.signature
+  vars :: e.selectors.map fun (sig, n) =>
+    if !sigs.contains sig then ⟨false, s!"constant for {sig}: no such function in the AST"⟩
+    else if selector sig == n then ⟨true, s!"constant {hex8 n} = selector {sig}"⟩
+    else ⟨false, s!"constant {hex8 n} for {sig}: its selector is {hex8 (selector sig)}"⟩
+
+end Ratsol.Solc
