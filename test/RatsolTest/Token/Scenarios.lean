@@ -1,6 +1,7 @@
 import RatsolTest.Token.Code
 import Ratsol.Layout.Mapping
 import Ratsol.Abi.Calldata
+import RatsolTest.Outcome
 
 /-!
 # Token example: concrete scenarios
@@ -8,9 +9,9 @@ import Ratsol.Abi.Calldata
 The same ten scenarios as `test/Token.t.sol` in ratsol-examples, which runs them on the real EVM.
 Run with `lake exe tokenScenarios`; it exits with a non-zero code if any scenario fails.
 
-`balanceOf[a]` is set and read at `Ratsol.Layout.mappingSlot 0 a`, and `totalSupply` at slot 1. The
-semantics drops revert data, so a reverted call shows as `Revert` here; the Foundry tests also check
-its data (`Error("insufficient balance")`, `Panic(0x11)`).
+`balanceOf[a]` is set and read at `Ratsol.Layout.mappingSlot 0 a`, and `totalSupply` at slot 1. A
+reverted call shows its revert data, which the Foundry tests also check
+(`Error("insufficient balance")`, `Panic(0x11)`).
 -/
 
 open EvmYul EvmYul.Yul EvmYul.Yul.Ast RatsolTest RatsolTest.Token Ratsol.Abi Ratsol.Layout
@@ -39,7 +40,7 @@ def runToken (code : YulContract) (aliceBal bobBal carolBal supply caller value 
         returndata={(EvmYul.uInt256OfByteArray s.toSharedState.H_return).toNat}"
   match callDispatcher 1000 .none
       (txStateWith code σ (AccountAddress.ofUInt256 (.ofNat caller)) (.ofNat value) calldata) with
-  | .error (.Revert _) => "Revert"
+  | .error (.Revert d) => showRevert d
   | .error (.YulHalt s _) => s!"Halt {summary s}"
   | .error e => s!"error {repr e}"
   | .ok (s, _) => s!"Ok {summary s}"
@@ -53,19 +54,19 @@ def main : IO UInt32 := do
   -- 2. a transfer of the whole balance (the slot becomes 0)
   check "transfer whole balance" (runToken tokenCode 10 0 0 0 alice 0 (calldataOf selTransfer [bob, 10]))
     "Halt alice=0 bob=10 carol=0 supply=0 returndata=1"
-  -- 3. an insufficient balance reverts (with Error("insufficient balance") on the EVM)
+  -- 3. an insufficient balance reverts with Error("insufficient balance")
   check "insufficient balance reverts" (runToken tokenCode 3 0 0 0 alice 0 (calldataOf selTransfer [bob, 4]))
-    "Revert"
+    insufficientBalanceRevert
   -- 4. a transfer to oneself keeps the balance
   check "transfer to self" (runToken tokenCode 10 0 0 0 alice 0 (calldataOf selTransfer [alice, 4]))
     "Halt alice=10 bob=0 carol=0 supply=0 returndata=1"
   -- 5. other balances and the total supply are unchanged
   check "transfer keeps others" (runToken tokenCode 10 0 5 100 alice 0 (calldataOf selTransfer [bob, 4]))
     "Halt alice=6 bob=4 carol=5 supply=100 returndata=1"
-  -- 6. the receiver's balance overflows: checked arithmetic panics
+  -- 6. the receiver's balance overflows: checked arithmetic panics with Panic(0x11)
   check "receiver overflow panics"
     (runToken tokenCode 1 (2 ^ 256 - 1) 0 0 alice 0 (calldataOf selTransfer [bob, 1]))
-    "Revert"
+    panicOverflowRevert
   -- 7. transfer is not payable
   check "transfer with value reverts" (runToken tokenCode 10 0 0 0 alice 1 (calldataOf selTransfer [bob, 4]))
     "Revert"
