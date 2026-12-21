@@ -90,6 +90,26 @@ theorem fromBytes'_lt (xs : List UInt8) : fromBytes' xs < 2 ^ (8 * xs.length) :=
       _ ≤ 2 ^ 8 * 2 ^ (8 * xs.length) := Nat.mul_le_mul_left _ ih
       _ = 2 ^ (8 * xs.length) * 2 ^ 8 := Nat.mul_comm _ _
 
+/-- Little-endian byte lists of the same length and the same value are equal. -/
+theorem fromBytes'_inj : ∀ (xs ys : List UInt8), xs.length = ys.length →
+    fromBytes' xs = fromBytes' ys → xs = ys
+  | [], [], _, _ => rfl
+  | x :: xs, y :: ys, hl, h => by
+    simp only [fromBytes'] at h
+    have hx : x.toFin.val < 2 ^ 8 := x.toFin.isLt
+    have hy : y.toFin.val < 2 ^ 8 := y.toFin.isLt
+    have h1 : x.toFin.val = y.toFin.val := by omega
+    have h2 : fromBytes' xs = fromBytes' ys := by omega
+    rw [fromBytes'_inj xs ys (by simpa using hl) h2]
+    congr 1
+    exact UInt8.toFin_inj.mp (Fin.ext h1)
+
+/-- `beBytes len` only depends on `n` modulo `256 ^ len`. -/
+theorem beBytes_mod (len n : Nat) : beBytes len (n % 256 ^ len) = beBytes len n := by
+  have := fromBytes'_inj (beBytes len (n % 256 ^ len)).reverse (beBytes len n).reverse (by simp)
+    (by rw [fromBytes'_reverse_beBytes, fromBytes'_reverse_beBytes, Nat.mod_mod])
+  simpa using this
+
 /-- `readBytes` within bounds is a slice of the underlying list. -/
 theorem readBytes_mk (l : List UInt8) (s k : Nat) (h : s + k ≤ l.length) (hs : s < 2 ^ 64)
     (hk : k < 2 ^ 64) : (ByteArray.mk l.toArray).readBytes s k = ByteArray.mk ((l.drop s).take k).toArray := by

@@ -14,8 +14,11 @@ Enough about EVMYulLean's memory for two patterns of `solc`'s output.
   in that form (`write_words_0`, `write_words_32`), so `keccak256(0, 64)` hashes exactly `k` and `p`
   (`read_words_64`). The writes at 0 and 32 land inside memory that already exists.
 
-Not covered: writes of other lengths (`mstore8`, `calldatacopy`, ...), and 32-byte writes into
-memory that is not in one of the two shapes above.
+For any other memory, `mstore_toList` gives the bytes after `mstore(p, v)` as lists: the old bytes
+(padded with zeros up to `p` if memory is shorter) with bytes `p` to `p + 32` replaced by `v`'s
+big-endian bytes. `solc`'s panic, `mstore(4, code)`, writes across a word boundary this way.
+
+Not covered: writes of other lengths (`mstore8`, `calldatacopy`, ...).
 
 EVMYulLean keeps the byte conversion `toBytes'` and its round-trip lemma private, so they are opened
 here with `open private`.
@@ -145,6 +148,58 @@ theorem toByteArray_zero : (UInt256.ofNat 0).toByteArray = ffi.ByteArray.zeroesN
 /-- `mstore(p, v)` writes `v`'s 32 bytes at `p`. -/
 theorem mstore_memory_eq (ms : MachineState) (p v : UInt256) :
     (ms.mstore p v).memory = v.toByteArray.write 0 ms.memory p.toNat 32 := rfl
+
+/-- A word's 32 bytes are its big-endian bytes, as in the ABI encoding (`Ratsol.Abi.beBytes`). -/
+theorem toByteArray_toList_beBytes (v : UInt256) :
+    v.toByteArray.data.toList = Ratsol.Abi.beBytes 32 v.toNat := by
+  have hl : v.toByteArray.data.toList.length = 32 := by
+    rw [Array.length_toList]; exact size_toByteArray v
+  have hlt := Ratsol.Abi.fromBytes'_lt v.toByteArray.data.toList.reverse
+  rw [List.length_reverse, hl] at hlt
+  have hval : fromBytes' v.toByteArray.data.toList.reverse = v.toNat := by
+    have h := congrArg UInt256.toNat (uInt256OfByteArray_toByteArray v)
+    rw [← h]
+    show _ = (UInt256.ofNat (fromBytes' v.toByteArray.data.toList.reverse)).toNat
+    rw [Ratsol.UInt256.toNat_ofNat, Nat.mod_eq_of_lt hlt]
+  have := Ratsol.Abi.fromBytes'_inj v.toByteArray.data.toList.reverse
+    (Ratsol.Abi.beBytes 32 v.toNat).reverse
+    (by rw [List.length_reverse, List.length_reverse, hl, Ratsol.Abi.length_beBytes])
+    (by rw [hval, Ratsol.Abi.fromBytes'_reverse_beBytes, Nat.mod_eq_of_lt]; exact v.val.isLt)
+  simpa using this
+
+/-- Writing a 32-byte word at `addr`, at any position: memory is padded with zeros up to `addr` if
+it is shorter, then bytes `addr` to `addr + 32` are replaced. -/
+theorem write_word_toList (src dest : ByteArray) (addr : Nat) (hs : src.size = 32) :
+    (src.write 0 dest addr 32).data.toList
+      = (dest.data.toList ++ List.replicate (addr - dest.size) 0).take addr ++ src.data.toList
+        ++ (dest.data.toList ++ List.replicate (addr - dest.size) 0).drop (addr + 32) := by
+  obtain ⟨⟨ls⟩⟩ := src; obtain ⟨⟨ld⟩⟩ := dest
+  simp only [ByteArray.size, List.size_toArray] at hs
+  unfold ByteArray.write
+  simp only [ByteArray.size, ByteArray.copySlice, ffi.ByteArray.zeroesNat, ByteArray.data_append,
+    List.size_toArray, Array.size_append, hs, show (32 : Nat) ≠ 0 by decide, ite_false,
+    show ¬ (0 ≥ 32) by decide]
+  simp [List.take_of_length_le, hs]
+  by_cases h : addr ≤ ld.length
+  · have e1 : addr - ld.length = 0 := by omega
+    simp only [e1, List.replicate_zero, List.append_nil, List.nil_append, Nat.zero_sub, Nat.add_zero]
+    rw [List.take_of_length_le (l := List.drop (addr + 32) ld) (by simp)]
+  · have e1 : (ld ++ List.replicate (addr - ld.length) 0).length = addr := by simp; omega
+    have e2 : addr - ld.length - (addr + 32 - ld.length) = 0 := by omega
+    rw [List.take_of_length_le (l := ld) (by omega),
+      List.take_of_length_le (l := ld ++ List.replicate (addr - ld.length) 0) (by omega),
+      List.drop_eq_nil_of_le (show ld.length ≤ addr + 32 by omega),
+      List.drop_eq_nil_of_le (show (ld ++ List.replicate (addr - ld.length) 0).length ≤ addr + 32 by
+        omega), e2]
+    simp
+
+/-- The bytes of memory after `mstore(p, v)`, for any memory. -/
+theorem mstore_toList (ms : MachineState) (p v : UInt256) :
+    (ms.mstore p v).memory.data.toList
+      = (ms.memory.data.toList ++ List.replicate (p.toNat - ms.memory.size) 0).take p.toNat
+        ++ Ratsol.Abi.beBytes 32 v.toNat
+        ++ (ms.memory.data.toList ++ List.replicate (p.toNat - ms.memory.size) 0).drop (p.toNat + 32) := by
+  rw [mstore_memory_eq, write_word_toList _ _ _ (size_toByteArray v), toByteArray_toList_beBytes]
 
 /-- `keccak256(p, s)` hashes `s` bytes of memory from `p`. -/
 theorem keccak256_fst (ms : MachineState) (p s : UInt256) :
