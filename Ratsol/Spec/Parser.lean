@@ -42,7 +42,8 @@ namespace Ratsol.Spec.Parser
 open Ratsol.Abi Ratsol.Spec.Syntax Ratsol.Spec.Lexer
 open Ratsol.Yul.Lexer (Error)
 
-/-- Words that cannot be used as names. -/
+/-- Words that cannot be used as names of parameters, `forall` variables or contracts. A function's
+name may be one of them. -/
 def keywords : List String :=
   ["spec", "function", "returns", "requires", "reverts_if", "ensures", "forall", "old", "type", "msg",
     "result", "true", "false"]
@@ -100,6 +101,12 @@ def ident : P String
   | ⟨.ident n, p⟩ :: ts =>
     if n ∈ keywords then .error ⟨p, s!"expected a name, found the keyword '{n}'"⟩
     else .ok (n, ts)
+  | ts => fail eof "a name" ts
+
+/-- Any name, keywords included: a function's name is only looked up among the contract's functions,
+so a contract whose getter is called `result`, for example, can still be specified. -/
+def anyName : P String
+  | ⟨.ident n, _⟩ :: ts => .ok (n, ts)
   | ts => fail eof "a name" ts
 
 /-- A type: `uintN` (`uint` is `uint256`), `address` or `bool`. -/
@@ -239,7 +246,7 @@ def functions : Nat → P (List Function)
   | fuel + 1, ts =>
     match ts with
     | ⟨.ident "function", p⟩ :: ts => do
-      let (name, ts) ← ident eof ts
+      let (name, ts) ← anyName eof ts
       let ((), ts) ← symbol eof "(" ts
       let (ps, ts) ← match ts with
         | ⟨.sym ")", _⟩ :: _ => pure ([], ts)

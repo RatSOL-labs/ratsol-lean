@@ -38,6 +38,9 @@ example : parse "spec C { }" = .ok ⟨"C", 5, []⟩ := by decide
 example : parse "spec C { function f(bool b, uint8 x) { requires b; } }" =
     .ok ⟨"C", 5, [⟨"f", [⟨.bool, "b"⟩, ⟨.uint 8, "x"⟩], none, [⟨.requires, n "b", 39⟩], 9⟩]⟩ := by decide
 
+-- A function may be named like a keyword (a getter `result()`, say); a parameter may not (below).
+example : parse "spec C { function result() { } }" = .ok ⟨"C", 5, [⟨"result", [], none, [], 9⟩]⟩ := by decide
+
 -- Precedence: `*` over `+` over comparisons over `==` over `&&` over `||` over `?:` over `==>`.
 example : expr "a + b * c < d == e && f || g" = .ok
     (.bin .or (.bin .and (.bin .eq (.bin .lt (.bin .add (n "a") (.bin .mul (n "b") (n "c"))) (n "d"))
@@ -77,8 +80,8 @@ example : parse "spec C { function f() { ensures old == 1; } }" =
     .error "line 1, column 37: expected '(', found '=='" := by decide
 example : parse "spec C { function f() { ensures msg.data; } }" =
     .error "line 1, column 33: expected msg.sender or msg.value" := by decide
-example : parse "spec C { function result() { } }" =
-    .error "line 1, column 19: expected a name, found the keyword 'result'" := by decide
+example : parse "spec C { function f(uint8 old) { } }" =
+    .error "line 1, column 27: expected a name, found the keyword 'old'" := by decide
 example : parse "spec C { function f() { assert x; } }" =
     .error "line 1, column 25: expected '}', found 'assert'" := by decide
 example : parse "spec C { } spec D { }" =
