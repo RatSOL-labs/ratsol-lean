@@ -2,9 +2,9 @@ import EvmYul.MachineStateOps
 import Ratsol.Abi.Calldata
 
 /-!
-# Memory: `mstore`, `return` and `keccak256`
+# Memory: `mstore`, `mload`, `return` and `keccak256`
 
-Enough about EVMYulLean's memory for two patterns of `solc`'s output.
+Enough about EVMYulLean's memory for three patterns of `solc`'s output.
 
 - `mstore(p, v)` followed by `return(p, 32)`, when each `mstore` writes at or past the current end
   of memory (as in Owner's getter, which starts from empty memory): the 32 returned bytes are
@@ -13,6 +13,8 @@ Enough about EVMYulLean's memory for two patterns of `solc`'s output.
   `mstore(32, p)` and `keccak256(0, 64)`. Memory then holds three words, and the lemmas below keep it
   in that form (`write_words_0`, `write_words_32`), so `keccak256(0, 64)` hashes exactly `k` and `p`
   (`read_words_64`). The writes at 0 and 32 land inside memory that already exists.
+- The free memory pointer: after that first `mstore(64, x)` on empty memory, `mload(64)` reads `x`
+  (`lookupMemory_free_pointer`). Getters such as Tally's `total()` write their result there.
 
 For any other memory, `mstore_toList` gives the bytes after `mstore(p, v)` as lists: the old bytes
 (padded with zeros up to `p` if memory is shorter) with bytes `p` to `p + 32` replaced by `v`'s
@@ -239,5 +241,58 @@ theorem read_words_64 (a b c : UInt256) :
       = a.toByteArray ++ b.toByteArray :=
   readWithPadding_prefix _ _ 64 (by rw [ByteArray.size_append, size_toByteArray, size_toByteArray])
     (by decide)
+
+/-! ## `mload` of the free memory pointer -/
+
+theorem toList_loop (bs : ByteArray) : ∀ (k i : Nat) (r : List UInt8), bs.size - i = k → i ≤ bs.size →
+    ByteArray.toList.loop bs i r = r.reverse ++ bs.data.toList.drop i
+  | 0, i, r, hk, hi => by
+    rw [ByteArray.toList.loop]
+    have h : ¬ i < bs.size := by omega
+    have h' : bs.data.toList.length ≤ i := by rw [Array.length_toList]; show bs.size ≤ i; omega
+    simp [h, List.drop_eq_nil_of_le h']
+  | k + 1, i, r, hk, hi => by
+    rw [ByteArray.toList.loop]
+    have h : i < bs.size := by omega
+    have h' : i < bs.data.toList.length := by rw [Array.length_toList]; exact h
+    simp only [h, ite_true]
+    rw [toList_loop bs k (i + 1) _ (by omega) (by omega), List.drop_eq_getElem_cons h']
+    simp [ByteArray.get!, h]
+
+/-- `ByteArray.toList`, which `fromByteArrayBigEndian` uses, is the list of the bytes. -/
+theorem toList_eq_data (bs : ByteArray) : bs.toList = bs.data.toList := by
+  show ByteArray.toList.loop bs 0 [] = _
+  simpa using toList_loop bs _ 0 [] rfl (Nat.zero_le _)
+
+/-- Reading a word's bytes big-endian gives the word back. -/
+theorem fromByteArrayBigEndian_toByteArray (v : UInt256) :
+    UInt256.ofNat (fromByteArrayBigEndian v.toByteArray) = v := by
+  rw [fromByteArrayBigEndian, fromBytesBigEndian, Function.comp_apply, toList_eq_data]
+  exact uInt256OfByteArray_toByteArray v
+
+/-- `mstore` makes the active memory cover the written word. -/
+theorem mstore_activeWords (ms : MachineState) (p v : UInt256) :
+    (ms.mstore p v).activeWords = .ofNat (MachineState.M ms.activeWords.toNat p.toNat 32) := rfl
+
+/-- `solc`'s free memory pointer: every call starts with `mstore(64, x)` on empty memory, and a later
+`mload(64)` (with no other memory operation in between) reads `x` back. -/
+theorem lookupMemory_free_pointer (ms : MachineState) (x : UInt256) (hm : ms.memory = .mk #[])
+    (ha : ms.activeWords = .ofNat 0) : (ms.mstore (.ofNat 64) x).lookupMemory (.ofNat 64) = x := by
+  have hmem : (ms.mstore (.ofNat 64) x).memory
+      = (UInt256.ofNat 0).toByteArray ++ (UInt256.ofNat 0).toByteArray ++ x.toByteArray := by
+    rw [mstore_memory_eq, hm]; exact write_empty_64 x
+  have hact : (ms.mstore (.ofNat 64) x).activeWords = .ofNat 3 := by
+    rw [mstore_activeWords, ha]; rfl
+  have h64 : ((UInt256.ofNat 0).toByteArray ++ (UInt256.ofNat 0).toByteArray).size = 64 := by
+    simp [ByteArray.size_append, size_toByteArray]
+  unfold MachineState.lookupMemory
+  rw [hmem, hact]
+  split
+  · next h =>
+    rw [ByteArray.size_append, h64, size_toByteArray] at h
+    exact absurd h (by decide)
+  · dsimp only
+    rw [show (UInt256.ofNat 64).toNat = 64 from rfl, readWithPadding_append _ _ 64 h64 (size_toByteArray x)]
+    exact fromByteArrayBigEndian_toByteArray x
 
 end Ratsol.Yul

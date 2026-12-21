@@ -35,6 +35,12 @@ open EvmYul EvmYul.Operation
     Yul.executionEnvOp (.ofNat ∘ ByteArray.size ∘ ExecutionEnv.calldata) := rfl
 @[simp] theorem step_MSTORE : step (τ := .Yul) MSTORE none =
     Yul.binaryMachineStateOp MachineState.mstore := rfl
+@[simp] theorem step_MLOAD : step (τ := .Yul) MLOAD none = λ s lits ↦
+    match lits with
+    | [a] =>
+      let (v, ms) := s.toSharedState.toMachineState.mload a
+      .ok (s.setMachineState ms, some v)
+    | _ => .error .InvalidArguments := rfl
 @[simp] theorem step_KECCAK256 : step (τ := .Yul) KECCAK256 none =
     Yul.binaryMachineStateOp' MachineState.keccak256 := rfl
 @[simp] theorem step_SLOAD : step (τ := .Yul) SLOAD none = Yul.unaryStateOp EvmYul.State.sload := rfl
