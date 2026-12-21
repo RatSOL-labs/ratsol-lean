@@ -3,7 +3,7 @@ import Ratsol.Abi.Types
 /-!
 # Specification syntax
 
-A specification file (`.spec`) states, for some functions of one contract, when a call reverts and
+A specification file (`.spec`) states, for each function of one contract, when a call reverts and
 what holds after a call that does not:
 
 ```

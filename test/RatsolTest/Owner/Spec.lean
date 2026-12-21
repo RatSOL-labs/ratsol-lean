@@ -15,7 +15,7 @@ these are exactly the statements written out below (`ownerSpec_translate`, `kern
 - `ownerGetterStatement`: `owner()` reverts exactly when `msg.value ≠ 0`, and otherwise returns the
   stored owner, one word, and leaves the owner as it was.
 
-Both are proved from the theorems of `Dispatcher.lean`, with no new symbolic execution
+Both are proved from the theorems of `Dispatcher.lean`, with no symbolic execution in this file
 (`setOwner_meets`, `ownerGetter_meets`), so `ownerCode` meets the specification (`owner_meets`). The
 owner in the specification is the low 20 bytes of slot 0, the field the layout rule gives `owner`;
 `storedOwner_val` shows it is the address the theorems call `storedOwner`.
