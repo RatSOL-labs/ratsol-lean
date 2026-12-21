@@ -111,4 +111,22 @@ theorem write_high {w : Nat} (hw : w < 2 ^ 256) (x : Nat) :
   simp only [Nat.reducePow, Nat.reduceSub, Nat.reduceXor] at this
   exact this
 
+/-- `or(and(w, not(shl(160, 255))), and(shl(160, 1), shl(160, 255)))` writes `frozen := true`. -/
+theorem write_frozen_true {w : Nat} (hw : w < 2 ^ 256) :
+    (w &&& 115792089237316195423570984636004990333889740523700931696805413995650331181055)
+      ||| 1461501637330902918203684832716283019655932542976 = setBits w 160 8 1 := by
+  have := and_or_shiftLeft hw (off := 160) (width := 8) (v := 1) (by decide) (by decide)
+  simp only [Nat.reducePow, Nat.reduceSub, Nat.reduceShiftLeft, Nat.reduceXor] at this
+  exact this
+
+/-- `or(and(w, not(shl(160, 255))), and(shl(160, 0), shl(160, 255)))` writes `frozen := false`; the
+second operand is 0. -/
+theorem write_frozen_false {w : Nat} (hw : w < 2 ^ 256) :
+    w &&& 115792089237316195423570984636004990333889740523700931696805413995650331181055
+      = setBits w 160 8 0 := by
+  have := and_or_shiftLeft hw (off := 160) (width := 8) (v := 0) (by decide) (by decide)
+  simp only [Nat.reducePow, Nat.reduceSub, Nat.reduceShiftLeft, Nat.reduceXor, Nat.zero_shiftLeft,
+    Nat.or_zero] at this
+  exact this
+
 end RatsolTest.Range
