@@ -15,8 +15,9 @@ these are exactly the statements written out below (`ownerSpec_translate`, `kern
 - `ownerGetterStatement`: `owner()` reverts exactly when `msg.value ≠ 0`, and otherwise returns the
   stored owner, one word, and leaves the owner as it was.
 
-Both are proved by symbolic execution in `VC.lean` (`setOwnerAuto`, `ownerGetterAuto`), which
-also proves that `ownerCode` meets the specification (`owner_meets`). The owner in the specification
+Both are proved by symbolic execution in `VC.lean` (`setOwnerAuto`, `ownerGetterAuto`). There,
+`ownerCode` meets the specification by `vc_meets` (`owner_meets`), which states the same theorems
+from the specification itself rather than from these definitions. The owner in the specification
 is the low 20 bytes of slot 0, the field the layout rule gives `owner`.
 
 Control: `ownerBuggy_fails` proves that `OwnerBuggy` does not meet the same specification. With the
