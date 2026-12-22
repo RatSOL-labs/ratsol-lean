@@ -94,9 +94,6 @@ theorem value_ne_zero {v : UInt256} (h : (v.toNat : Int) ≠ 0) : v ≠ .ofNat 0
 theorem value_eq_zero {v : UInt256} (h : ¬(v.toNat : Int) ≠ 0) : v = ⟨0⟩ :=
   (toNat_eq_zero_iff v).1 (by omega)
 
-/-- An address is determined by its number. -/
-theorem addr_eq_of_val {a b : AccountAddress} (h : a.val = b.val) : a = b := Fin.ext h
-
 /-- A number below `2^256`, as a word and back. -/
 theorem toNat_ofNat_lt {n : Nat} (h : n < 2 ^ 256) : (UInt256.ofNat n).toNat = n := by
   rw [Ratsol.UInt256.toNat_ofNat, Nat.mod_eq_of_lt h]
@@ -137,11 +134,5 @@ theorem not_meets_of_translate {i : Interface} {code : Ast.YulContract} {text : 
 /-- An address is determined by its number, as the specification compares them. -/
 theorem addrOf_ne {b : Nat} (hb : b < 2 ^ 160) {a : AccountAddress} (h : (b : Int) ≠ a.val) : addrOf b hb ≠ a :=
   fun he => h (by rw [← he]; rfl)
-
-/-- The number of the address `ofUInt256 n`, for `n` below `2^160`. -/
-theorem ofUInt256_ofNat_val {n : Nat} (hn : n < 2 ^ 160) : (AccountAddress.ofUInt256 (.ofNat n)).val = n := by
-  have hA : AccountAddress.size = 2 ^ 160 := by decide
-  rw [AccountAddress.ofUInt256, Fin.val_ofNat, hA, Nat.mod_mod, Ratsol.UInt256.val_ofNat,
-    Nat.mod_eq_of_lt (show n < 2 ^ 256 by omega), Nat.mod_eq_of_lt hn]
 
 end Ratsol.Spec

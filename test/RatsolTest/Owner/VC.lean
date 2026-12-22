@@ -7,8 +7,8 @@ import Ratsol.Axioms
 
 The statements of `Spec.lean`, proved by `vc_loop` with no reasoning specific to Owner: the proof
 brings the value into `ofNat` form, unfolds the statement's definitions, adds the code equations and
-runs the loop, in each direction of each statement (`setOwnerAuto`, `ownerGetterAuto`). `Spec.lean`
-proves the same from the hand-written theorems of `Dispatcher.lean`.
+runs the loop, in each direction of each statement (`setOwnerAuto`, `ownerGetterAuto`). With them,
+`ownerCode` meets `Owner.spec` (`owner_meets`).
 
 Control: on `OwnerBuggy`, which has no access check, the same proof of `setOwner`'s revert direction
 does not close (a caller other than the owner is not reverted).
@@ -88,6 +88,15 @@ theorem ownerGetterAuto : ownerGetterStatement ownerCode := fun σ caller value 
   ⟨ownerGetterRevertsAuto σ caller value, ownerGetterSucceedsAuto σ caller value⟩
 
 #assert_proved ownerGetterAuto
+
+set_option maxRecDepth 100000 in
+/-- `ownerCode` meets `Owner.spec`. -/
+theorem owner_meets : Meets interface ownerCode ownerSpec :=
+  meets_of_translate (ownerSpec_translate ownerCode) (by
+    simp only [List.mem_cons, List.not_mem_nil, or_false, forall_eq_or_imp, forall_eq]
+    exact ⟨setOwnerAuto, ownerGetterAuto⟩)
+
+#assert_proved owner_meets
 
 -- the mutant: the same proof runs without error and leaves a goal open
 set_option linter.unusedTactic false in
