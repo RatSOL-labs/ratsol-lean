@@ -122,8 +122,9 @@ elab "vc_split_hyp_ifs" : tactic => do
 /-- Closes a goal with no execution left: the goal is already closed, or follows by arithmetic once
     words are numbers, masks are arithmetic, mapping slots are compared by their keys and the `if`s
     of the hypotheses are split. The hypotheses are rewritten with `vc_hyp_disch`, the goal then with
-    `vc_disch`. Like `vc_simp`, its rewrites keep a proof step for `rfl` lemmas such as `toNat_ofNat`,
-    so the kernel does not have to unfold arithmetic. -/
+    `vc_disch`, which also drops the `True` and `False` that the rewrites leave in it (`vc_omega`
+    does not read `¬True ↔ p`). Like `vc_simp`, its rewrites keep a proof step for `rfl` lemmas such
+    as `toNat_ofNat`, so the kernel does not have to unfold arithmetic. -/
 syntax "vc_leaf" : tactic
 macro_rules | `(tactic| vc_leaf) => `(tactic| first
   | done
@@ -138,7 +139,8 @@ macro_rules | `(tactic| vc_leaf) => `(tactic| first
          Nat.shiftRight_eq_div_pow, Nat.shiftLeft_eq, Nat.mod_mod_of_dvd, Int.toNat_natCast, and_true,
          true_and] at *
          <;> (try simp (config := { implicitDefEqProofs := false }) (disch := vc_disch) only
-           [Nat.mod_eq_of_lt, eq_self_iff_true, and_true, true_and])
+           [Nat.mod_eq_of_lt, eq_self_iff_true, and_true, true_and, not_true_eq_false,
+           not_false_eq_true, false_iff, iff_false, true_iff, iff_true])
          <;> vc_mapping_simp <;> vc_split_hyp_ifs <;> vc_omega)
      | (vc_mapping_simp; vc_split_hyp_ifs <;> vc_omega)))
 

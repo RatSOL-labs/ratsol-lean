@@ -109,6 +109,13 @@ example (x : Nat) :
       = (EvmYul.UInt256.ofNat res).toByteArray ∧ (res : Int) = (x : Int) % 2 ^ 160 := by
   vc_leaf
 
+-- a returned bool: the word is 0, and the statement says that it is 0 exactly when the stored byte
+-- is (`¬0 = 0 ↔ …` becomes `¬True ↔ …` on the way)
+example (w : Nat) (hw : w / 1461501637330902918203684832716283019655932542976 % 256 = 0) :
+    ∃ res, res < 2 ∧ (EvmYul.UInt256.ofNat 0).toByteArray = (EvmYul.UInt256.ofNat res).toByteArray ∧
+      (¬res = 0 ↔ ¬(w : Int) / 1461501637330902918203684832716283019655932542976 % 256 = 0) := by
+  vc_leaf
+
 -- not when the word can be above the bound
 set_option linter.unusedTactic false in
 example : True := by
