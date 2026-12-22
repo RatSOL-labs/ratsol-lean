@@ -28,6 +28,16 @@ by an `rfl` lemma too. Without it, `simp` replaces `(UInt256.ofNat x).toNat` by 
 (`Ratsol.UInt256.toNat_ofNat`) with no proof, the kernel has to see that the two are equal by
 itself, and when `x` is a symbolic product such as `w * 2 ^ 160` it unfolds the multiplication one
 successor at a time: the check of a proof that `simp` built in one second runs out of memory.
+
+Matches: with `iota` on, `simp` first tries to reduce a `match` by evaluating its discriminants to
+constructors, and leaves no proof for that step. `simp` also simplifies the alternatives of a match
+ahead of time, so the alternative taken can already be the code after it, executed up to the next
+`if`. Both sides of such a step can then be the same matcher of the interpreter (the one that runs
+the rest of a block) applied to different discriminants, and the kernel, which compares their
+arguments first, ends up evaluating the condition of that `if` on symbolic words: in `Range`, after
+a packed field is written in one branch of an `if`/`else` and read back by the `assert`, the check
+ran out of memory. So `vc_simp` turns `iota` off and reduces matches with `matchEqn`: the
+discriminants first, then the matcher's equation for the alternative, each step with a proof.
 -/
 
 namespace Ratsol.VC
@@ -76,11 +86,28 @@ simproc_decl pushMatch (_) := fun e => do
     return .done { expr := f.beta #[r.expr], proof? := some (← mkCongrArg f (← r.getProof)) }
   return .continue
 
+/-- At a `match`: simplify the discriminants, then take the alternative by the matcher's equation,
+    each with a proof step. This is what `simp` does with `iota` on, minus its first attempt, which
+    reduces the match by evaluating the discriminants and leaves no proof (see the module
+    docstring). `vc_simp` turns `iota` off and uses this instead. -/
+simproc_decl matchEqn (_) := fun e => do
+  unless e.isApp do return .continue
+  let .const name _ := e.getAppFn | return .continue
+  let some info ← getMatcherInfo? name | return .continue
+  if let some r ← Simp.simpMatchDiscrs? info e then return .visit r
+  Simp.simpMatchCore name e
+
 /-- A comparison of two words chosen by the same condition, as a condition on numbers. -/
 theorem ite_ofNat_eq_ofNat (p : Prop) [Decidable p] (a b c : Nat) :
     ((if p then EvmYul.UInt256.ofNat a else EvmYul.UInt256.ofNat b) = EvmYul.UInt256.ofNat c)
       = if p then a % 2 ^ 256 = c % 2 ^ 256 else b % 2 ^ 256 = c % 2 ^ 256 := by
   by_cases h : p <;> simp [h]
+
+/-- `eq(a, b)` with `b` chosen by a condition, as in `solc`'s check that a `bool` argument is clean
+    (`eq(x, iszero(iszero(x)))`): compare in each branch, where `eq_ofNat` evaluates it. -/
+theorem eq_ite (p : Prop) [Decidable p] (a b c : EvmYul.UInt256) :
+    a.eq (if p then b else c) = if p then a.eq b else a.eq c := by
+  split <;> rfl
 
 /-- A condition that `simp` leaves as `if p then True else False`. -/
 theorem ite_true_false (p : Prop) [Decidable p] : (if p then True else False) = p := by
@@ -119,9 +146,9 @@ syntax (name := vcSimp) "vc_simp" " [" Lean.Parser.Tactic.simpArg,* "]" : tactic
 macro_rules
   | `(tactic| vc_simp []) => `(tactic| vc_simp [Option.option])
   | `(tactic| vc_simp [$extra,*]) => `(tactic|
-      yul_exec_core (config := { maxSteps := 2000000, implicitDefEqProofs := false })
+      yul_exec_core (config := { maxSteps := 2000000, implicitDefEqProofs := false, iota := false })
         (disch := vc_simp_disch)
-        [$extra,*, ↓Ratsol.VC.stopIte, ↓Ratsol.VC.pushMatch,
+        [$extra,*, ↓Ratsol.VC.stopIte, ↓Ratsol.VC.pushMatch, ↓Ratsol.VC.matchEqn,
         Ratsol.Yul.mstore_memory_eq, Ratsol.Yul.keccak256_fst, Ratsol.Yul.keccak256_memory,
         Ratsol.Yul.write_empty_64, Ratsol.Yul.write_words_0, Ratsol.Yul.write_words_32,
         Ratsol.Yul.read_words_64, Ratsol.Yul.return_word_at_128, Ratsol.Yul.mload_fst,
@@ -130,7 +157,8 @@ macro_rules
         Ratsol.Layout.mappingSlot_fold,
         Ratsol.Spec.getD_find?_eq_slotWord, Ratsol.Spec.slotWord_updateStorage,
         Ratsol.VC.slotWord_mod, Ratsol.VC.addr_val_mod, Ratsol.VC.mod_addr_of_lt, Ratsol.VC.andMask,
-        Ratsol.VC.ite_ofNat_eq_ofNat, Ratsol.VC.ite_true_false, Ratsol.VC.ite_false_true,
+        Ratsol.VC.eq_ite, Ratsol.VC.ite_ofNat_eq_ofNat, Ratsol.VC.ite_true_false,
+        Ratsol.VC.ite_false_true,
         Nat.shiftRight_eq_div_pow, Nat.shiftLeft_eq, Nat.div_one, Nat.mul_one, Nat.mod_mod_of_dvd])
 
 end Ratsol.VC

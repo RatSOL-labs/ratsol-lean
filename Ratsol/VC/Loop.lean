@@ -86,7 +86,8 @@ partial def findIteCond (e : Expr) : Option Expr :=
 /-- Splits the main goal on the condition of each `if` in a hypothesis (other than the code
     equations), and simplifies the hypothesis in each case, until no such `if` is left or `fuel`
     splits are made. A specification's conditional expression (`c ? a : b`) becomes such an `if`, and
-    `vc_omega` does not see inside one. -/
+    `vc_omega` does not see inside one. A case whose hypothesis becomes `¬True`, such as
+    `¬(if f = 0 then w else v) = w` when `f = 0`, is closed. -/
 partial def splitHypIfs (fuel : Nat) : TacticM Unit := do
   if fuel = 0 then return
   let g ← getMainGoal
@@ -107,7 +108,7 @@ partial def splitHypIfs (fuel : Nat) : TacticM Unit := do
   for (g, thm) in [(a.mvarId, ``ite_eq_left), (b.mvarId, ``ite_eq_right)] do
     setGoals [g]
     let pf ← `(($(mkIdent thm) $(mkIdent `vc_if)))
-    evalTactic (← `(tactic| simp only [$pf:term] at $(mkIdent h):ident))
+    evalTactic (← `(tactic| simp only [$pf:term, not_true_eq_false] at $(mkIdent h):ident))
     if (← getGoals).isEmpty then continue
     splitHypIfs (fuel - 1)
     rest := rest ++ (← getGoals)
@@ -121,8 +122,9 @@ elab "vc_split_hyp_ifs" : tactic => do
 /-- Closes a goal with no execution left: the goal is already closed, or follows by arithmetic once
     words are numbers, masks are arithmetic, mapping slots are compared by their keys and the `if`s
     of the hypotheses are split. The hypotheses are rewritten with `vc_hyp_disch`, the goal then with
-    `vc_disch`. Like `vc_simp`, its rewrites keep a proof step for `rfl` lemmas such as `toNat_ofNat`,
-    so the kernel does not have to unfold arithmetic. -/
+    `vc_disch`, which also drops the `True` and `False` that the rewrites leave in it (`vc_omega`
+    does not read `¬True ↔ p`). Like `vc_simp`, its rewrites keep a proof step for `rfl` lemmas such
+    as `toNat_ofNat`, so the kernel does not have to unfold arithmetic. -/
 syntax "vc_leaf" : tactic
 macro_rules | `(tactic| vc_leaf) => `(tactic| first
   | done
@@ -137,7 +139,8 @@ macro_rules | `(tactic| vc_leaf) => `(tactic| first
          Nat.shiftRight_eq_div_pow, Nat.shiftLeft_eq, Nat.mod_mod_of_dvd, Int.toNat_natCast, and_true,
          true_and] at *
          <;> (try simp (config := { implicitDefEqProofs := false }) (disch := vc_disch) only
-           [Nat.mod_eq_of_lt, eq_self_iff_true, and_true, true_and])
+           [Nat.mod_eq_of_lt, eq_self_iff_true, and_true, true_and, not_true_eq_false,
+           not_false_eq_true, false_iff, iff_false, true_iff, iff_true])
          <;> vc_mapping_simp <;> vc_split_hyp_ifs <;> vc_omega)
      | (vc_mapping_simp; vc_split_hyp_ifs <;> vc_omega)))
 

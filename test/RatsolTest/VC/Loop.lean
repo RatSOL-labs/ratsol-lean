@@ -65,8 +65,36 @@ example (x : Nat) (hx : x < 7) :
     (if x = x % 7 then (Except.ok 1 : Except Nat Nat) else Except.ok 2) = Except.ok 1 := by
   vc_loop
 
+-- `solc`'s check that a `bool` argument is clean, `iszero(eq(f, iszero(iszero(f))))`: the word
+-- compared with is chosen by `f = 0`, and the check passes for `f < 2`
+example (f : Nat) (hf : f < 2) :
+    (if ¬((EvmYul.UInt256.ofNat f).eq (EvmYul.UInt256.ofNat f).isZero.isZero).isZero
+        = EvmYul.UInt256.ofNat 0
+      then (Except.error 0 : Except Nat Nat) else Except.ok 1) = Except.ok 1 := by
+  vc_loop
+
+-- but not for any word
+set_option linter.unusedTactic false in
+example : True := by
+  leaves_goal (∀ f : Nat,
+      (if ¬((EvmYul.UInt256.ofNat f).eq (EvmYul.UInt256.ofNat f).isZero.isZero).isZero
+          = EvmYul.UInt256.ofNat 0
+        then (Except.error 0 : Except Nat Nat) else Except.ok 1) = Except.ok 1) by
+    intro f
+    vc_loop
+  trivial
+
 -- a conditional expression in a hypothesis, as a specification's `c ? a : b`: split into its cases
 example (x c : Nat) (hx : x ≤ 5) (hc : c ≤ 5) (h : 10 < if x < c then x else c) : False := by
+  vc_leaf
+
+-- an `if` in a hypothesis whose case gives `¬w = w` closes that case: here `solc`'s check that a
+-- `bool` argument is clean, failed, for an argument below 2
+example (f : Nat) (hf : f < 2)
+    (h : ¬(if f = 0 then (if f = 0 then EvmYul.UInt256.ofNat 0 else EvmYul.UInt256.ofNat 1)
+      else if f = 1 then EvmYul.UInt256.ofNat 0 else EvmYul.UInt256.ofNat 1)
+        = EvmYul.UInt256.ofNat 0) :
+    False := by
   vc_leaf
 
 -- a branch condition is not rewritten with a side condition that only follows from itself: here
@@ -79,6 +107,13 @@ example (a b : Nat) (ha : a < 2 ^ 256) (hb : b < 2 ^ 256) (vc_0 : ¬(a + b) % 2 
 example (x : Nat) :
     ∃ res, res < 2 ^ 160 ∧ (EvmYul.UInt256.ofNat (x % 2 ^ 160)).toByteArray
       = (EvmYul.UInt256.ofNat res).toByteArray ∧ (res : Int) = (x : Int) % 2 ^ 160 := by
+  vc_leaf
+
+-- a returned bool: the word is 0, and the statement says that it is 0 exactly when the stored byte
+-- is (`¬0 = 0 ↔ …` becomes `¬True ↔ …` on the way)
+example (w : Nat) (hw : w / 1461501637330902918203684832716283019655932542976 % 256 = 0) :
+    ∃ res, res < 2 ∧ (EvmYul.UInt256.ofNat 0).toByteArray = (EvmYul.UInt256.ofNat res).toByteArray ∧
+      (¬res = 0 ↔ ¬(w : Int) / 1461501637330902918203684832716283019655932542976 % 256 = 0) := by
   vc_leaf
 
 -- not when the word can be above the bound

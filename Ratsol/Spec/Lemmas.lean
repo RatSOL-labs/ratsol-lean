@@ -17,13 +17,6 @@ open EvmYul EvmYul.Yul Ratsol.Yul Ratsol.Layout
 /-- The outcome of a call. -/
 abbrev Outcome := Except Yul.Exception (Yul.State × List Literal)
 
-/-- A call with revert data reverted. -/
-theorem callReverted_of_revertData {r : Outcome} {d : ByteArray} (h : revertData r = some d) :
-    callReverted r = true := by
-  rcases r with e | _
-  · cases e <;> simp_all [revertData, callReverted]
-  · simp [revertData] at h
-
 /-- A call that ended with some storage did not revert. -/
 theorem callReverted_of_storageAfter {r : Outcome} {σ : Storage} (h : storageAfter r = some σ) :
     callReverted r = false := by
@@ -52,11 +45,6 @@ theorem slotWord_of_slotAfter {r : Outcome} {σ : Storage} (h : storageAfter r =
     (hk : slotAfter k r = some v) : slotWord σ k = v.toNat := by
   rw [slotWord, slotAfter_eq h hk]
 
-/-- A slot that a theorem keeps is the same after the call as before, as the specification reads it. -/
-theorem slotWord_kept {r : Outcome} {σ σ' : Storage} (hσ' : storageAfter r = some σ') {k : UInt256}
-    (hk : slotAfter k r = some ((σ.find? k).getD (.ofNat 0))) : slotWord σ' k = slotWord σ k :=
-  slotWord_of_slotAfter hσ' hk
-
 theorem slotWord_lt (σ : Storage) (k : UInt256) : slotWord σ k < 2 ^ 256 :=
   ((σ.find? k).getD (.ofNat 0)).val.isLt
 
@@ -73,20 +61,6 @@ theorem getD_find?_eq_slotWord (σ : Storage) (k : UInt256) :
 
 /-- The empty storage reads 0 everywhere. -/
 @[simp] theorem slotWord_empty (k : UInt256) : slotWord ∅ k = 0 := rfl
-
-/-- `msg.value` is 0 exactly when it is the word 0. -/
-theorem toNat_eq_zero_iff (v : UInt256) : v.toNat = 0 ↔ v = .ofNat 0 := by
-  constructor
-  · intro h; exact Ratsol.UInt256.ext' (by rw [Ratsol.UInt256.val_ofNat]; exact h)
-  · rintro rfl; rfl
-
-/-- `msg.value != 0`, as the theorems state it. -/
-theorem value_ne_zero {v : UInt256} (h : (v.toNat : Int) ≠ 0) : v ≠ .ofNat 0 :=
-  fun e => h (by rw [e]; rfl)
-
-/-- `!(msg.value != 0)`: the call has no value, as the theorems write it. -/
-theorem value_eq_zero {v : UInt256} (h : ¬(v.toNat : Int) ≠ 0) : v = ⟨0⟩ :=
-  (toNat_eq_zero_iff v).1 (by omega)
 
 /-- A number below `2^256`, as a word and back. -/
 theorem toNat_ofNat_lt {n : Nat} (h : n < 2 ^ 256) : (UInt256.ofNat n).toNat = n := by
