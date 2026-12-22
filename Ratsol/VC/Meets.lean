@@ -150,10 +150,12 @@ def argNames (f : FunSpec) : List (Name × Name) :=
 set_option hygiene false in
 /-- One half of a function's statement, `p → q` about the call: introduces `p` as `h`, unfolds the
     call and runs `vc_loop`. Returns the goals left open. A key of a mapping written as an address
-    (`ofNat (↑caller).toNat`) becomes the code's (`ofNat caller.val`), and a conditional expression
-    becomes an `if` (`cond_eq_if`). A clause that is `false` or `true` (no
-    `reverts_if` gives `False → …` and `¬False → …`; `reverts_if true` gives `¬True → …`) closes
-    its half when `h` is simplified, and the call is not run. -/
+    (`ofNat (↑caller).toNat`) becomes the code's (`ofNat caller.val`), a conditional expression
+    becomes an `if` (`cond_eq_if`), and a packed field becomes arithmetic on its slot's word
+    (`Field.get`, `bits`), the form the code reads it in; `proveFun` does the same to `requires`. A
+    clause that is `false` or `true` (no `reverts_if` gives `False → …` and `¬False → …`;
+    `reverts_if true` gives `¬True → …`) closes its half when `h` is simplified, and the call is not
+    run. -/
 def proveHalf (g : MVarId) (h : Name) : TacticM (List MVarId) := do
   setGoals [g]
   let h := mkIdent h
@@ -188,7 +190,7 @@ def proveFun (c : Checked) (f : FunSpec) (g : MVarId) : TacticM (List (Half × L
   if (← whnfR (← getMainTarget)).isArrow then
     evalTactic (← `(tactic| intro hrequires))
     evalTactic (← `(tactic| try simp only [not_true_eq_false, not_false_eq_true, Int.toNat_natCast,
-      Ratsol.Spec.cond_eq_if] at hrequires))
+      Ratsol.Spec.cond_eq_if, Ratsol.Layout.Field.get, Ratsol.Layout.bits] at hrequires))
     if (← getGoals).isEmpty then return []
   evalTactic (← `(tactic| constructor))
   let [rev, succ] ← getGoals | throwError "{f.signature}: the statement is not a conjunction"
