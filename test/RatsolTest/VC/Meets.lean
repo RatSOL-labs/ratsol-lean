@@ -8,8 +8,9 @@ On Owner, `meets_goals` gives one goal per function, tagged with its signature a
 specification's statement: the proofs of the statements written out in `Owner/Spec.lean` close them.
 A specification that does not check, and a goal that is not `Meets`, are errors.
 
-`vc_meets` proves Owner's specification with nothing written for Owner, and leaves a goal open on
-`OwnerBuggy`, whose `setOwner` has no access check.
+`vc_meets` proves Owner's specification with nothing written for Owner. On `OwnerBuggy`, whose
+`setOwner` has no access check, it fails with a report that names `setOwner(address)`, the half of
+its statement that is not proved and the path on which it is not.
 -/
 
 namespace RatsolTest.VC
@@ -87,11 +88,26 @@ example : True := by
 example : Meets interface ownerCode ownerSpec := by
   vc_meets
 
--- on the mutant it leaves a goal open
-set_option linter.unusedTactic false in
-example : True := by
-  leaves_goal (Meets interface ownerBuggyCode ownerSpec) by
-    vc_meets
-  trivial
+-- on the mutant it fails, and the report names the function, the half of its statement and the
+-- path: a call with no value from a caller other than the owner does not revert
+/--
+error: vc_meets: could not prove that ownerBuggyCode meets the specification of Owner.
+
+Each goal below is left open on one path through the code. Its hypotheses are the call (storage σ, caller, value, the arguments), the clause and the branch conditions on the path (vc_0, vc_1, …). `⊢ False` means that on this path the call does not do what the specification asks: if the hypotheses can all hold, they describe a counterexample.
+
+setOwner(address): when reverts_if holds, the call must revert; 1 goal left open:
+σ : EvmYul.Storage
+caller : EvmYul.AccountAddress
+value : ℕ
+hvalue : value < 2 ^ 256
+newOwner : ℕ
+hnewOwner : newOwner < 2 ^ 160
+hreverts_if : ¬↑value = 0 ∨ ¬↑↑caller = ↑(slotWord σ (EvmYul.UInt256.ofNat 0) % 2 ^ 160)
+vc_0 : value = 0
+⊢ False
+-/
+#guard_msgs in
+example : Meets interface ownerBuggyCode ownerSpec := by
+  vc_meets
 
 end RatsolTest.VC
