@@ -7,9 +7,8 @@ import Ratsol.Axioms
 
 The statements of `Spec.lean`, proved by `vc_loop` with no reasoning specific to Owner: the proof
 brings the value into `ofNat` form, unfolds the statement's definitions, adds the code equations and
-runs the loop. `setOwner` is proved in both directions (`setOwnerAuto`); `owner()` in the direction
-where the call reverts. `Spec.lean` proves the same from the hand-written theorems of
-`Dispatcher.lean`.
+runs the loop, in each direction of each statement (`setOwnerAuto`, `ownerGetterAuto`). `Spec.lean`
+proves the same from the hand-written theorems of `Dispatcher.lean`.
 
 Control: on `OwnerBuggy`, which has no access check, the same proof of `setOwner`'s revert direction
 does not close (a caller other than the owner is not reverted).
@@ -67,14 +66,28 @@ theorem ownerGetterRevertsAuto (σ : Storage) (caller : AccountAddress) (value :
 
 #assert_proved ownerGetterRevertsAuto
 
--- with its second half, the theorem gives the statement
-example (hs : ∀ σ caller value, ¬(value.toNat : Int) ≠ 0 →
+/-- `owner()` returns the stored owner and keeps storage when `msg.value = 0`: the second half of
+    `ownerGetterStatement ownerCode`. -/
+theorem ownerGetterSucceedsAuto (σ : Storage) (caller : AccountAddress) (value : UInt256) :
+    ¬(value.toNat : Int) ≠ 0 →
       let r := call ownerCode σ caller value selOwner []
       ∃ σ', storageAfter r = some σ' ∧
         ∃ res, res < 2 ^ 160 ∧ returnData r = some (UInt256.ofNat res).toByteArray ∧
-          (res : Int) = ownerIn σ' ∧ (ownerIn σ' : Int) = ownerIn σ) :
-    ownerGetterStatement ownerCode :=
-  fun σ caller value => ⟨ownerGetterRevertsAuto σ caller value, hs σ caller value⟩
+          (res : Int) = ownerIn σ' ∧ (ownerIn σ' : Int) = ownerIn σ := by
+  intro h
+  obtain ⟨v, hv, rfl⟩ := exists_ofNat value
+  simp only [Ratsol.Spec.call, selOwner, ownerIn, ownerField, Field.get, bits, storageAfter,
+    returnData, callDispatcher, txStateWith] at h ⊢
+  add_code_eqns
+  vc_loop
+
+#assert_proved ownerGetterSucceedsAuto
+
+/-- `ownerGetterStatement ownerCode`, both halves by `vc_loop`. -/
+theorem ownerGetterAuto : ownerGetterStatement ownerCode := fun σ caller value =>
+  ⟨ownerGetterRevertsAuto σ caller value, ownerGetterSucceedsAuto σ caller value⟩
+
+#assert_proved ownerGetterAuto
 
 -- the mutant: the same proof runs without error and leaves a goal open
 set_option linter.unusedTactic false in
