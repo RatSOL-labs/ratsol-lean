@@ -30,6 +30,11 @@ example (x : UInt256) (n : Nat) (h : n = x.toNat + 1) : n ≤ 2 ^ 256 := by vc_o
 -- an atom under a negation in the goal
 example (a : AccountAddress) (b : Nat) (hb : 2 ^ 160 ≤ b) : ¬ a.val = b := by vc_omega
 
+-- as the discharger of a `simp` rewrite, which runs at reducible transparency: the bound of an
+-- address still comes from its type
+example (a : AccountAddress) (f : Nat → Nat) (h : ∀ x, x < 2 ^ 160 → f x = 0) : f a.val = 0 := by
+  simp (disch := vc_omega) only [h]
+
 -- a false claim fails
 example (x : UInt256) : x.toNat < 2 ^ 255 ∨ True := by
   fail_if_success (left; vc_omega)

@@ -71,12 +71,6 @@ theorem slotWord_updateStorage {τ} (acc : Account τ) (k v k' : UInt256) :
 theorem getD_find?_eq_slotWord (σ : Storage) (k : UInt256) :
     (σ.find? k).getD (.ofNat 0) = .ofNat (slotWord σ k) := (Ratsol.UInt256.ofNat_toNat _).symm
 
-/-- Return data that is the word in slot `k`, as the specification reads it. -/
-theorem returnData_slotWord {r : Outcome} {σ : Storage} {k : UInt256}
-    (h : returnData r = some ((σ.find? k).getD (.ofNat 0)).toByteArray) :
-    returnData r = some (UInt256.ofNat (slotWord σ k)).toByteArray := by
-  rw [h, getD_find?_eq_slotWord]
-
 /-- The empty storage reads 0 everywhere. -/
 @[simp] theorem slotWord_empty (k : UInt256) : slotWord ∅ k = 0 := rfl
 
@@ -97,23 +91,6 @@ theorem value_eq_zero {v : UInt256} (h : ¬(v.toNat : Int) ≠ 0) : v = ⟨0⟩ 
 /-- A number below `2^256`, as a word and back. -/
 theorem toNat_ofNat_lt {n : Nat} (h : n < 2 ^ 256) : (UInt256.ofNat n).toNat = n := by
   rw [Ratsol.UInt256.toNat_ofNat, Nat.mod_eq_of_lt h]
-
-/-- The address with number `b`: a `forall (address b)` ranges over these. -/
-def addrOf (b : Nat) (hb : b < 2 ^ 160) : AccountAddress :=
-  ⟨b, by have hA : AccountAddress.size = 2 ^ 160 := by decide
-         omega⟩
-
-@[simp] theorem addrOf_val (b : Nat) (hb : b < 2 ^ 160) : (addrOf b hb).val = b := rfl
-
-/-- An entry of the mapping at slot `p` that a theorem keeps for every address `o` with `P o` is the
-same after the call as before, as the specification reads it. -/
-theorem entry_kept {r : Outcome} {σ σ' : Storage} (hσ' : storageAfter r = some σ') (p : Nat)
-    (P : AccountAddress → Prop)
-    (keep : ∀ o : AccountAddress, P o → slotAfter (mappingSlot (.ofNat p) (.ofNat o.val)) r
-      = some ((σ.find? (mappingSlot (.ofNat p) (.ofNat o.val))).getD (.ofNat 0)))
-    (b : Nat) (hb : b < 2 ^ 160) (hP : P (addrOf b hb)) :
-    (slotWord σ' (mappingSlot (.ofNat p) (.ofNat b)) : Int) = slotWord σ (mappingSlot (.ofNat p) (.ofNat b)) := by
-  rw [show b = (addrOf b hb).val from rfl, slotWord_of_slotAfter hσ' (keep _ hP)]; rfl
 
 /-- `cond c a b`, as `if`. -/
 theorem cond_eq_if (c : Prop) [Decidable c] (a b : Int) : cond c a b = if c then a else b := by
@@ -140,9 +117,5 @@ theorem not_meets_of_translate {i : Interface} {code : Ast.YulContract} {text : 
     {ts : List (String × Prop)} (h : translate i code text = .ok ts) {t : String × Prop} (ht : t ∈ ts)
     (hf : ¬ t.2) : ¬ Meets i code text := by
   unfold Meets; rw [h]; exact fun hs => hf (hs t ht)
-
-/-- An address is determined by its number, as the specification compares them. -/
-theorem addrOf_ne {b : Nat} (hb : b < 2 ^ 160) {a : AccountAddress} (h : (b : Int) ≠ a.val) : addrOf b hb ≠ a :=
-  fun he => h (by rw [← he]; rfl)
 
 end Ratsol.Spec

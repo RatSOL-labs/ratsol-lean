@@ -33,17 +33,20 @@ see through `Identifier`), or otherwise by `simp`. -/
 syntax (name := yulExec) "yul_exec" : tactic
 syntax (name := yulExecWith) "yul_exec" " [" Lean.Parser.Tactic.simpArg,* "]" : tactic
 
-/-- `yul_exec_core (config := …) [extra lemmas]`: `yul_exec` with another `simp` configuration. -/
-syntax (name := yulExecCore) "yul_exec_core" Lean.Parser.Tactic.optConfig " ["
-  Lean.Parser.Tactic.simpArg,* "]" : tactic
+/-- `yul_exec_core (config := …) (disch := …) [extra lemmas]`: `yul_exec` with another `simp`
+configuration and, optionally, another discharger for the side conditions. -/
+syntax (name := yulExecCore) "yul_exec_core" Lean.Parser.Tactic.optConfig
+  (Lean.Parser.Tactic.discharger)? " [" Lean.Parser.Tactic.simpArg,* "]" : tactic
 
 macro_rules
   | `(tactic| yul_exec) => `(tactic| yul_exec [Option.option])
   | `(tactic| yul_exec [$extra,*]) => `(tactic|
       yul_exec_core (config := { maxSteps := 2000000 }) [$extra,*])
-  | `(tactic| yul_exec_core $cfg []) => `(tactic| yul_exec_core $cfg [Option.option])
-  | `(tactic| yul_exec_core $cfg [$extra,*]) => `(tactic|
-      simp $cfg (disch := first | decide | simp) [$extra,*, EvmYul.Yul.exec, EvmYul.Yul.eval, EvmYul.Yul.evalArgs, EvmYul.Yul.evalTail,
+  | `(tactic| yul_exec_core $cfg $[$d]? []) => `(tactic| yul_exec_core $cfg $[$d]? [Option.option])
+  | `(tactic| yul_exec_core $cfg $[$d]? [$extra,*]) => do
+    let d ← d.getDM `(Lean.Parser.Tactic.discharger| (disch := first | decide | simp))
+    `(tactic|
+      simp $cfg $d:discharger [$extra,*, EvmYul.Yul.exec, EvmYul.Yul.eval, EvmYul.Yul.evalArgs, EvmYul.Yul.evalTail,
     EvmYul.Yul.execPrimCall, EvmYul.Yul.evalPrimCall, EvmYul.Yul.primCall,
     EvmYul.Yul.reverse', EvmYul.Yul.cons', EvmYul.Yul.multifill', EvmYul.Yul.head',
     EvmYul.Yul.execSwitchCases,

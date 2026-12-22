@@ -1,4 +1,3 @@
-import RatsolTest.Vault.Getter
 import RatsolTest.Vault.Deposit
 import Ratsol.Spec.Lemmas
 import Ratsol.Tactic.KernelRfl
@@ -17,8 +16,7 @@ translation is exactly the statements written out below (`vaultSpec_translate`),
   balance and changes no balance.
 
 Since Vault has a mapping, each statement assumes `MappingSlotsInjective 1`, the collision freedom of
-its slots. They are proved from the theorems of `Deposit.lean`, `Withdraw.lean` and `Getter.lean`, so
-`vaultCode` meets the specification (`vault_meets`).
+its slots. `vaultCode` meets the specification by symbolic execution (`vault_meets`, in `VC.lean`).
 
 Controls: `vaultBuggy_fails` and `vaultUncheckedDeposit_fails` prove that the two mutants do not meet
 the same specification: with the balance check of `withdraw` removed, withdrawing more than the
@@ -84,70 +82,6 @@ theorem vaultSpec_translate (code : YulContract) :
 
 /-- The balance as the theorems read it is the balance as the specification reads it. -/
 theorem balanceOf_toNat (σ : Storage) (a : AccountAddress) : (balanceOf σ a).toNat = balIn σ a.val := rfl
-
-/-- A balance after a call, as the specification reads it. -/
-theorem balIn_of {r : Outcome} {σ' : Storage} (hσ' : storageAfter r = some σ') {a : AccountAddress} {v : UInt256}
-    (h : balanceAfter a r = some v) : balIn σ' a.val = v.toNat := slotWord_of_slotAfter hσ' h
-
-/-- The balances of the others, from a theorem that keeps each of them. -/
-theorem othersKept_of {r : Outcome} {σ σ' : Storage} (hσ' : storageAfter r = some σ') (caller : AccountAddress)
-    (keep : ∀ other : AccountAddress, other ≠ caller → balanceAfter other r = some (balanceOf σ other)) :
-    OthersKept σ σ' caller.val := fun b hb hne =>
-  entry_kept hσ' 0 (· ≠ caller) keep b hb (addrOf_ne hb hne)
-
-/-- `deposit`, from `depositOverflowReverts`, `depositCredits` and `depositKeepsOtherBalances`. -/
-theorem deposit_meets : depositStatement vaultCode := by
-  intro hinj σ caller value
-  have hb := slotWord_lt σ (mappingSlot (.ofNat 0) (.ofNat caller.val))
-  have hv := value.val.isLt
-  refine ⟨fun h => callReverted_of_revertData (depositOverflowReverts σ caller value ?_), fun h => ?_⟩
-  · rw [balanceOf_toNat]; omega
-  · have hlt : (balanceOf σ caller).toNat + value.toNat < 2 ^ 256 := by rw [balanceOf_toNat]; omega
-    have hc := depositCredits σ caller value hlt
-    obtain ⟨σ', hσ', -⟩ := storageAfter_of_slotAfter hc
-    refine ⟨σ', hσ', ?_, othersKept_of hσ' caller fun o ho => depositKeepsOtherBalances hinj σ caller o value hlt ho⟩
-    rw [balIn_of hσ' hc, toNat_ofNat_lt hlt, balanceOf_toNat]; push_cast; rfl
-
-/-- `withdraw`, from `withdrawValueReverts`, `withdrawTooMuchReverts`, `withdrawDebits` and
-`withdrawKeepsOtherBalances`. -/
-theorem withdraw_meets : withdrawStatement vaultCode := by
-  intro hinj σ caller value n hn
-  refine ⟨?_, fun h => ?_⟩
-  · rintro (hv | hlt)
-    · exact withdrawValueReverts σ caller value n fun h => hv (by rw [h]; rfl)
-    · exact withdrawTooMuchReverts σ caller value n hn (by rw [balanceOf_toNat]; omega)
-  · simp only [not_or, not_not, not_lt] at h
-    obtain ⟨hv, hle⟩ := h
-    have hv' : value = ⟨0⟩ := (toNat_eq_zero_iff value).1 (by omega)
-    subst hv'
-    have hle' : n ≤ (balanceOf σ caller).toNat := by rw [balanceOf_toNat]; omega
-    have hd := withdrawDebits σ caller n hle'
-    obtain ⟨σ', hσ', -⟩ := storageAfter_of_slotAfter hd
-    refine ⟨σ', hσ', ?_, othersKept_of hσ' caller fun o ho => withdrawKeepsOtherBalances hinj σ caller o n hle' ho⟩
-    have hb : balIn σ caller.val < 2 ^ 256 := slotWord_lt _ _
-    rw [balIn_of hσ' hd, toNat_ofNat_lt (by rw [balanceOf_toNat] at hle' ⊢; omega), balanceOf_toNat]
-    rw [balanceOf_toNat] at hle'
-    omega
-
-/-- `balances(address)`, from the theorems of `Getter.lean`. -/
-theorem balances_meets : balancesStatement vaultCode := by
-  intro _ σ caller value a ha
-  refine ⟨fun hv => dispatcherBalancesGetterValueReverts σ caller value a fun h => hv (by rw [h]; rfl),
-    fun hv => ?_⟩
-  have hv' : value = ⟨0⟩ := (toNat_eq_zero_iff value).1 (by omega)
-  subst hv'
-  refine ⟨σ, dispatcherBalancesGetterKeeps σ caller a ha, balIn σ a, slotWord_lt _ _, ?_, rfl,
-    fun _ _ => rfl⟩
-  exact (dispatcherBalancesGetter σ caller a ha).trans (by rw [getD_find?_eq_slotWord])
-
-set_option maxRecDepth 100000 in
-/-- `vaultCode` meets `Vault.spec`, given collision freedom for its one mapping. -/
-theorem vault_meets : Meets interface vaultCode vaultSpec :=
-  meets_of_translate (vaultSpec_translate vaultCode) (by
-    simp only [List.mem_cons, List.not_mem_nil, or_false, forall_eq_or_imp, forall_eq]
-    exact ⟨deposit_meets, withdraw_meets, balances_meets⟩)
-
-#assert_proved vault_meets
 
 set_option maxRecDepth 100000 in
 /-- `VaultBuggy` does not: from an empty storage, withdrawing 1 should revert but succeeds. -/

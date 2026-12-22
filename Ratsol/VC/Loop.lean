@@ -1,5 +1,6 @@
 import Ratsol.VC.Code
 import Ratsol.VC.Step
+import Ratsol.VC.Mapping
 
 /-!
 # `vc_loop`: execute, split, close
@@ -7,14 +8,17 @@ import Ratsol.VC.Step
 `vc_loop` proves a goal about a call by alternating `vc_simp` steps and case splits:
 
 1. Run `vc_simp`, with the propositions of the local context (the code equations, the hypotheses of
-   the statement and the conditions of the splits so far) as rewrite rules. It executes until the
-   call ends or an `if` whose condition it cannot decide.
+   the statement and the conditions of the splits so far) as rewrite rules, and with the mapping
+   lemmas of each collision freedom hypothesis (`mappingArgs`). It executes until the call ends or an
+   `if` whose condition it cannot decide.
 2. If the goal still has such an `if` on condition `c`, try to decide `c` from the context with
    `vc_leaf`: if `c` or `¬c` follows, add it as a hypothesis and go on with one goal. Otherwise split
    the goal on `c` and go on with each case.
 3. When no `if` is left, close the goal with `vc_leaf`: arithmetic with `vc_omega`, after the bitwise
-   and word lemmas. A returned value that the statement asks for (`∃ res < bound, the call returns
-   res ∧ …`) is the word the call returned (`exists_returned_word`).
+   and word lemmas, the mapping lemmas (`vc_mapping_simp`) and a case split on each `if` left in a
+   hypothesis, such as a specification's `c ? a : b` (`vc_split_hyp_ifs`). A returned value that the
+   statement asks for (`∃ res < bound, the call returns res ∧ …`) is the word the call returned
+   (`exists_returned_word`).
 
 A path has at most 40 steps (a decided condition or a split each). Goals that `vc_loop` cannot close are left open, so the
 proof fails with them as unsolved goals.
@@ -24,9 +28,30 @@ namespace Ratsol.VC
 
 open Lean Meta Elab Tactic
 
-/-- The discharger of `vc_leaf`'s rewrites. -/
+/-- Is `n` the name of a fact about the path rather than about the call's values: the clause
+    (`hrequires`, `hreverts_if`, `hnot_reverts_if`) or a branch condition (`vc_0`, `vc_1`, …)? -/
+def isPathFact (n : Name) : Bool :=
+  let s := n.toString
+  s.startsWith "vc_" || ["hrequires", "hreverts_if", "hnot_reverts_if"].contains s
+
+/-- Clears the facts about the path (`isPathFact`), keeping the bounds of the call's values. -/
+elab "clear_path_facts" : tactic => liftMetaTactic fun g => g.withContext do
+  let mut g := g
+  for d in ← getLCtx do
+    if !d.isImplementationDetail && isPathFact d.userName then g ← g.tryClear d.fvarId
+  return [g]
+
+/-- The discharger of `vc_leaf`'s rewrites of the goal. -/
 syntax "vc_disch" : tactic
 macro_rules | `(tactic| vc_disch) => `(tactic| first | decide | vc_omega | simp)
+
+/-- The discharger of `vc_leaf`'s rewrites of the hypotheses: as `vc_disch`, but arithmetic only from
+    the bounds of the call's values. With the facts about the path, a side condition such as
+    `a + b < 2 ^ 256` of `Nat.mod_eq_of_lt` could follow from the very hypothesis being rewritten
+    (`¬(a + b) % 2 ^ 256 < a`), and the rewrite would lose what that hypothesis says. -/
+syntax "vc_hyp_disch" : tactic
+macro_rules | `(tactic| vc_hyp_disch) => `(tactic|
+  first | decide | (clear_path_facts; vc_omega) | simp)
 
 /-- Puts the condition of a split into the form `vc_simp` uses for it. -/
 syntax "vc_norm_hyp " ident : tactic
@@ -48,44 +73,6 @@ theorem exists_returned_word (v : EvmYul.UInt256) (B : Nat) (hB : B ≤ 2 ^ 256)
   · rintro ⟨hr, hq⟩
     exact ⟨v.toNat, hr, by rw [Ratsol.UInt256.ofNat_toNat], hq⟩
 
-/-- Closes a goal with no execution left: the goal is already closed, or follows by arithmetic once
-    words are numbers and masks are arithmetic. Like `vc_simp`, its rewrites keep a proof step for
-    `rfl` lemmas such as `toNat_ofNat`, so the kernel does not have to unfold arithmetic. -/
-syntax "vc_leaf" : tactic
-macro_rules | `(tactic| vc_leaf) => `(tactic| first
-  | done
-  | (clear_code_eqns
-     simp (config := { implicitDefEqProofs := false }) (disch := vc_disch) only
-       [Ratsol.VC.exists_returned_word,
-       Ratsol.UInt256.toNat_ofNat, Nat.mod_eq_of_lt, Ratsol.VC.orSep,
-       Ratsol.VC.andMask, Nat.reducePow, Nat.reduceMul, Nat.pow_zero, Nat.div_one, Nat.mul_zero,
-       Nat.mul_one, Nat.zero_mul, Ratsol.UInt256.ofNat_eq_ofNat, Option.some.injEq, exists_eq_left',
-       exists_eq_left, Option.some_inj, Ratsol.Spec.slotWord_empty, Nat.shiftRight_eq_div_pow,
-       Nat.shiftLeft_eq, Nat.mod_mod_of_dvd] at * <;> vc_omega)
-  | (clear_code_eqns; vc_omega))
-
-/-- The propositions of the local context to rewrite with: all, except equations whose right side
-    contains their left side (they would loop). They are passed by name, so a hypothesis shadowed by
-    a later one of the same name is not used. -/
-def simpHyps : MetaM (Array Expr) := do
-  let mut out := #[]
-  for d in ← getLCtx do
-    if d.isImplementationDetail then continue
-    unless ← isProp d.type do continue
-    if let some (_, l, r) := (← instantiateMVars d.type).eq? then
-      if (r.find? (· == l)).isSome then continue
-    out := out.push d.toExpr
-  return out
-
-/-- `vc_simp` with the propositions of the local context. -/
-def runVcSimp : TacticM Unit := withMainContext do
-  let mut args : Array Syntax := #[]
-  for h in ← simpHyps do
-    args := args.push (← `(Lean.Parser.Tactic.simpLemma| $(mkIdent (← h.fvarId!.getUserName)):term)).raw
-  let sep : Syntax.TSepArray [``Lean.Parser.Tactic.simpStar, ``Lean.Parser.Tactic.simpErase,
-    ``Lean.Parser.Tactic.simpLemma] "," := Syntax.TSepArray.ofElems (args.map (⟨·⟩))
-  evalTactic (← `(tactic| vc_simp [$sep,*]))
-
 /-- The condition of the first `if` in `e` that does not depend on a bound variable. -/
 partial def findIteCond (e : Expr) : Option Expr :=
   if e.isAppOfArity ``ite 5 && !(e.getArg! 1).hasLooseBVars then some (e.getArg! 1)
@@ -95,6 +82,93 @@ partial def findIteCond (e : Expr) : Option Expr :=
     | .letE _ t v b _ => ((findIteCond t).orElse fun _ => findIteCond v).orElse fun _ => findIteCond b
     | .mdata _ b | .proj _ _ b => findIteCond b
     | _ => none
+
+/-- Splits the main goal on the condition of each `if` in a hypothesis (other than the code
+    equations), and simplifies the hypothesis in each case, until no such `if` is left or `fuel`
+    splits are made. A specification's conditional expression (`c ? a : b`) becomes such an `if`, and
+    `vc_omega` does not see inside one. -/
+partial def splitHypIfs (fuel : Nat) : TacticM Unit := do
+  if fuel = 0 then return
+  let g ← getMainGoal
+  let found ← g.withContext do
+    let lctx ← getLCtx
+    for d in lctx do
+      if d.isImplementationDetail then continue
+      -- by name below: a hypothesis shadowed by a later one of the same name is not reachable
+      if (lctx.findFromUserName? d.userName).map (·.fvarId) != some d.fvarId then continue
+      let ty ← instantiateMVars d.type
+      unless ← isProp ty do continue
+      if isCodeEqn ty then continue
+      if let some c := findIteCond ty then return some (d.userName, c)
+    return none
+  let some (h, c) := found | return
+  let (a, b) ← g.byCases c `vc_if
+  let mut rest := []
+  for (g, thm) in [(a.mvarId, ``ite_eq_left), (b.mvarId, ``ite_eq_right)] do
+    setGoals [g]
+    let pf ← `(($(mkIdent thm) $(mkIdent `vc_if)))
+    evalTactic (← `(tactic| simp only [$pf:term] at $(mkIdent h):ident))
+    if (← getGoals).isEmpty then continue
+    splitHypIfs (fuel - 1)
+    rest := rest ++ (← getGoals)
+  setGoals rest
+
+/-- Splits on the `if`s in the hypotheses (`splitHypIfs`), at most 8 deep. -/
+elab "vc_split_hyp_ifs" : tactic => do
+  if (← getGoals).isEmpty then return
+  splitHypIfs 8
+
+/-- Closes a goal with no execution left: the goal is already closed, or follows by arithmetic once
+    words are numbers, masks are arithmetic, mapping slots are compared by their keys and the `if`s
+    of the hypotheses are split. The hypotheses are rewritten with `vc_hyp_disch`, the goal then with
+    `vc_disch`. Like `vc_simp`, its rewrites keep a proof step for `rfl` lemmas such as `toNat_ofNat`,
+    so the kernel does not have to unfold arithmetic. -/
+syntax "vc_leaf" : tactic
+macro_rules | `(tactic| vc_leaf) => `(tactic| first
+  | done
+  | (clear_code_eqns
+     first
+     | (simp (config := { implicitDefEqProofs := false }) (disch := vc_hyp_disch) only
+         [Ratsol.VC.exists_returned_word,
+         Ratsol.UInt256.toNat_ofNat, Nat.mod_eq_of_lt, Ratsol.VC.orSep,
+         Ratsol.VC.andMask, Nat.reducePow, Nat.reduceMul, Nat.pow_zero, Nat.div_one, Nat.mul_zero,
+         Nat.mul_one, Nat.zero_mul, Ratsol.UInt256.ofNat_eq_ofNat, Option.some.injEq,
+         exists_eq_left', exists_eq_left, Option.some_inj, Ratsol.Spec.slotWord_empty,
+         Nat.shiftRight_eq_div_pow, Nat.shiftLeft_eq, Nat.mod_mod_of_dvd, Int.toNat_natCast, and_true,
+         true_and] at *
+         <;> (try simp (config := { implicitDefEqProofs := false }) (disch := vc_disch) only
+           [Nat.mod_eq_of_lt, eq_self_iff_true, and_true, true_and])
+         <;> vc_mapping_simp <;> vc_split_hyp_ifs <;> vc_omega)
+     | (vc_mapping_simp; vc_split_hyp_ifs <;> vc_omega)))
+
+/-- The propositions of the local context to rewrite with, by name (a hypothesis shadowed by a later
+    one of the same name is not used). An equation whose right side contains its left side would
+    loop as a rewrite from left to right; it is marked (`true`) and used as `eq_true h` instead, which
+    rewrites the equation itself to `True`, as when a branch condition such as `x = x % 2 ^ 160` was
+    decided. -/
+def simpHyps : MetaM (Array (Expr × Bool)) := do
+  let mut out := #[]
+  for d in ← getLCtx do
+    if d.isImplementationDetail then continue
+    unless ← isProp d.type do continue
+    let loops := match (← instantiateMVars d.type).eq? with
+      | some (_, l, r) => (r.find? (· == l)).isSome
+      | none => false
+    out := out.push (d.toExpr, loops)
+  return out
+
+/-- `vc_simp` with the propositions of the local context and the rewrites of the collision freedom
+    hypotheses (`mappingArgs`). -/
+def runVcSimp : TacticM Unit := withMainContext do
+  let mut args : Array Syntax := #[]
+  for (h, loops) in ← simpHyps do
+    let h := mkIdent (← h.fvarId!.getUserName)
+    let t ← if loops then `(eq_true $h) else pure h
+    args := args.push (← `(Lean.Parser.Tactic.simpLemma| $t:term)).raw
+  args := args ++ (← mappingArgs).map (·.raw)
+  let sep : Syntax.TSepArray [``Lean.Parser.Tactic.simpStar, ``Lean.Parser.Tactic.simpErase,
+    ``Lean.Parser.Tactic.simpLemma] "," := Syntax.TSepArray.ofElems (args.map (⟨·⟩))
+  evalTactic (← `(tactic| vc_simp [$sep,*]))
 
 /-- A proof of `p` by `vc_leaf` in the context of the main goal, or `none`. -/
 def proveByLeaf? (p : Expr) : TacticM (Option Expr) := do
