@@ -33,3 +33,4 @@ import Ratsol.Spec.Resolve
 import Ratsol.Spec.Statement
 import Ratsol.Spec.Lemmas
 import Ratsol.VC.Omega
+import Ratsol.VC.Bitwise
