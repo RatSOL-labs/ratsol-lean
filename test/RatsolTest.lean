@@ -50,3 +50,4 @@ import RatsolTest.Vault.Spec
 import RatsolTest.Tally.Spec
 import RatsolTest.Token.Spec
 import RatsolTest.Range.Spec
+import RatsolTest.VC.Omega

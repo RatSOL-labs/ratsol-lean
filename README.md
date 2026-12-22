@@ -76,6 +76,8 @@ A result counts as `PROVED` only if the theorem depends on Lean's standard axiom
 | `Ratsol/Yul/Lower.lean` | From the tree to EVMYulLean's AST; `readRuntime` goes from `irOptimized` text to the runtime `YulContract` |
 | `Ratsol/Yul/Elab.lean` | `yul_runtime%`: defines a contract from `solc`'s output while elaborating |
 | `Ratsol/Tactic/KernelRfl.lean` | `kernel_rfl`: an equality checked by the kernel alone, for claims such as "the parser reads this text as this contract" |
+| `Ratsol/VC/Omega.lean` | `vc_omega`: `omega` with the bounds of the words (`< 2^256`), addresses (`< 2^160`), storage slots and other `Fin n` values in the goal and the hypotheses; `proveByOmega?` for simprocs. A building block of the tactic that will prove specifications by symbolic execution |
+| `test/RatsolTest/VC/` | Tests of `vc_omega` |
 | `Ratsol/Spec/Sha256.lean` | SHA-256 in Lean, for the hash that names a specification; tested on the FIPS 180-4 vectors |
 | `Ratsol/Spec/Syntax.lean`, `Lexer.lean`, `Parser.lean` | The specification language: its syntax tree, and the parser from `.spec` text to it, with line and column in errors |
 | `Ratsol/Spec/Term.lean` | What an expression means: a number (`Term`) or a proposition (`Formula`) about the storage before and after a call, the caller, `msg.value`, the arguments and the result |
