@@ -2,11 +2,14 @@ import RatsolTest.Owner.VC
 import Ratsol.VC.Meets
 
 /-!
-# `meets_goals` tests
+# `meets_goals` and `vc_meets` tests
 
 On Owner, `meets_goals` gives one goal per function, tagged with its signature and stated as the
 specification's statement: the proofs of the statements written out in `Owner/Spec.lean` close them.
 A specification that does not check, and a goal that is not `Meets`, are errors.
+
+`vc_meets` proves Owner's specification with nothing written for Owner, and leaves a goal open on
+`OwnerBuggy`, whose `setOwner` has no access check.
 -/
 
 namespace RatsolTest.VC
@@ -79,5 +82,16 @@ error: the goal is not `Meets interface code text`:
 #guard_msgs in
 example : True := by
   meets_goals
+
+-- `vc_meets`: the whole specification
+example : Meets interface ownerCode ownerSpec := by
+  vc_meets
+
+-- on the mutant it leaves a goal open
+set_option linter.unusedTactic false in
+example : True := by
+  leaves_goal (Meets interface ownerBuggyCode ownerSpec) by
+    vc_meets
+  trivial
 
 end RatsolTest.VC

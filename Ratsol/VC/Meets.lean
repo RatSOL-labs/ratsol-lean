@@ -1,4 +1,5 @@
 import Ratsol.Spec.Lemmas
+import Ratsol.VC.Loop
 
 /-!
 # `Meets` as one goal per function
@@ -19,6 +20,12 @@ the parameters.
 
 If the specification does not check (an unknown name, a function missing from it, ...), the tactic
 fails with `checkText`'s message, which gives the line and column in the text.
+
+`vc_meets` proves the goals: for each function it introduces the call (storage `σ`, `caller`,
+`value` as `ofNat value` with `hvalue : value < 2 ^ 256`, the arguments under the parameters' names
+with their bounds, the `requires` as `hrequires`, and `hinj` for the keccak256 hypothesis of a
+contract with a mapping), and proves the two halves of the statement with `vc_loop`: the revert
+half under `hreverts_if`, the other under `hnot_reverts_if`. Nothing in it is specific to a contract.
 -/
 
 namespace Ratsol.VC
@@ -116,5 +123,70 @@ def meetsGoals (g : MVarId) : TacticM (Checked × List (FunSpec × MVarId)) := g
 elab "meets_goals" : tactic => do
   let (_, goals) ← meetsGoals (← getMainGoal)
   replaceMainGoal (goals.map (·.2))
+
+/-- The names the proof of a function's statement gives the call's parts. -/
+def reservedNames : List String :=
+  ["σ", "caller", "value", "hvalue", "hinj", "hrequires", "hreverts_if", "hnot_reverts_if"]
+
+/-- The names of a function's arguments and of their bounds: the parameters' names, `h` before them
+    for the bounds, or `argI`/`hargI` where those clash with the names of the other parts or of the
+    branch conditions (`vc_0`, …). -/
+def argNames (f : FunSpec) : List (Name × Name) :=
+  let names := f.params.map (·.name)
+  (List.range names.length).zip names |>.map fun (i, x) =>
+    let clash := reservedNames.contains x || reservedNames.contains ("h" ++ x) ||
+      names.contains ("h" ++ x) || x.startsWith "vc_"
+    if clash then (Name.mkSimple s!"arg{i}", Name.mkSimple s!"harg{i}")
+    else (Name.mkSimple x, Name.mkSimple ("h" ++ x))
+
+set_option hygiene false in
+/-- One half of a function's statement, `p → q` about the call: introduces `p` as `h`, unfolds the
+    call and runs `vc_loop`. Returns the goals left open. -/
+def proveHalf (g : MVarId) (h : Name) : TacticM (List MVarId) := do
+  setGoals [g]
+  let h := mkIdent h
+  evalTactic (← `(tactic| intro $h:ident))
+  evalTactic (← `(tactic| try simp only [Ratsol.Spec.call, Ratsol.Yul.callReverted,
+    Ratsol.Yul.storageAfter, Ratsol.Yul.returnData, EvmYul.Yul.callDispatcher,
+    Ratsol.Yul.txStateWith, Ratsol.Layout.Field.get, Ratsol.Layout.bits] at $h:ident ⊢))
+  evalTactic (← `(tactic| add_code_eqns))
+  evalTactic (← `(tactic| vc_loop))
+  getGoals
+
+/-- The halves of a function's statement. -/
+inductive Half where
+  /-- `reverts_if → the call reverts`. -/
+  | reverts
+  /-- `¬reverts_if → the call ends normally, returns a value if it should, and ensures holds`. -/
+  | succeeds
+
+set_option hygiene false in
+/-- Proves the statement of `f`, a goal of `meetsGoals`, as far as `vc_loop` goes. Returns, for each
+    half, the goals left open. -/
+def proveFun (c : Checked) (f : FunSpec) (g : MVarId) : TacticM (List (Half × List MVarId)) := do
+  setGoals [g]
+  if c.slotsHyp.isSome then evalTactic (← `(tactic| intro hinj))
+  evalTactic (← `(tactic| intro σ caller value))
+  evalTactic (← `(tactic| obtain ⟨value, hvalue, rfl⟩ := Ratsol.UInt256.exists_ofNat value))
+  for (x, hx) in argNames f do
+    evalTactic (← `(tactic| intro $(mkIdent x):ident $(mkIdent hx):ident))
+  unless f.requires matches .tt do evalTactic (← `(tactic| intro hrequires))
+  evalTactic (← `(tactic| constructor))
+  let [rev, succ] ← getGoals | throwError "{f.signature}: the statement is not a conjunction"
+  let r ← proveHalf rev `hreverts_if
+  let s ← proveHalf succ `hnot_reverts_if
+  return [(.reverts, r), (.succeeds, s)]
+
+/-- Proves `Meets interface code text` by symbolic execution: `meets_goals`, then each function's
+    statement by `vc_loop`, half by half. Leaves the goals it cannot close, tagged with the
+    function's signature. -/
+elab "vc_meets" : tactic => do
+  let g :: rest ← getGoals | throwError "no goals to be proved"
+  let (c, goals) ← meetsGoals g
+  let mut left := []
+  for (f, m) in goals do
+    for (_, gs) in ← proveFun c f m do
+      left := left ++ gs
+  setGoals (left ++ rest)
 
 end Ratsol.VC
