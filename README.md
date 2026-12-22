@@ -80,7 +80,8 @@ A result counts as `PROVED` only if the theorem depends on Lean's standard axiom
 | `Ratsol/VC/Bitwise.lean` | `andMask` and `orSep`, simprocs that turn `solc`'s packed-storage masks into arithmetic `omega` reads: `x &&& mask` (mask on either side) for a run of ones or a hole as `/`, `%`, `*`, `+`, and `a ||| b` as `a + b` when their bits are apart. They run only when named in `simp only [...]` |
 | `Ratsol/VC/Code.lean` | `add_code_eqns`: the equations `c.dispatcher = …` and `c.functions = …` for each contract constant in the goal, as hypotheses, so `simp` reads the code where the interpreter needs it and the contract stays folded elsewhere; `clear_code_eqns` |
 | `Ratsol/VC/Step.lean` | `vc_simp`: one step of symbolic execution (`yul_exec` with the mapping lemmas) that stops at an `if` on the execution whose condition it cannot decide (`stopIte`, `pushMatch`), with storage reads as `slotWord` and masks as arithmetic. It keeps a proof step for every rewrite by an `rfl` lemma (`implicitDefEqProofs := false`): without one, the kernel check of the proof can run out of memory (see the module docstring) |
-| `test/RatsolTest/VC/` | Tests of `vc_omega` and of the simprocs on every mask the Range example uses |
+| `Ratsol/VC/Loop.lean` | `vc_loop`: `vc_simp` with the hypotheses, a case split at each `if` the context does not decide, and `vc_leaf` (arithmetic by `vc_omega`) at the end of each path; what it cannot close stays open |
+| `test/RatsolTest/VC/` | Tests of `vc_omega` and of the simprocs on every mask the Range example uses; of `vc_loop` on small goals (split, decided condition, other goals kept, a false goal left open), and `leaves_goal`, which checks that a proof ends without error and leaves a goal open |
 | `Ratsol/Spec/Sha256.lean` | SHA-256 in Lean, for the hash that names a specification; tested on the FIPS 180-4 vectors |
 | `Ratsol/Spec/Syntax.lean`, `Lexer.lean`, `Parser.lean` | The specification language: its syntax tree, and the parser from `.spec` text to it, with line and column in errors |
 | `Ratsol/Spec/Term.lean` | What an expression means: a number (`Term`) or a proposition (`Formula`) about the storage before and after a call, the caller, `msg.value`, the arguments and the result |
@@ -99,6 +100,7 @@ A result counts as `PROVED` only if the theorem depends on Lean's standard axiom
 | `test/RatsolTest/Owner/Scenarios.lean` | Seven concrete scenarios, the same as the Foundry tests in `ratsol-examples` |
 | `test/RatsolTest/Owner/AccessCheck.lean`, `AccessCheckAny.lean` | Proofs about the access-check fragment alone |
 | `test/RatsolTest/Owner/Dispatcher.lean` | Proofs about the whole runtime dispatcher (see below) |
+| `test/RatsolTest/Owner/VC.lean` | The revert halves of Owner's specification, proved by `vc_loop` (see below) |
 | `test/RatsolTest/Receiver/Code.lean`, `Scenarios.lean` | Runtime Yul of the Receiver example (`receive` and `fallback`) and its mutant, and eight concrete scenarios, the same as the Foundry tests in `ratsol-examples` |
 | `test/RatsolTest/Vault/Code.lean`, `Scenarios.lean` | Runtime Yul of the Vault example and its two mutants, and ten concrete scenarios, the same as the Foundry tests in `ratsol-examples` |
 | `test/RatsolTest/Vault/Withdraw.lean`, `Deposit.lean`, `Getter.lean`, `Calldata.lean` | Proofs about Vault's whole runtime dispatcher (see below) |
@@ -128,6 +130,7 @@ A result counts as `PROVED` only if the theorem depends on Lean's standard axiom
 - `dispatcherDirtyAddressReverts`: an argument word with a bit set above bit 159 reverts, even for the owner.
 - `dispatcherShortCalldataReverts`, `dispatcherUnknownSelectorReverts`: calldata shorter than 4 bytes, or with a selector the contract does not have, reverts (any caller, value and bytes).
 - `dispatcherOwnerGetter`: the getter `owner()` with `msg.value = 0` returns exactly the 32-byte encoding of the stored owner, for any caller (the return data is read through `mstore` and `return`, `Ratsol/Yul/Memory.lean`), and leaves the storage as it was (`dispatcherOwnerGetterKeeps`). `dispatcherGetterValueReverts`: with a non-zero `msg.value` it reverts.
+- By symbolic execution with no reasoning specific to Owner (`test/RatsolTest/Owner/VC.lean`): `setOwnerRevertsAuto` and `ownerGetterRevertsAuto`, the revert halves of the specification's statements, proved by `vc_loop`. The same proof does not close on the mutant.
 - Control `mutantDispatcherAnyoneSets`: in the mutant without the check, **any** caller sets the owner to any clean `n`. So `dispatcherNonOwnerReverts` depends on the check in the code; it is not true for trivial reasons.
 
 The fragment proofs (`AccessCheck*.lean`) cover the same check in isolation, with the controls `ownerPassesAny` and `mutantNonOwnerPasses`.
