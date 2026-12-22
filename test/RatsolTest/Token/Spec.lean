@@ -1,4 +1,3 @@
-import RatsolTest.Token.Getters
 import RatsolTest.Token.Transfer
 import Ratsol.Spec.Lemmas
 import Ratsol.Tactic.KernelRfl
@@ -16,9 +15,8 @@ translation is exactly the statements written out below (`tokenSpec_translate`),
 - `balanceOfStatement`, `totalSupplyStatement`: each getter reverts exactly when `msg.value ≠ 0`, and
   otherwise returns its variable and changes nothing.
 
-Each statement assumes `MappingSlotsInjective 2`, collision freedom for Token's two slots. They are
-proved from the theorems of `Transfer.lean` and `Getters.lean`, so `tokenCode` meets the
-specification (`token_meets`).
+Each statement assumes `MappingSlotsInjective 2`, collision freedom for Token's two slots.
+`tokenCode` meets the specification by symbolic execution (`token_meets`, in `VC.lean`).
 
 Control: `tokenBuggy_fails` proves that `TokenBuggy`, which reads both balances before writing
 either, does not meet the same specification: a transfer to oneself mints
@@ -96,86 +94,6 @@ theorem tokenSpec_translate (code : YulContract) :
 
 /-- The balance as the theorems read it is the balance as the specification reads it. -/
 theorem balanceOf_toNat (σ : Storage) (a : AccountAddress) : (balanceOf σ a).toNat = balIn σ a.val := rfl
-
-/-- `transfer`, from the theorems of `Transfer.lean`: the reverting cases, `transferMovesBetween` and
-what it keeps for a receiver other than the caller, `transferToSelfKeeps` and
-`transferToSelfKeepsOtherSlots` for the caller itself. -/
-theorem transfer_meets : transferStatement tokenCode := by
-  intro hinj σ caller value d hd amt ha
-  have hb : balIn σ caller.val < 2 ^ 256 := slotWord_lt _ _
-  have hbd : balIn σ d < 2 ^ 256 := slotWord_lt _ _
-  refine ⟨fun h => ?_, fun h => ?_⟩
-  · by_cases hv : value = ⟨0⟩
-    · subst hv
-      by_cases hle : amt ≤ (balanceOf σ caller).toNat
-      · rcases h with h | h | ⟨hne, hov⟩
-        · exact absurd rfl h
-        · rw [balanceOf_toNat] at hle; omega
-        · exact callReverted_of_revertData (transferReceiverOverflowPanics σ caller (addrOf d hd) amt ha
-            (hinj.addr_ne (by decide) (addrOf_ne hd hne)) hle (by rw [balanceOf_toNat]; simp only [addrOf_val]; omega))
-      · exact callReverted_of_revertData (transferInsufficientReverts σ caller (addrOf d hd) amt ha (by omega))
-    · exact transferValueReverts σ caller value d amt hv
-  · simp only [TransferReverts, not_or, not_and, not_lt] at h
-    obtain ⟨hv, hle, hfit⟩ := h
-    have hv' := value_eq_zero hv
-    subst hv'
-    have hle' : amt ≤ (balanceOf σ caller).toNat := by rw [balanceOf_toNat]; omega
-    by_cases hself : (d : Int) = caller.val
-    · have hdc : d = caller.val := by omega
-      subst hdc
-      obtain ⟨h1, h3⟩ := transferToSelfKeeps σ caller amt ha hle'
-      have keep := transferToSelfKeepsOtherSlots σ caller amt ha hle'
-      obtain ⟨σ', hσ', -⟩ := storageAfter_of_slotAfter h1
-      refine ⟨σ', hσ', 1, by decide, h3, fun h => absurd hself h, fun _ => ?_, fun b hb' hbn => ?_, ?_, by decide⟩
-      · show (slotWord σ' (balSlot caller) : Int) = _
-        rw [slotWord_of_slotAfter hσ' h1]; rfl
-      · exact entry_kept hσ' 0 (· ≠ caller) (fun o ho => keep _ (hinj.addr_ne (by decide) ho)) b hb'
-          (addrOf_ne hb' hbn.1)
-      · show (slotWord σ' (.ofNat 1) : Int) = _
-        rw [slotWord_of_slotAfter hσ' (keep _ (balSlot_ne_totalSupply hinj caller).symm)]; rfl
-    · have hdc : addrOf d hd ≠ caller := addrOf_ne hd hself
-      have hfit' : (balanceOf σ (addrOf d hd)).toNat + amt < 2 ^ 256 := by
-        have := hfit hself; rw [balanceOf_toNat]; simp only [addrOf_val]; omega
-      obtain ⟨h1, h2, h3⟩ := transferMovesBetween hinj σ caller (addrOf d hd) amt ha hdc hle' hfit'
-      obtain ⟨σ', hσ', -⟩ := storageAfter_of_slotAfter h1
-      refine ⟨σ', hσ', 1, by decide, h3, fun _ => ⟨?_, ?_⟩, fun h => absurd h hself, fun b hb' hbn => ?_, ?_,
-        by decide⟩
-      · show (slotWord σ' (balSlot caller) : Int) = _
-        rw [slotWord_of_slotAfter hσ' h1, toNat_ofNat_lt (by rw [balanceOf_toNat]; omega), balanceOf_toNat]; omega
-      · show (slotWord σ' (balSlot (addrOf d hd)) : Int) = _
-        rw [slotWord_of_slotAfter hσ' h2, toNat_ofNat_lt hfit', balanceOf_toNat]; push_cast; rfl
-      · exact entry_kept hσ' 0 (fun o => o ≠ caller ∧ o ≠ addrOf d hd)
-          (fun o ho => transferKeepsOtherBalances hinj σ caller (addrOf d hd) o amt ha hdc hle' hfit' ho.1 ho.2) b hb'
-          ⟨addrOf_ne hb' hbn.1, addrOf_ne hb' hbn.2⟩
-      · show (slotWord σ' (.ofNat 1) : Int) = _
-        rw [slotWord_of_slotAfter hσ' (transferKeepsTotalSupply hinj σ caller (addrOf d hd) amt ha hdc hle' hfit')]
-        rfl
-
-/-- The getters, from the theorems of `Getters.lean`. -/
-theorem balanceOf_meets : balanceOfStatement tokenCode := by
-  intro _ σ caller value a ha
-  refine ⟨fun hv => dispatcherBalanceOfGetterValueReverts σ caller value a (value_ne_zero hv), fun hv => ?_⟩
-  have hv' := value_eq_zero hv
-  subst hv'
-  exact ⟨σ, dispatcherBalanceOfGetterKeeps σ caller a ha, _, slotWord_lt _ _,
-    returnData_slotWord (dispatcherBalanceOfGetter σ caller a ha), rfl, rfl, fun _ _ => rfl⟩
-
-theorem totalSupply_meets : totalSupplyStatement tokenCode := by
-  intro _ σ caller value
-  refine ⟨fun hv => dispatcherTotalSupplyGetterValueReverts σ caller value (value_ne_zero hv), fun hv => ?_⟩
-  have hv' := value_eq_zero hv
-  subst hv'
-  exact ⟨σ, dispatcherTotalSupplyGetterKeeps σ caller, _, slotWord_lt _ _,
-    returnData_slotWord (dispatcherTotalSupplyGetter σ caller), rfl, rfl, fun _ _ => rfl⟩
-
-set_option maxRecDepth 100000 in
-/-- `tokenCode` meets `Token.spec`, given collision freedom for its slots. -/
-theorem token_meets : Meets interface tokenCode tokenSpec :=
-  meets_of_translate (tokenSpec_translate tokenCode) (by
-    simp only [List.mem_cons, List.not_mem_nil, or_false, forall_eq_or_imp, forall_eq]
-    exact ⟨transfer_meets, balanceOf_meets, totalSupply_meets⟩)
-
-#assert_proved token_meets
 
 set_option maxRecDepth 100000 in
 /-- `TokenBuggy` does not: with a balance of 1, transferring 1 to oneself should keep the balance but
