@@ -65,6 +65,25 @@ example (x : Nat) (hx : x < 7) :
     (if x = x % 7 then (Except.ok 1 : Except Nat Nat) else Except.ok 2) = Except.ok 1 := by
   vc_loop
 
+-- `solc`'s check that a `bool` argument is clean, `iszero(eq(f, iszero(iszero(f))))`: the word
+-- compared with is chosen by `f = 0`, and the check passes for `f < 2`
+example (f : Nat) (hf : f < 2) :
+    (if ¬((EvmYul.UInt256.ofNat f).eq (EvmYul.UInt256.ofNat f).isZero.isZero).isZero
+        = EvmYul.UInt256.ofNat 0
+      then (Except.error 0 : Except Nat Nat) else Except.ok 1) = Except.ok 1 := by
+  vc_loop
+
+-- but not for any word
+set_option linter.unusedTactic false in
+example : True := by
+  leaves_goal (∀ f : Nat,
+      (if ¬((EvmYul.UInt256.ofNat f).eq (EvmYul.UInt256.ofNat f).isZero.isZero).isZero
+          = EvmYul.UInt256.ofNat 0
+        then (Except.error 0 : Except Nat Nat) else Except.ok 1) = Except.ok 1) by
+    intro f
+    vc_loop
+  trivial
+
 -- a conditional expression in a hypothesis, as a specification's `c ? a : b`: split into its cases
 example (x c : Nat) (hx : x ≤ 5) (hc : c ≤ 5) (h : 10 < if x < c then x else c) : False := by
   vc_leaf

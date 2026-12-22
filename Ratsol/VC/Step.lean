@@ -103,6 +103,12 @@ theorem ite_ofNat_eq_ofNat (p : Prop) [Decidable p] (a b c : Nat) :
       = if p then a % 2 ^ 256 = c % 2 ^ 256 else b % 2 ^ 256 = c % 2 ^ 256 := by
   by_cases h : p <;> simp [h]
 
+/-- `eq(a, b)` with `b` chosen by a condition, as in `solc`'s check that a `bool` argument is clean
+    (`eq(x, iszero(iszero(x)))`): compare in each branch, where `eq_ofNat` evaluates it. -/
+theorem eq_ite (p : Prop) [Decidable p] (a b c : EvmYul.UInt256) :
+    a.eq (if p then b else c) = if p then a.eq b else a.eq c := by
+  split <;> rfl
+
 /-- A condition that `simp` leaves as `if p then True else False`. -/
 theorem ite_true_false (p : Prop) [Decidable p] : (if p then True else False) = p := by
   by_cases h : p <;> simp [h]
@@ -151,7 +157,8 @@ macro_rules
         Ratsol.Layout.mappingSlot_fold,
         Ratsol.Spec.getD_find?_eq_slotWord, Ratsol.Spec.slotWord_updateStorage,
         Ratsol.VC.slotWord_mod, Ratsol.VC.addr_val_mod, Ratsol.VC.mod_addr_of_lt, Ratsol.VC.andMask,
-        Ratsol.VC.ite_ofNat_eq_ofNat, Ratsol.VC.ite_true_false, Ratsol.VC.ite_false_true,
+        Ratsol.VC.eq_ite, Ratsol.VC.ite_ofNat_eq_ofNat, Ratsol.VC.ite_true_false,
+        Ratsol.VC.ite_false_true,
         Nat.shiftRight_eq_div_pow, Nat.shiftLeft_eq, Nat.div_one, Nat.mul_one, Nat.mod_mod_of_dvd])
 
 end Ratsol.VC
