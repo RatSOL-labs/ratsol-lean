@@ -4,8 +4,9 @@ import Ratsol.VC.Loop
 # `vc_loop` tests on small goals
 
 An `if` on an outcome whose condition the context does not decide is split on; one the context
-decides is not; other goals are left as they were. `leaves_goal` is used here and in the examples'
-tests to check that a proof ends without error and leaves a goal open.
+decides is not; other goals are left as they were. `vc_leaf` takes a returned word as the witness of
+the statement's `∃ res`. `leaves_goal` is used here and in the examples' tests to check that a proof
+ends without error and leaves a goal open.
 -/
 
 namespace RatsolTest.VC
@@ -56,6 +57,21 @@ example : True := by
   leaves_goal (∀ x : Nat, (if x = 0 then (Except.ok 1 : Except Nat Nat) else Except.ok 2) = Except.ok 1) by
     intro x
     vc_loop
+  trivial
+
+-- a returned word: the witness of `∃ res` is the word itself
+example (x : Nat) :
+    ∃ res, res < 2 ^ 160 ∧ (EvmYul.UInt256.ofNat (x % 2 ^ 160)).toByteArray
+      = (EvmYul.UInt256.ofNat res).toByteArray ∧ (res : Int) = (x : Int) % 2 ^ 160 := by
+  vc_leaf
+
+-- not when the word can be above the bound
+set_option linter.unusedTactic false in
+example : True := by
+  leaves_goal (∀ x : Nat, ∃ res, res < 2 ^ 160 ∧ (EvmYul.UInt256.ofNat x).toByteArray
+      = (EvmYul.UInt256.ofNat res).toByteArray ∧ (res : Int) = x) by
+    intro x
+    first | vc_leaf | skip
   trivial
 
 end RatsolTest.VC

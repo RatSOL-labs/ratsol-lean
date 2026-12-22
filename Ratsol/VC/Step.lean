@@ -17,7 +17,8 @@ them twice. `vc_simp` is `yul_exec` (with the mapping lemmas) that stops there i
   executes to such an `if`, it stops too, so the code after the `if` is not run on an unknown state.
 
 `vc_simp` also turns storage reads into `slotWord` and `solc`'s masks into arithmetic (`andMask`), so
-the conditions it leaves are arithmetic that `vc_omega` can decide.
+the conditions it leaves are arithmetic that `vc_omega` can decide, and a word returned at `128`
+into the word itself (`return_word_at_128`).
 
 Proofs: `vc_simp` sets `implicitDefEqProofs := false`, so `simp` writes a proof step for every rewrite
 by an `rfl` lemma too. Without it, `simp` replaces `(UInt256.ofNat x).toNat` by `x % 2 ^ 256`
@@ -107,7 +108,7 @@ macro_rules
         [$extra,*, ↓Ratsol.VC.stopIte, ↓Ratsol.VC.pushMatch,
         Ratsol.Yul.mstore_memory_eq, Ratsol.Yul.keccak256_fst, Ratsol.Yul.keccak256_memory,
         Ratsol.Yul.write_empty_64, Ratsol.Yul.write_words_0, Ratsol.Yul.write_words_32,
-        Ratsol.Yul.read_words_64, Ratsol.Layout.mappingSlot_fold,
+        Ratsol.Yul.read_words_64, Ratsol.Yul.return_word_at_128, Ratsol.Layout.mappingSlot_fold,
         Ratsol.Spec.getD_find?_eq_slotWord, Ratsol.Spec.slotWord_updateStorage,
         Ratsol.VC.slotWord_mod, Ratsol.VC.addr_val_mod, Ratsol.VC.andMask,
         Ratsol.VC.ite_ofNat_eq_ofNat, Ratsol.VC.ite_true_false, Ratsol.VC.ite_false_true,

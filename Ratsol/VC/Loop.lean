@@ -13,7 +13,8 @@ import Ratsol.VC.Step
    `vc_leaf`: if `c` or `¬c` follows, add it as a hypothesis and go on with one goal. Otherwise split
    the goal on `c` and go on with each case.
 3. When no `if` is left, close the goal with `vc_leaf`: arithmetic with `vc_omega`, after the bitwise
-   and word lemmas.
+   and word lemmas. A returned value that the statement asks for (`∃ res < bound, the call returns
+   res ∧ …`) is the word the call returned (`exists_returned_word`).
 
 A path has at most 40 steps (a decided condition or a split each). Goals that `vc_loop` cannot close are left open, so the
 proof fails with them as unsolved goals.
@@ -34,6 +35,19 @@ macro_rules | `(tactic| vc_norm_hyp $h) => `(tactic|
     Nat.reducePow, Nat.zero_mod, Ratsol.VC.slotWord_mod, Ratsol.VC.addr_val_mod,
     Ratsol.UInt256.toNat_ofNat] at $h:ident)
 
+/-- The return part of a statement: some `res` below `B` is the returned word `v`, and `Q res`
+    holds. The only candidate is `v` itself, so the existential goes away. -/
+theorem exists_returned_word (v : EvmYul.UInt256) (B : Nat) (hB : B ≤ 2 ^ 256) (Q : Nat → Prop) :
+    (∃ res, res < B ∧ v.toByteArray = (EvmYul.UInt256.ofNat res).toByteArray ∧ Q res)
+      ↔ v.toNat < B ∧ Q v.toNat := by
+  constructor
+  · rintro ⟨res, hr, he, hq⟩
+    obtain rfl := Ratsol.Yul.toByteArray_inj.1 he
+    rw [Ratsol.UInt256.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
+    exact ⟨hr, hq⟩
+  · rintro ⟨hr, hq⟩
+    exact ⟨v.toNat, hr, by rw [Ratsol.UInt256.ofNat_toNat], hq⟩
+
 /-- Closes a goal with no execution left: the goal is already closed, or follows by arithmetic once
     words are numbers and masks are arithmetic. Like `vc_simp`, its rewrites keep a proof step for
     `rfl` lemmas such as `toNat_ofNat`, so the kernel does not have to unfold arithmetic. -/
@@ -42,7 +56,8 @@ macro_rules | `(tactic| vc_leaf) => `(tactic| first
   | done
   | (clear_code_eqns
      simp (config := { implicitDefEqProofs := false }) (disch := vc_disch) only
-       [Ratsol.UInt256.toNat_ofNat, Nat.mod_eq_of_lt, Ratsol.VC.orSep,
+       [Ratsol.VC.exists_returned_word,
+       Ratsol.UInt256.toNat_ofNat, Nat.mod_eq_of_lt, Ratsol.VC.orSep,
        Ratsol.VC.andMask, Nat.reducePow, Nat.reduceMul, Nat.pow_zero, Nat.div_one, Nat.mul_zero,
        Nat.mul_one, Nat.zero_mul, Ratsol.UInt256.ofNat_eq_ofNat, Option.some.injEq, exists_eq_left',
        exists_eq_left, Option.some_inj, Ratsol.Spec.slotWord_empty, Nat.shiftRight_eq_div_pow,
