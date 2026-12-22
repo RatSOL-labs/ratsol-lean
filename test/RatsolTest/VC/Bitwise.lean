@@ -1,0 +1,108 @@
+import Ratsol.VC.Bitwise
+
+/-!
+# Tests of the bitwise simprocs
+
+The masks are the ones `solc` uses for packed storage in the Range example (`uint128 low, high` in
+slot 0; `address keeper, bool frozen` in slot 1), as numbers after `land_ofNat` and `lor_ofNat`.
+Each test turns the bitwise terms into arithmetic and closes the goal with `vc_omega`.
+-/
+
+namespace RatsolTest.VC
+
+open Ratsol.VC
+
+/-! ## `andMask` -/
+
+-- `and(w, sub(shl(128, 1), 1))`: the low field
+example (x : Nat) : x &&& 340282366920938463463374607431768211455 = x % 2 ^ 128 := by
+  simp only [andMask, Nat.div_one, Nat.mul_one, Nat.reducePow]
+
+-- `and(w, sub(shl(160, 1), 1))`: an address
+example (x : Nat) :
+    x &&& 1461501637330902918203684832716283019655932542975 = x % 1461501637330902918203684832716283019655932542976 := by
+  simp only [andMask, Nat.div_one, Nat.mul_one]
+
+-- `and(w, not(sub(shl(128, 1), 1)))`: the high field, in place
+example (x : Nat) :
+    x &&& 115792089237316195423570985008687907852929702298719625575994209400481361428480
+      = x / 2 ^ 128 % 2 ^ 128 * 2 ^ 128 := by
+  simp only [andMask, Nat.reducePow]
+
+-- `and(w, not(shl(160, 255)))`: every bit but the `frozen` byte (a hole)
+example (x : Nat) (hx : x < 2 ^ 256) :
+    x &&& 115792089237316195423570985008687907853269984665640564039457584007913129639935 - 255 * 2 ^ 160
+      = x / 2 ^ 168 * 2 ^ 168 + x % 2 ^ 160 := by
+  simp only [Nat.reducePow, Nat.reduceMul, Nat.reduceSub, andMask]
+  vc_omega
+
+-- `and(shl(160, b), shl(160, 255))`: the `frozen` byte, in place
+example (b : Nat) (hb : b < 256) : (b * 2 ^ 160) &&& (255 * 2 ^ 160) = b * 2 ^ 160 := by
+  simp only [Nat.reducePow, Nat.reduceMul, andMask]
+  vc_omega
+
+-- `and(shr(160, w), 0xff)`: the `frozen` byte, shifted down
+example (w : Nat) : w / 2 ^ 160 &&& 255 = w / 2 ^ 160 % 2 ^ 8 := by
+  simp only [andMask, Nat.div_one, Nat.mul_one, Nat.reducePow]
+
+-- `and(add(size, 31), not(31))`: rounding up to a word in memory, also one run
+example (n : Nat) (hn : n < 2 ^ 64) :
+    (n + 31) &&& 115792089237316195423570985008687907853269984665640564039457584007913129639904 = (n + 31) / 32 * 32 := by
+  simp only [andMask]
+  vc_omega
+
+-- the mask on the left, as a run and as a hole
+example (x : Nat) : 255 &&& x = x % 256 := by
+  simp only [andMask, Nat.div_one, Nat.mul_one]
+
+example (x : Nat) (hx : x < 2 ^ 256) :
+    115792089237316195423570985008687907853269984665640564039457584007913129639935 - 255 * 2 ^ 160 &&& x
+      = x / 2 ^ 168 * 2 ^ 168 + x % 2 ^ 160 := by
+  simp only [Nat.reducePow, Nat.reduceMul, Nat.reduceSub, andMask]
+  vc_omega
+
+-- not a run, nor a hole below `2 ^ 256`: left as it is
+example (x : Nat) (h : x &&& 5 = 1) : x &&& 5 = 1 := by
+  fail_if_success simp only [andMask] at h
+  exact h
+
+/-! ## `orSep` -/
+
+-- writing the address in slot 1 keeps the `frozen` byte, and reads back
+example (w a : Nat) (ha : a < 2 ^ 160) :
+    ((w &&& 115792089237316195423570985007226406215939081747436879206741300988257197096960) ||| a)
+      % 2 ^ 160 = a := by
+  simp only [Nat.reducePow, andMask, orSep]
+  vc_omega
+
+example (w a : Nat) (ha : a < 2 ^ 160) :
+    ((w &&& 115792089237316195423570985007226406215939081747436879206741300988257197096960) ||| a)
+      / 2 ^ 160 % 2 ^ 8 = w / 2 ^ 160 % 2 ^ 8 := by
+  simp only [Nat.reducePow, andMask, orSep]
+  vc_omega
+
+-- writing the `frozen` byte keeps the address (`or(and(w, not(shl(160, 255))), shl(160, b))`)
+example (w b : Nat) (hb : b < 256) :
+    ((w &&& 115792089237316195423570985008687907853269984665640564039457584007913129639935 - 255 * 2 ^ 160)
+      ||| (b * 2 ^ 160)) / 2 ^ 160 % 2 ^ 8 = b := by
+  simp only [Nat.reducePow, Nat.reduceMul, Nat.reduceSub, andMask, orSep]
+  vc_omega
+
+example (w b : Nat) (hb : b < 256) :
+    ((w &&& 115792089237316195423570985008687907853269984665640564039457584007913129639935 - 255 * 2 ^ 160)
+      ||| (b * 2 ^ 160)) % 2 ^ 160 = w % 2 ^ 160 := by
+  simp only [Nat.reducePow, Nat.reduceMul, Nat.reduceSub, andMask, orSep]
+  vc_omega
+
+-- writing `high` keeps `low` (`or(and(w, 2^128 - 1), shl(128, h))`), operands in either order
+example (w h : Nat) :
+    ((h * 2 ^ 128) ||| (w &&& 340282366920938463463374607431768211455)) / 2 ^ 128 = h := by
+  simp only [Nat.reducePow, andMask, orSep, Nat.div_one, Nat.mul_one]
+  vc_omega
+
+-- bits that may overlap: left as it is
+example (x y : Nat) (h : x ||| y = 1) : x ||| y = 1 := by
+  fail_if_success simp only [orSep] at h
+  exact h
+
+end RatsolTest.VC
