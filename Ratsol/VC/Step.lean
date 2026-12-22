@@ -1,6 +1,7 @@
 import Ratsol.Yul.Exec
 import Ratsol.Spec.Lemmas
 import Ratsol.VC.Bitwise
+import Ratsol.VC.Memory
 
 /-!
 # One step of symbolic execution that stops at unknown branches
@@ -17,8 +18,10 @@ them twice. `vc_simp` is `yul_exec` (with the mapping lemmas) that stops there i
   executes to such an `if`, it stops too, so the code after the `if` is not run on an unknown state.
 
 `vc_simp` also turns storage reads into `slotWord` and `solc`'s masks into arithmetic (`andMask`), so
-the conditions it leaves are arithmetic that `vc_omega` can decide, and a word returned at `128`
-into the word itself (`return_word_at_128`).
+the conditions it leaves are arithmetic that `vc_omega` can decide, and a word returned at `128`, or
+at the free memory pointer read back with `mload(64)`, into the word itself (`return_word_at_128`,
+`Ratsol.VC.Memory`). Its discharger, `vc_simp_disch`, also tries `vc_omega` with the context, so a
+rewrite that needs a bound the context gives, such as `mod_addr_of_lt`, applies.
 
 Proofs: `vc_simp` sets `implicitDefEqProofs := false`, so `simp` writes a proof step for every rewrite
 by an `rfl` lemma too. Without it, `simp` replaces `(UInt256.ofNat x).toNat` by `x % 2 ^ 256`
@@ -97,6 +100,18 @@ theorem addr_val_mod (a : EvmYul.AccountAddress) :
     a.val % 115792089237316195423570985008687907853269984665640564039457584007913129639936 = a.val :=
   Nat.mod_eq_of_lt (Nat.lt_trans a.isLt (by decide))
 
+/-- `solc` cleans an address argument with a mask (`x % 2 ^ 160` after `andMask`); for an argument
+    known to fit, the cleaned value is the argument. -/
+theorem mod_addr_of_lt {x : Nat} (h : x < 1461501637330902918203684832716283019655932542976) :
+    x % 1461501637330902918203684832716283019655932542976 = x := Nat.mod_eq_of_lt h
+
+/-- The discharger of `vc_simp`'s rewrites: `yul_exec`'s, then the active words of memory
+    (`vc_mem_disch`), then arithmetic with the context (`vc_omega`), for example the bound of an
+    address key of a mapping slot. -/
+syntax "vc_simp_disch" : tactic
+macro_rules
+  | `(tactic| vc_simp_disch) => `(tactic| first | decide | vc_mem_disch | (simp; done) | vc_omega)
+
 /-- `vc_simp [extra lemmas]`: one step of symbolic execution that stops at the `if`s whose
     condition it cannot decide (see the module docstring). -/
 syntax (name := vcSimp) "vc_simp" " [" Lean.Parser.Tactic.simpArg,* "]" : tactic
@@ -105,12 +120,16 @@ macro_rules
   | `(tactic| vc_simp []) => `(tactic| vc_simp [Option.option])
   | `(tactic| vc_simp [$extra,*]) => `(tactic|
       yul_exec_core (config := { maxSteps := 2000000, implicitDefEqProofs := false })
+        (disch := vc_simp_disch)
         [$extra,*, ↓Ratsol.VC.stopIte, ↓Ratsol.VC.pushMatch,
         Ratsol.Yul.mstore_memory_eq, Ratsol.Yul.keccak256_fst, Ratsol.Yul.keccak256_memory,
         Ratsol.Yul.write_empty_64, Ratsol.Yul.write_words_0, Ratsol.Yul.write_words_32,
-        Ratsol.Yul.read_words_64, Ratsol.Yul.return_word_at_128, Ratsol.Layout.mappingSlot_fold,
+        Ratsol.Yul.read_words_64, Ratsol.Yul.return_word_at_128, Ratsol.Yul.mload_fst,
+        Ratsol.Yul.mload_memory, Ratsol.VC.lookupMemory_eq_lookupAt, Ratsol.VC.lookupAt_words_64,
+        Ratsol.Yul.evmReturn_H_return, Ratsol.VC.read_write_past_words,
+        Ratsol.Layout.mappingSlot_fold,
         Ratsol.Spec.getD_find?_eq_slotWord, Ratsol.Spec.slotWord_updateStorage,
-        Ratsol.VC.slotWord_mod, Ratsol.VC.addr_val_mod, Ratsol.VC.andMask,
+        Ratsol.VC.slotWord_mod, Ratsol.VC.addr_val_mod, Ratsol.VC.mod_addr_of_lt, Ratsol.VC.andMask,
         Ratsol.VC.ite_ofNat_eq_ofNat, Ratsol.VC.ite_true_false, Ratsol.VC.ite_false_true,
         Nat.shiftRight_eq_div_pow, Nat.shiftLeft_eq, Nat.div_one, Nat.mul_one, Nat.mod_mod_of_dvd])
 
