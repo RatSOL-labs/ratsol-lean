@@ -5,8 +5,8 @@ import Ratsol.VC.Loop
 
 An `if` on an outcome whose condition the context does not decide is split on; one the context
 decides is not; other goals are left as they were. `vc_leaf` takes a returned word as the witness of
-the statement's `∃ res`. `leaves_goal` is used here to check that a proof ends without error and
-leaves a goal open.
+the statement's `∃ res`, and splits on the `if`s in the hypotheses. `leaves_goal` is used here to
+check that a proof ends without error and leaves a goal open.
 -/
 
 namespace RatsolTest.VC
@@ -58,6 +58,22 @@ example : True := by
     intro x
     vc_loop
   trivial
+
+-- a condition that the context decides but whose equation cannot be a rewrite rule from left to
+-- right (`x = x % 7`): it is rewritten to `True`, and the loop takes the branch
+example (x : Nat) (hx : x < 7) :
+    (if x = x % 7 then (Except.ok 1 : Except Nat Nat) else Except.ok 2) = Except.ok 1 := by
+  vc_loop
+
+-- a conditional expression in a hypothesis, as a specification's `c ? a : b`: split into its cases
+example (x c : Nat) (hx : x ≤ 5) (hc : c ≤ 5) (h : 10 < if x < c then x else c) : False := by
+  vc_leaf
+
+-- a branch condition is not rewritten with a side condition that only follows from itself: here
+-- `vc_0` says that `a + b` does not overflow, which contradicts `hreverts_if`
+example (a b : Nat) (ha : a < 2 ^ 256) (hb : b < 2 ^ 256) (vc_0 : ¬(a + b) % 2 ^ 256 < a)
+    (hreverts_if : 2 ^ 256 ≤ a + b) : False := by
+  vc_leaf
 
 -- a returned word: the witness of `∃ res` is the word itself
 example (x : Nat) :

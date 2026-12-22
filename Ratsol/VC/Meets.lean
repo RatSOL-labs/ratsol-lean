@@ -213,19 +213,6 @@ theorem int_lit_two_pow_256_sub_one :
     (115792089237316195423570985008687907853269984665640564039457584007913129639935 : Int)
       = 2 ^ 256 - 1 := rfl
 
-/-- Is `n` the name of a fact about the path rather than about the call's values: the clause
-    (`hrequires`, `hreverts_if`, `hnot_reverts_if`) or a branch condition (`vc_0`, `vc_1`, …)? -/
-def isPathFact (n : Name) : Bool :=
-  let s := n.toString
-  s.startsWith "vc_" || ["hrequires", "hreverts_if", "hnot_reverts_if"].contains s
-
-/-- Clears the facts about the path (`isPathFact`), keeping the bounds of the call's values. -/
-elab "clear_path_facts" : tactic => liftMetaTactic fun g => g.withContext do
-  let mut g := g
-  for d in ← getLCtx do
-    if !d.isImplementationDetail && isPathFact d.userName then g ← g.tryClear d.fvarId
-  return [g]
-
 /-- Makes an open goal easier to read, for the report: drops the code equations, simplifies words of
     known size and double negations, writes the bounds as powers of two and drops facts that became
     `True`. A word is simplified by its bound only from the types and bounds of the call's values,
