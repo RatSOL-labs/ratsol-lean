@@ -86,7 +86,8 @@ partial def findIteCond (e : Expr) : Option Expr :=
 /-- Splits the main goal on the condition of each `if` in a hypothesis (other than the code
     equations), and simplifies the hypothesis in each case, until no such `if` is left or `fuel`
     splits are made. A specification's conditional expression (`c ? a : b`) becomes such an `if`, and
-    `vc_omega` does not see inside one. -/
+    `vc_omega` does not see inside one. A case whose hypothesis becomes `¬True`, such as
+    `¬(if f = 0 then w else v) = w` when `f = 0`, is closed. -/
 partial def splitHypIfs (fuel : Nat) : TacticM Unit := do
   if fuel = 0 then return
   let g ← getMainGoal
@@ -107,7 +108,7 @@ partial def splitHypIfs (fuel : Nat) : TacticM Unit := do
   for (g, thm) in [(a.mvarId, ``ite_eq_left), (b.mvarId, ``ite_eq_right)] do
     setGoals [g]
     let pf ← `(($(mkIdent thm) $(mkIdent `vc_if)))
-    evalTactic (← `(tactic| simp only [$pf:term] at $(mkIdent h):ident))
+    evalTactic (← `(tactic| simp only [$pf:term, not_true_eq_false] at $(mkIdent h):ident))
     if (← getGoals).isEmpty then continue
     splitHypIfs (fuel - 1)
     rest := rest ++ (← getGoals)

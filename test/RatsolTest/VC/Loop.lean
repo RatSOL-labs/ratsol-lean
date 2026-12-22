@@ -88,6 +88,15 @@ example : True := by
 example (x c : Nat) (hx : x ≤ 5) (hc : c ≤ 5) (h : 10 < if x < c then x else c) : False := by
   vc_leaf
 
+-- an `if` in a hypothesis whose case gives `¬w = w` closes that case: here `solc`'s check that a
+-- `bool` argument is clean, failed, for an argument below 2
+example (f : Nat) (hf : f < 2)
+    (h : ¬(if f = 0 then (if f = 0 then EvmYul.UInt256.ofNat 0 else EvmYul.UInt256.ofNat 1)
+      else if f = 1 then EvmYul.UInt256.ofNat 0 else EvmYul.UInt256.ofNat 1)
+        = EvmYul.UInt256.ofNat 0) :
+    False := by
+  vc_leaf
+
 -- a branch condition is not rewritten with a side condition that only follows from itself: here
 -- `vc_0` says that `a + b` does not overflow, which contradicts `hreverts_if`
 example (a b : Nat) (ha : a < 2 ^ 256) (hb : b < 2 ^ 256) (vc_0 : ¬(a + b) % 2 ^ 256 < a)
