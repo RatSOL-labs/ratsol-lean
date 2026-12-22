@@ -57,4 +57,5 @@ import RatsolTest.VC.Mapping
 import RatsolTest.VC.Memory
 import RatsolTest.Owner.VC
 import RatsolTest.Vault.VC
+import RatsolTest.Tally.VC
 import RatsolTest.VC.Meets
