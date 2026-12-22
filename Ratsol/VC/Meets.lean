@@ -149,14 +149,18 @@ def argNames (f : FunSpec) : List (Name × Name) :=
 
 set_option hygiene false in
 /-- One half of a function's statement, `p → q` about the call: introduces `p` as `h`, unfolds the
-    call and runs `vc_loop`. Returns the goals left open. -/
+    call and runs `vc_loop`. Returns the goals left open. A clause that is `false` or `true` (no
+    `reverts_if` gives `False → …` and `¬False → …`; `reverts_if true` gives `¬True → …`) closes
+    its half when `h` is simplified, and the call is not run. -/
 def proveHalf (g : MVarId) (h : Name) : TacticM (List MVarId) := do
   setGoals [g]
   let h := mkIdent h
   evalTactic (← `(tactic| intro $h:ident))
   evalTactic (← `(tactic| try simp only [Ratsol.Spec.call, Ratsol.Yul.callReverted,
     Ratsol.Yul.storageAfter, Ratsol.Yul.returnData, EvmYul.Yul.callDispatcher,
-    Ratsol.Yul.txStateWith, Ratsol.Layout.Field.get, Ratsol.Layout.bits] at $h:ident ⊢))
+    Ratsol.Yul.txStateWith, Ratsol.Layout.Field.get, Ratsol.Layout.bits, not_true_eq_false,
+    not_false_eq_true] at $h:ident ⊢))
+  if (← getGoals).isEmpty then return []
   evalTactic (← `(tactic| add_code_eqns))
   evalTactic (← `(tactic| vc_loop))
   getGoals
@@ -178,7 +182,11 @@ def proveFun (c : Checked) (f : FunSpec) (g : MVarId) : TacticM (List (Half × L
   evalTactic (← `(tactic| obtain ⟨value, hvalue, rfl⟩ := Ratsol.UInt256.exists_ofNat value))
   for (x, hx) in argNames f do
     evalTactic (← `(tactic| intro $(mkIdent x):ident $(mkIdent hx):ident))
-  unless f.requires matches .tt do evalTactic (← `(tactic| intro hrequires))
+  -- `requires` is an implication before the two halves, unless the function has none
+  if (← whnfR (← getMainTarget)).isArrow then
+    evalTactic (← `(tactic| intro hrequires))
+    evalTactic (← `(tactic| try simp only [not_true_eq_false, not_false_eq_true] at hrequires))
+    if (← getGoals).isEmpty then return []
   evalTactic (← `(tactic| constructor))
   let [rev, succ] ← getGoals | throwError "{f.signature}: the statement is not a conjunction"
   let r ← proveHalf rev `hreverts_if

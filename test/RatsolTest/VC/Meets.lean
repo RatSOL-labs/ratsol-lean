@@ -9,8 +9,10 @@ specification's statement: the proofs of the statements written out in `Owner/Sp
 A specification that does not check, and a goal that is not `Meets`, are errors.
 
 `vc_meets` itself is tested on the examples: `owner_meets` and the report on `OwnerBuggy` in
-`Owner/VC.lean`. Here: when the proof of a function runs out of heartbeats, the report says so and
-names the functions that were not tried.
+`Owner/VC.lean`. Here: that the other goals stay; specifications of Owner with clauses that decide
+a half by themselves (`requires false`, no `reverts_if`, `reverts_if true`) and with a parameter
+whose name the proof uses for the call; and, when the proof of a function runs out of heartbeats,
+that the report says so and names the functions that were not tried.
 -/
 
 namespace RatsolTest.VC
@@ -83,6 +85,58 @@ error: the goal is not `Meets interface code text`:
 #guard_msgs in
 example : True := by
   meets_goals
+
+-- the other goals stay
+example : Meets interface ownerCode ownerSpec ∧ True := by
+  refine ⟨?_, ?_⟩
+  vc_meets
+  trivial
+
+-- `requires false`: nothing to prove for `setOwner`
+example : Meets interface ownerCode "spec Owner {
+    function setOwner(address newOwner) { requires false; }
+    function owner() returns (address) { reverts_if msg.value != 0; ensures result == owner; } }" := by
+  vc_meets
+
+-- a parameter named `value`, like `msg.value` in the proof: it is renamed `arg0`
+example : Meets interface ownerCode "spec Owner {
+    function setOwner(address value) {
+      reverts_if msg.value != 0 || msg.sender != owner; ensures owner == value; }
+    function owner() returns (address) { reverts_if msg.value != 0; ensures result == owner; } }" := by
+  vc_meets
+
+-- no `reverts_if`: `owner()` must never revert, but it does when `msg.value ≠ 0`
+/--
+owner(): when reverts_if does not hold, the call must end normally, return a value of type address and ensures must hold; 1 goal left open:
+-/
+#guard_msgs (substring := true) in
+example : Meets interface ownerCode "spec Owner {
+    function setOwner(address newOwner) {
+      reverts_if msg.value != 0 || msg.sender != owner; ensures owner == newOwner; }
+    function owner() returns (address) { ensures result == owner; } }" := by
+  vc_meets
+
+-- `reverts_if true`: `owner()` must always revert; the success half has nothing to prove, so only
+-- the revert half is reported
+/--
+error: vc_meets: could not prove that ownerCode meets the specification of Owner.
+
+Each goal below is left open on one path through the code. Its hypotheses are the call (storage σ, caller, value, the arguments), the clause and the branch conditions on the path (vc_0, vc_1, …). `⊢ False` means that on this path the call does not do what the specification asks: if the hypotheses can all hold, they describe a counterexample.
+
+owner(): when reverts_if holds, the call must revert; 1 goal left open:
+σ : EvmYul.Storage
+caller : EvmYul.AccountAddress
+value : ℕ
+hvalue : value < 2 ^ 256
+vc_0 : value = 0
+⊢ False
+-/
+#guard_msgs in
+example : Meets interface ownerCode "spec Owner {
+    function setOwner(address newOwner) {
+      reverts_if msg.value != 0 || msg.sender != owner; ensures owner == newOwner; }
+    function owner() returns (address) { reverts_if true; } }" := by
+  vc_meets
 
 -- out of heartbeats in `setOwner`: the report gives the timeout and names `owner()` as not tried
 /--
