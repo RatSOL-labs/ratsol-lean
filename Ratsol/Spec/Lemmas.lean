@@ -1,4 +1,5 @@
 import Ratsol.Spec.Statement
+import Ratsol.Yul.Storage
 import Ratsol.Yul.UInt256
 
 /-!
@@ -58,6 +59,13 @@ theorem slotWord_kept {r : Outcome} {σ σ' : Storage} (hσ' : storageAfter r = 
 
 theorem slotWord_lt (σ : Storage) (k : UInt256) : slotWord σ k < 2 ^ 256 :=
   ((σ.find? k).getD (.ofNat 0)).val.isLt
+
+/-- A slot word after `sstore`: the stored value at the written slot, the old word elsewhere. -/
+theorem slotWord_updateStorage {τ} (acc : Account τ) (k v k' : UInt256) :
+    slotWord (acc.updateStorage k v).storage k' = if k' = k then v.toNat else slotWord acc.storage k' := by
+  by_cases h : k' = k
+  · subst h; simp [slotWord, Account.getD_find?_updateStorage]
+  · simp [h, slotWord, Account.find?_updateStorage_of_ne _ _ h]
 
 /-- A slot word, as the `UInt256` the semantics reads. -/
 theorem getD_find?_eq_slotWord (σ : Storage) (k : UInt256) :

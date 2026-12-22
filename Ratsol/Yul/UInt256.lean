@@ -43,6 +43,13 @@ theorem ofNat_mod (a : Nat) : UInt256.ofNat (a % 2 ^ 256) = UInt256.ofNat a :=
 theorem ofNat_toNat (a : UInt256) : UInt256.ofNat a.toNat = a :=
   ext' (by rw [val_ofNat]; exact Nat.mod_eq_of_lt a.val.isLt)
 
+theorem toNat_lt (a : UInt256) : a.toNat < 2 ^ 256 := a.val.isLt
+
+/-- Any word is the literal of a number below `2 ^ 256`; used to replace a symbolic word by a
+symbolic number. -/
+theorem exists_ofNat (a : UInt256) : ∃ v, v < 2 ^ 256 ∧ a = UInt256.ofNat v :=
+  ⟨a.toNat, toNat_lt a, (ofNat_toNat a).symm⟩
+
 set_option linter.unusedSimpArgs false in
 @[simp] theorem lt_ofNat (a b : Nat) :
     (UInt256.ofNat a).lt (UInt256.ofNat b)
