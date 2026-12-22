@@ -1,0 +1,116 @@
+import Ratsol.Yul.Exec
+import Ratsol.Spec.Lemmas
+import Ratsol.VC.Bitwise
+
+/-!
+# One step of symbolic execution that stops at unknown branches
+
+`yul_exec` runs a call to the end in one `simp`. On a symbolic state, every `if` whose condition
+`simp` cannot decide doubles the term: `simp` goes on to execute both branches, and everything after
+them twice. `vc_simp` is `yul_exec` (with the mapping lemmas) that stops there instead:
+
+* `stopIte`, run before the subterms (`↓`): at an `if` on an execution outcome (`Except …` or a Yul
+  `State`), it simplifies only the condition. If that gives `True` or `False` it takes the branch;
+  otherwise it keeps the `if`, with the condition in simplified form, and does not enter either
+  branch. The tactic that calls `vc_simp` then splits the goal on that condition.
+* `pushMatch`, also before the subterms: at a `match` on an execution outcome whose discriminant
+  executes to such an `if`, it stops too, so the code after the `if` is not run on an unknown state.
+
+`vc_simp` also turns storage reads into `slotWord` and `solc`'s masks into arithmetic (`andMask`), so
+the conditions it leaves are arithmetic that `vc_omega` can decide.
+
+Proofs: `vc_simp` sets `implicitDefEqProofs := false`, so `simp` writes a proof step for every rewrite
+by an `rfl` lemma too. Without it, `simp` replaces `(UInt256.ofNat x).toNat` by `x % 2 ^ 256`
+(`Ratsol.UInt256.toNat_ofNat`) with no proof, the kernel has to see that the two are equal by
+itself, and when `x` is a symbolic product such as `w * 2 ^ 160` it unfolds the multiplication one
+successor at a time: the check of a proof that `simp` built in one second runs out of memory.
+-/
+
+namespace Ratsol.VC
+
+open Lean Meta
+
+/-- Is `ty` the type of an execution outcome, as opposed to a value? -/
+def isOutcomeType (ty : Expr) : Bool :=
+  ty.isAppOf ``Except || ty.isConstOf ``EvmYul.Yul.State
+
+/-- At an `if` on an execution outcome: take the branch the condition simplifies to, or keep the
+    `if` with the simplified condition and enter neither branch. -/
+simproc_decl stopIte (ite _ _ _) := fun e => do
+  let_expr ite ty c inst a b := e | return .continue
+  unless isOutcomeType ty do return .continue
+  let lv := e.getAppFn.constLevels!
+  let r ← Simp.simp c
+  if r.expr.isTrue then
+    let pf := mkAppN (mkConst ``ite_eq_left_of_eq_true lv) #[ty, c, inst, a, b, ← r.getProof]
+    return .visit { expr := a, proof? := some pf }
+  if r.expr.isFalse then
+    let pf := mkAppN (mkConst ``ite_eq_right_of_eq_false lv) #[ty, c, inst, a, b, ← r.getProof]
+    return .visit { expr := b, proof? := some pf }
+  if r.proof?.isNone then return .done { expr := e }
+  -- keep the simplified condition, so that the split and the facts use one form
+  let c' := r.expr
+  let h₂ ← withLocalDeclD `h c' fun h => do mkLambdaFVars #[h] (← mkEqRefl a)
+  let h₃ ← withLocalDeclD `h (mkNot c') fun h => do mkLambdaFVars #[h] (← mkEqRefl b)
+  let inst' ← try synthInstance (mkApp (mkConst ``Decidable) c')
+    catch _ => pure (mkApp (mkConst ``Classical.propDecidable) c')
+  let pf := mkAppN (mkConst ``ite_congr lv) #[ty, c, c', a, b, a, b, inst, inst', ← r.getProof, h₂, h₃]
+  return .done { expr := mkApp5 (mkConst ``ite lv) ty c' inst' a b, proof? := some pf }
+
+/-- At a `match` on an execution outcome whose discriminant simplifies to an `if`: rewrite the
+    discriminant and stop, so the code after the `if` is not run before the split. -/
+simproc_decl pushMatch (_) := fun e => do
+  unless e.isApp do return .continue
+  let some app ← matchMatcherApp? e | return .continue
+  for i in [:app.discrs.size] do
+    let d := app.discrs[i]!
+    unless isOutcomeType (← whnfR (← inferType d)) do continue
+    let r ← Simp.simp d
+    unless r.expr.isAppOfArity ``ite 5 do continue
+    let f ← withLocalDeclD `x (← inferType d) fun x => do
+      mkLambdaFVars #[x] { app with discrs := app.discrs.set! i x }.toExpr
+    return .done { expr := f.beta #[r.expr], proof? := some (← mkCongrArg f (← r.getProof)) }
+  return .continue
+
+/-- A comparison of two words chosen by the same condition, as a condition on numbers. -/
+theorem ite_ofNat_eq_ofNat (p : Prop) [Decidable p] (a b c : Nat) :
+    ((if p then EvmYul.UInt256.ofNat a else EvmYul.UInt256.ofNat b) = EvmYul.UInt256.ofNat c)
+      = if p then a % 2 ^ 256 = c % 2 ^ 256 else b % 2 ^ 256 = c % 2 ^ 256 := by
+  by_cases h : p <;> simp [h]
+
+/-- A condition that `simp` leaves as `if p then True else False`. -/
+theorem ite_true_false (p : Prop) [Decidable p] : (if p then True else False) = p := by
+  by_cases h : p <;> simp [h]
+
+/-- A condition that `simp` leaves as `if p then False else True`. -/
+theorem ite_false_true (p : Prop) [Decidable p] : (if p then False else True) = ¬p := by
+  by_cases h : p <;> simp [h]
+
+/-- A slot word is below `2 ^ 256`, as a literal (the form `vc_simp` leaves). -/
+theorem slotWord_mod (σ : EvmYul.Storage) (k : EvmYul.UInt256) :
+    Ratsol.Spec.slotWord σ k % 115792089237316195423570985008687907853269984665640564039457584007913129639936
+      = Ratsol.Spec.slotWord σ k := Nat.mod_eq_of_lt (Ratsol.Spec.slotWord_lt σ k)
+
+/-- An address is below `2 ^ 256`, as a literal. -/
+theorem addr_val_mod (a : EvmYul.AccountAddress) :
+    a.val % 115792089237316195423570985008687907853269984665640564039457584007913129639936 = a.val :=
+  Nat.mod_eq_of_lt (Nat.lt_trans a.isLt (by decide))
+
+/-- `vc_simp [extra lemmas]`: one step of symbolic execution that stops at the `if`s whose
+    condition it cannot decide (see the module docstring). -/
+syntax (name := vcSimp) "vc_simp" " [" Lean.Parser.Tactic.simpArg,* "]" : tactic
+
+macro_rules
+  | `(tactic| vc_simp []) => `(tactic| vc_simp [Option.option])
+  | `(tactic| vc_simp [$extra,*]) => `(tactic|
+      yul_exec_core (config := { maxSteps := 2000000, implicitDefEqProofs := false })
+        [$extra,*, ↓Ratsol.VC.stopIte, ↓Ratsol.VC.pushMatch,
+        Ratsol.Yul.mstore_memory_eq, Ratsol.Yul.keccak256_fst, Ratsol.Yul.keccak256_memory,
+        Ratsol.Yul.write_empty_64, Ratsol.Yul.write_words_0, Ratsol.Yul.write_words_32,
+        Ratsol.Yul.read_words_64, Ratsol.Layout.mappingSlot_fold,
+        Ratsol.Spec.getD_find?_eq_slotWord, Ratsol.Spec.slotWord_updateStorage,
+        Ratsol.VC.slotWord_mod, Ratsol.VC.addr_val_mod, Ratsol.VC.andMask,
+        Ratsol.VC.ite_ofNat_eq_ofNat, Ratsol.VC.ite_true_false, Ratsol.VC.ite_false_true,
+        Nat.shiftRight_eq_div_pow, Nat.shiftLeft_eq, Nat.div_one, Nat.mul_one, Nat.mod_mod_of_dvd])
+
+end Ratsol.VC
