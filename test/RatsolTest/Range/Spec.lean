@@ -1,6 +1,4 @@
-import RatsolTest.Range.Getters
 import RatsolTest.Range.Include
-import RatsolTest.Range.SetFrozen
 import Ratsol.Spec.Lemmas
 import Ratsol.Tactic.KernelRfl
 
@@ -21,10 +19,9 @@ written out below (`rangeSpec_translate`):
   field, one word, and changes no field. `frozen()` returns a bool: true when the stored byte is not
   0.
 
-They are proved from the theorems of `Include.lean`, `SetFrozen.lean` and `Getters.lean`, so
-`rangeCode` meets the specification (`range_meets`). Range has no mapping, so no statement assumes
-anything about keccak256. The `requires` of `include` is needed: from a storage with `high < x < low`,
-the contract's assert fails (`includeBrokenRangePanics`).
+`rangeCode` meets the specification by symbolic execution (`range_meets`, in `VC.lean`). Range has
+no mapping, so no statement assumes anything about keccak256. The `requires` of `include` is needed:
+from a storage with `high < x < low`, the contract's assert fails (`includeBrokenRangePanics`).
 
 Control: `rangeBuggy_fails` proves that `RangeBuggy`, which sets `high` whenever `low ≤ x`, does not
 meet the same specification: an `x` inside the range shrinks it (`mutantIncludeInsideShrinks`).
@@ -105,118 +102,6 @@ theorem field_after {r : Outcome} {σ' : Storage} (hσ' : storageAfter r = some 
   rw [h] at hv
   rw [slotWord_of_slotAfter hσ' h]
   simpa using hv
-
-/-- `include`, by the position of `x`: below the range (`includeBelow`), above it (`includeAbove`) or
-inside it (`includeInside`), each with what it keeps; the reverting cases from `includeValueReverts`
-and `includeFrozenReverts`. -/
-theorem include_meets : includeStatement rangeCode := by
-  intro σ caller value x hx hinv
-  have hinv' : lowField.get (word σ 0) ≤ highField.get (word σ 0) := by exact_mod_cast hinv
-  refine ⟨fun h => ?_, fun h => ?_⟩
-  · by_cases hv : value = ⟨0⟩
-    · subst hv
-      rcases h with h | hf
-      · exact absurd rfl h
-      · exact callReverted_of_revertData (includeFrozenReverts σ caller x hx fun h0 => hf (by
-          show ((frozenField.get (word σ 1) : Nat) : Int) = 0
-          rw [h0]; rfl))
-    · exact includeValueReverts σ caller value x hv
-  · simp only [not_or, not_not] at h
-    obtain ⟨hv, hf⟩ := h
-    have hv' := value_eq_zero (not_not.2 hv)
-    subst hv'
-    have hnf : frozenField.get (word σ 1) = 0 := by exact_mod_cast (hf : ((frozenField.get (word σ 1) : Nat) : Int) = 0)
-    rcases Nat.lt_or_ge x (lowField.get (word σ 0)) with hlt | hge
-    · have h0 := includeBelow σ caller x hx hnf hlt hinv'
-      obtain ⟨σ', hσ', -⟩ := storageAfter_of_slotAfter h0
-      have h1 := slotWord_kept hσ' (includeBelowKeepsOtherSlots σ caller x hx hnf hlt hinv' (.ofNat 1) (by decide))
-      obtain ⟨hlo, hhi⟩ := includeBelowFields σ caller x hx hnf hlt hinv'
-      refine ⟨σ', hσ', ?_, ?_, by simp only [keeperIn, h1], by simp only [frozenIn, h1]⟩
-      · rw [cond_pos (by exact_mod_cast hlt)]
-        show ((lowField.get (slotWord σ' (.ofNat 0)) : Nat) : Int) = x
-        rw [field_after hσ' h0 hlo]
-      · rw [cond_neg (by show ¬ ((highField.get (word σ 0) : Nat) : Int) < x; omega)]
-        show ((highField.get (slotWord σ' (.ofNat 0)) : Nat) : Int) = highField.get (word σ 0)
-        rw [field_after hσ' h0 hhi]
-    · rcases Nat.lt_or_ge (highField.get (word σ 0)) x with hgt | hle
-      · have h0 := includeAbove σ caller x hx hnf hgt hinv'
-        obtain ⟨σ', hσ', -⟩ := storageAfter_of_slotAfter h0
-        have h1 := slotWord_kept hσ' (includeAboveKeepsOtherSlots σ caller x hx hnf hgt hinv' (.ofNat 1) (by decide))
-        obtain ⟨hlo, hhi⟩ := includeAboveFields σ caller x hx hnf hgt hinv'
-        refine ⟨σ', hσ', ?_, ?_, by simp only [keeperIn, h1], by simp only [frozenIn, h1]⟩
-        · rw [cond_neg (by show ¬ (x : Int) < ((lowField.get (word σ 0) : Nat) : Int); omega)]
-          show ((lowField.get (slotWord σ' (.ofNat 0)) : Nat) : Int) = lowField.get (word σ 0)
-          rw [field_after hσ' h0 hlo]
-        · rw [cond_pos (by exact_mod_cast hgt)]
-          show ((highField.get (slotWord σ' (.ofNat 0)) : Nat) : Int) = x
-          rw [field_after hσ' h0 hhi]
-      · refine ⟨σ, includeInside σ caller x hx hnf hge hle, ?_, ?_, rfl, Iff.rfl⟩
-        · rw [cond_neg (by show ¬ (x : Int) < ((lowField.get (word σ 0) : Nat) : Int); omega)]
-        · rw [cond_neg (by show ¬ ((highField.get (word σ 0) : Nat) : Int) < x; omega)]
-
-/-- `setFrozen`, from the theorems of `SetFrozen.lean`. -/
-theorem setFrozen_meets : setFrozenStatement rangeCode := by
-  intro σ caller value f hf
-  obtain ⟨b, rfl⟩ : ∃ b : Bool, b.toNat = f := by
-    rcases (by omega : f = 0 ∨ f = 1) with rfl | rfl
-    · exact ⟨false, rfl⟩
-    · exact ⟨true, rfl⟩
-  refine ⟨fun h => ?_, fun h => ?_⟩
-  · by_cases hv : value = ⟨0⟩
-    · subst hv
-      rcases h with h | hk
-      · exact absurd rfl h
-      · exact callReverted_of_revertData (setFrozenNotKeeperReverts σ caller b fun h => hk (congrArg (fun n : Nat => (n : Int)) h))
-    · exact setFrozenValueReverts σ caller value b.toNat hv
-  · simp only [not_or, not_not] at h
-    obtain ⟨hv, hk⟩ := h
-    have hv' := value_eq_zero (not_not.2 hv)
-    subst hv'
-    have hk' : caller.val = keeperField.get (word σ 1) := by
-      exact_mod_cast (hk : ((caller.val : Nat) : Int) = ((keeperField.get (word σ 1) : Nat) : Int))
-    have h0 := setFrozenByKeeper σ caller b hk'
-    obtain ⟨σ', hσ', -⟩ := storageAfter_of_slotAfter h0
-    have h1 := slotWord_kept hσ' (setFrozenKeepsOtherSlots σ caller b hk' (.ofNat 0) (by decide))
-    obtain ⟨hfr, hkp⟩ := setFrozenFields σ caller b hk'
-    refine ⟨σ', hσ', ?_, ⟨by simp only [lowIn, h1], by simp only [highIn, h1]⟩, ?_⟩
-    · show ((frozenField.get (slotWord σ' (.ofNat 1)) : Nat) : Int) ≠ 0 ↔ _
-      rw [field_after hσ' h0 hfr]
-    · show ((keeperField.get (slotWord σ' (.ofNat 1)) : Nat) : Int) = keeperField.get (word σ 1)
-      rw [field_after hσ' h0 hkp]
-
-/-- A getter that changes nothing, is not payable, and returns a result with `ok`. -/
-theorem getter_meets {sel bound : Nat} {ok : Nat → Storage → Prop}
-    (keeps : ∀ σ caller, storageAfter (call rangeCode σ caller ⟨0⟩ sel []) = some σ)
-    (reverts : ∀ σ caller value, value ≠ UInt256.ofNat 0 → callReverted (call rangeCode σ caller value sel []) = true)
-    (ret : ∀ σ caller, ∃ res, res < bound ∧
-      returnData (call rangeCode σ caller ⟨0⟩ sel []) = some (UInt256.ofNat res).toByteArray ∧ ok res σ) :
-    getterStatement rangeCode sel bound ok := by
-  intro σ caller value
-  refine ⟨fun hv => reverts σ caller value (value_ne_zero hv), fun hv => ?_⟩
-  have hv' := value_eq_zero hv
-  subst hv'
-  obtain ⟨res, hres, hr, hok⟩ := ret σ caller
-  exact ⟨σ, keeps σ caller, res, hres, hr, hok, ⟨⟨rfl, rfl⟩, rfl⟩, Iff.rfl⟩
-
-set_option maxRecDepth 100000 in
-/-- `rangeCode` meets `Range.spec`. -/
-theorem range_meets : Meets interface rangeCode rangeSpec :=
-  meets_of_translate (rangeSpec_translate rangeCode) (by
-    simp only [List.mem_cons, List.not_mem_nil, or_false, forall_eq_or_imp, forall_eq]
-    refine ⟨include_meets, setFrozen_meets,
-      getter_meets dispatcherLowGetterKeeps dispatcherLowGetterValueReverts fun σ caller =>
-        ⟨_, bits_lt _ _ _, dispatcherLowGetter σ caller, rfl⟩,
-      getter_meets dispatcherHighGetterKeeps dispatcherHighGetterValueReverts fun σ caller =>
-        ⟨_, bits_lt _ _ _, dispatcherHighGetter σ caller, rfl⟩,
-      getter_meets dispatcherKeeperGetterKeeps dispatcherKeeperGetterValueReverts fun σ caller =>
-        ⟨_, bits_lt _ _ _, dispatcherKeeperGetter σ caller, rfl⟩,
-      getter_meets dispatcherFrozenGetterKeeps dispatcherFrozenGetterValueReverts fun σ caller =>
-        ⟨if frozenField.get (word σ 1) = 0 then 0 else 1, by split <;> decide, ?_, ?_⟩⟩
-    · exact (dispatcherFrozenGetter σ caller).trans (by split <;> rfl)
-    · show _ ↔ ((frozenField.get (word σ 1) : Nat) : Int) ≠ 0
-      split <;> simp_all)
-
-#assert_proved range_meets
 
 set_option maxRecDepth 100000 in
 /-- `RangeBuggy` does not: with `low = 0` and `high = 2`, `include(1)` should keep `high` at 2 but sets

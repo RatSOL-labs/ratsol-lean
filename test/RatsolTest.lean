@@ -59,4 +59,5 @@ import RatsolTest.Owner.VC
 import RatsolTest.Vault.VC
 import RatsolTest.Tally.VC
 import RatsolTest.Token.VC
+import RatsolTest.Range.VC
 import RatsolTest.VC.Meets

@@ -8,8 +8,9 @@ On Owner, `meets_goals` gives one goal per function, tagged with its signature a
 specification's statement: the proofs of the statements written out in `Owner/Spec.lean` close them.
 A specification that does not check, and a goal that is not `Meets`, are errors.
 
-`vc_meets` itself is tested on the examples: `owner_meets`, `vault_meets`, `tally_meets` and
-`token_meets` and the reports on their mutants, in `<Example>/VC.lean`. Here: that the other goals stay; specifications of Owner with clauses that decide
+`vc_meets` itself is tested on the examples: `owner_meets`, `vault_meets`, `tally_meets`,
+`token_meets` and `range_meets` and the reports on their mutants, in `<Example>/VC.lean`. Here: that
+the other goals stay; specifications of Owner with clauses that decide
 a half by themselves (`requires false`, no `reverts_if`, `reverts_if true`) and with a parameter
 whose name the proof uses for the call; and, when the proof of a function runs out of heartbeats,
 that the report says so and names the functions that were not tried.
