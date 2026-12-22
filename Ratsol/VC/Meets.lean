@@ -259,11 +259,16 @@ def Half.describe (f : FunSpec) : Half → String
       | none => ""
     s!"when reverts_if does not hold, the call must end normally{ret} and ensures must hold"
 
-/-- The report of `vc_meets` on the goals it left open, by function and half: the goals, tidied, or
-    the error the proof of a function stopped with. -/
-def openReport (code : Expr) (c : Checked)
-    (fails : Array (FunSpec × Except MessageData (List (Half × List MVarId)))) :
-    TacticM MessageData := do
+/-- What `vc_meets` could not prove about a function: the goals left open in each half of its
+    statement, tidied, or the error its proof stopped with. -/
+inductive Failure where
+  | goals (halves : List (Half × List MVarId))
+  | error (e : MessageData)
+
+/-- The report of `vc_meets` on what it could not prove, by function, and on the functions it did not
+    try because the proof of an earlier one ran out of heartbeats. -/
+def openReport (code : Expr) (c : Checked) (fails : Array (FunSpec × Failure))
+    (skipped : List FunSpec) : MessageData := Id.run do
   let mut msg := m!"vc_meets: could not prove that {code} meets the specification of \
     {c.contract}.\n\nEach goal below is left open on one path through the code. Its hypotheses are \
     the call (storage σ, caller, value, the arguments), the clause and the branch conditions on \
@@ -272,30 +277,59 @@ def openReport (code : Expr) (c : Checked)
   for (f, r) in fails do
     match r with
     | .error e => msg := msg ++ m!"\n\n{f.signature}: the proof stopped with an error:\n{e}"
-    | .ok halves =>
+    | .goals halves =>
       for (h, gs) in halves do
         if gs.isEmpty then continue
         let n := if gs.length == 1 then "1 goal" else s!"{gs.length} goals"
         msg := msg ++ m!"\n\n{f.signature}: {h.describe f}; {n} left open:"
         for g in gs do
-          msg := msg ++ m!"\n{MessageData.ofGoal (← tidyGoal g)}"
+          msg := msg ++ m!"\n{MessageData.ofGoal g}"
+  unless skipped.isEmpty do
+    msg := msg ++ m!"\n\nNot tried, for lack of heartbeats (see `maxHeartbeats`): \
+      {", ".intercalate (skipped.map (·.signature))}."
   return msg
 
 /-- Proves `Meets interface code text` by symbolic execution: `meets_goals`, then each function's
     statement by `vc_loop`, half by half. If goals are left open, fails with a report that names,
     for each function, the half that is not proved and the paths through the code on which it is
-    not (`openReport`). -/
+    not (`openReport`). If the proof of a function stops with an error, the report gives it; if it
+    runs out of heartbeats, the functions after it are not tried and the report names them, and the
+    report is logged as an error rather than thrown. -/
 elab "vc_meets" : tactic => do
   let g :: rest ← getGoals | throwError "no goals to be proved"
+  let s ← saveState
   let (c, code, goals) ← meetsGoals g
   let mut fails := #[]
+  let mut skipped := []
+  let mut outOfTime := false
   for (f, m) in goals do
-    try
-      let halves ← proveFun c f m
-      if halves.any (!·.2.isEmpty) then fails := fails.push (f, .ok halves)
-    catch e =>
-      fails := fails.push (f, .error e.toMessageData)
-  unless fails.isEmpty do throwError (← openReport code c fails)
+    if outOfTime then
+      skipped := skipped ++ [f]
+      continue
+    -- a timeout or a deep recursion is a runtime exception, which `try` does not catch
+    let (r, runtime) ← tryCatchRuntimeEx
+      (do
+        let halves ← proveFun c f m
+        let halves ← halves.mapM fun (h, gs) => return (h, ← gs.mapM tidyGoal)
+        return (Failure.goals halves, false))
+      (fun e => return (.error e.toMessageData, e.isMaxHeartbeat))
+    outOfTime := runtime
+    match r with
+    | .goals halves => if halves.any (!·.2.isEmpty) then fails := fails.push (f, r)
+    | .error _ => fails := fails.push (f, r)
+  unless fails.isEmpty do
+    let msg := openReport code c fails skipped
+    unless outOfTime do throwError msg
+    -- Out of heartbeats, an error thrown here would be lost: the elaboration that follows the
+    -- tactic runs out too, and its timeout is reported instead. So the report is logged as an
+    -- error, which fails the declaration all the same, and the goal is admitted as it was before
+    -- the tactic, so that no partial proof is left for the kernel to check.
+    let named := MessageData.withNamingContext
+      { currNamespace := ← getCurrNamespace, openDecls := ← getOpenDecls } msg
+    let text ← withCurrHeartbeats do (← addMessageContext named).toString
+    s.restore
+    logError text
+    withCurrHeartbeats g.admit
   setGoals rest
 
 end Ratsol.VC

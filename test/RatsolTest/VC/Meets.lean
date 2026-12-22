@@ -9,7 +9,8 @@ specification's statement: the proofs of the statements written out in `Owner/Sp
 A specification that does not check, and a goal that is not `Meets`, are errors.
 
 `vc_meets` itself is tested on the examples: `owner_meets` and the report on `OwnerBuggy` in
-`Owner/VC.lean`.
+`Owner/VC.lean`. Here: when the proof of a function runs out of heartbeats, the report says so and
+names the functions that were not tried.
 -/
 
 namespace RatsolTest.VC
@@ -82,5 +83,22 @@ error: the goal is not `Meets interface code text`:
 #guard_msgs in
 example : True := by
   meets_goals
+
+-- out of heartbeats in `setOwner`: the report gives the timeout and names `owner()` as not tried
+/--
+setOwner(address): the proof stopped with an error:
+-/
+#guard_msgs (substring := true) in
+set_option maxHeartbeats 20000 in
+example : Meets interface ownerCode ownerSpec := by
+  vc_meets
+
+/--
+Not tried, for lack of heartbeats (see `maxHeartbeats`): owner().
+-/
+#guard_msgs (substring := true) in
+set_option maxHeartbeats 20000 in
+example : Meets interface ownerCode ownerSpec := by
+  vc_meets
 
 end RatsolTest.VC
