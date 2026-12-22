@@ -54,3 +54,4 @@ import RatsolTest.VC.Omega
 import RatsolTest.VC.Bitwise
 import RatsolTest.VC.Loop
 import RatsolTest.Owner.VC
+import RatsolTest.VC.Meets

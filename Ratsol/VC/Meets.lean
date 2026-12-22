@@ -1,0 +1,120 @@
+import Ratsol.Spec.Lemmas
+
+/-!
+# `Meets` as one goal per function
+
+`Meets i code text` is a statement about the text of a specification: it holds when the text checks
+against the interface and every theorem it asks for holds. `meets_goals` turns it into the theorems
+themselves, one goal per specified function, tagged with the function's signature and written out in
+terms of the call (`call`, `callReverted`, `storageAfter`, `returnData`, `slotWord`), so that a
+tactic can prove them one by one.
+
+How: the checked specification (`checkText i text`, a `Checked`) is data. The tactic evaluates it
+with the compiled code (`evalExpr`), turns the result back into a term (`ToExpr`) and uses the
+equation `checkText i text = .ok c` with `meets_of_checkText`. That equation is proved by `Eq.refl`
+and checked by the kernel when the declaration is added, which evaluates `checkText` itself: the
+compiled evaluation only proposes `c`, it is not trusted. Each goal is then `c.statement code f` for
+a function `f` of `c`, with the definitions of the statement unfolded and the arguments named after
+the parameters.
+
+If the specification does not check (an unknown name, a function missing from it, ...), the tactic
+fails with `checkText`'s message, which gives the line and column in the text.
+-/
+
+namespace Ratsol.VC
+
+open Lean Meta Elab Tactic Ratsol.Spec
+
+deriving instance ToExpr for Ratsol.Abi.SolType
+deriving instance ToExpr for Ratsol.Spec.Syntax.Param
+deriving instance ToExpr for Ratsol.Layout.Field
+deriving instance ToExpr for Ratsol.Spec.Term, Ratsol.Spec.Formula
+deriving instance ToExpr for Ratsol.Spec.FunSpec
+deriving instance ToExpr for Ratsol.Spec.Checked
+
+private unsafe def evalCheckedImpl (e : Expr) : MetaM (Except String Checked) :=
+  evalExpr (Except String Checked)
+    (mkApp2 (mkConst ``Except [0, 0]) (mkConst ``String) (mkConst ``Checked)) e
+
+/-- The value of `e : Except String Checked`, computed by the compiled code. -/
+@[implemented_by evalCheckedImpl]
+private opaque evalChecked (e : Expr) : MetaM (Except String Checked)
+
+/-- `∀ x ∈ [], P x`. -/
+theorem forall_mem_nil' {α : Type} (P : α → Prop) : ∀ x ∈ ([] : List α), P x := by simp
+
+/-- `∀ x ∈ a :: l, P x` from `P a` and `∀ x ∈ l, P x`. -/
+theorem forall_mem_cons' {α : Type} {P : α → Prop} {a : α} {l : List α} (ha : P a)
+    (hl : ∀ x ∈ l, P x) : ∀ x ∈ a :: l, P x :=
+  List.forall_mem_cons.2 ⟨ha, hl⟩
+
+/-- Unfolds a function's statement (`Checked.statement code f` with `f` known) into a proposition
+    about the call. -/
+syntax "unfold_statement" : tactic
+macro_rules | `(tactic| unfold_statement) => `(tactic|
+  simp only [Ratsol.Spec.Checked.statement, Ratsol.Spec.FunSpec.statement, Ratsol.Spec.forallArgs,
+    Ratsol.Spec.assuming, Ratsol.Spec.Formula.holds, Ratsol.Spec.Term.eval, Ratsol.Spec.Env.storage,
+    Ratsol.Spec.Succeeds, Ratsol.Abi.SolType.bound, List.map, List.getD_cons_zero,
+    List.getD_cons_succ, Nat.cast_ofNat, Nat.cast_zero, Nat.cast_one])
+
+/-- Gives the binders named `x` along the spine of `∀`s of `e`, in order, the names `names`: the
+    statement binds every argument as `x` (`forallArgs`), the goal shows the parameters' names. -/
+def nameArgs : Expr → List String → Expr
+  | .forallE n t b bi, a :: as =>
+    if n == `x then .forallE (Name.mkSimple a) t (nameArgs b as) bi
+    else .forallE n t (nameArgs b (a :: as)) bi
+  | e, _ => e
+
+/-- Replaces the goal `Meets i code text` by one goal per function of the specification, in the
+    order written: `c.statement code f`, unfolded. Each goal is tagged with the function's
+    signature.
+    Returns the checked specification and, for each function, its goal; the goal list of the tactic
+    state is left as it was. -/
+def meetsGoals (g : MVarId) : TacticM (Checked × List (FunSpec × MVarId)) := g.withContext do
+  let ty ← whnfR (← instantiateMVars (← g.getType))
+  let_expr Ratsol.Spec.Meets i code text := ty
+    | throwError "the goal is not `Meets interface code text`:{indentExpr ty}"
+  let checked := mkApp2 (mkConst ``checkText) i text
+  if checked.hasFVar || checked.hasMVar then
+    throwError
+      "the interface and the specification must not depend on local variables:{indentExpr checked}"
+  let r ← try evalChecked checked catch e =>
+    throwError "cannot evaluate the specification{indentExpr checked}\n{e.toMessageData}"
+  let c ← match r with
+    | .ok c => pure c
+    | .error msg => throwError "the specification does not check against the interface: {msg}"
+  let cE := toExpr c
+  let exceptTy := mkApp2 (mkConst ``Except [0, 0]) (mkConst ``String) (mkConst ``Checked)
+  let okE := mkApp3 (mkConst ``Except.ok [0, 0]) (mkConst ``String) (mkConst ``Checked) cE
+  -- checked by the kernel, which evaluates `checkText` again
+  let h ← mkExpectedTypeHint (mkApp2 (mkConst ``Eq.refl [1]) exceptTy okE) (← mkEq checked okE)
+  let funTy := mkConst ``FunSpec
+  let P := mkApp2 (mkConst ``Checked.statement) cE code
+  let mut goals := #[]
+  for f in c.functions do
+    let m ← mkFreshExprSyntheticOpaqueMVar (mkApp P (toExpr f)) (Name.mkSimple f.signature)
+    goals := goals.push (f, m.mvarId!)
+  let mut hs := mkApp2 (mkConst ``forall_mem_nil') funTy P
+  let mut tail : List FunSpec := []
+  for (f, m) in goals.reverse do
+    hs := mkAppN (mkConst ``forall_mem_cons') #[funTy, P, toExpr f, toExpr tail, .mvar m, hs]
+    tail := f :: tail
+  g.assign (mkAppN (mkConst ``meets_of_checkText) #[i, code, text, cE, h, hs])
+  let gs ← getGoals
+  let mut out := []
+  for (f, m) in goals do
+    setGoals [m]
+    evalTactic (← `(tactic| unfold_statement))
+    for m' in ← getGoals do
+      let m'' ← m'.replaceTargetDefEq (nameArgs (← m'.getType) (f.params.map (·.name)))
+      out := out ++ [(f, m'')]
+  setGoals gs
+  return (c, out)
+
+/-- Replaces the goal `Meets interface code text` by the theorems the specification asks for, one
+    goal per function, tagged with its signature (`case «setOwner(address)» => …`). -/
+elab "meets_goals" : tactic => do
+  let (_, goals) ← meetsGoals (← getMainGoal)
+  replaceMainGoal (goals.map (·.2))
+
+end Ratsol.VC
