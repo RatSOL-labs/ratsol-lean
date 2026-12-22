@@ -8,7 +8,8 @@ Enough about EVMYulLean's memory for three patterns of `solc`'s output.
 
 - `mstore(p, v)` followed by `return(p, 32)`, when each `mstore` writes at or past the current end
   of memory (as in Owner's getter, which starts from empty memory): the 32 returned bytes are
-  `v.toByteArray`, whose value is `v`.
+  `v.toByteArray`, whose value is `v`. `return_word_at_128` states it for the form `solc` emits when
+  the call uses no other memory: `mstore(64, 128)`, `mstore(128, v)`, `return(128, 32)`.
 - The slot of a mapping entry: `mstore(64, 0x80)` at the start of the call, then `mstore(0, k)`,
   `mstore(32, p)` and `keccak256(0, 64)`. Memory then holds three words, and the lemmas below keep it
   in that form (`write_words_0`, `write_words_32`), so `keccak256(0, 64)` hashes exactly `k` and `p`
@@ -64,6 +65,11 @@ theorem uInt256OfByteArray_toByteArray (v : UInt256) : uInt256OfByteArray v.toBy
   apply Ratsol.UInt256.ext'
   rw [Ratsol.UInt256.val_ofNat]
   exact Nat.mod_eq_of_lt v.val.isLt
+
+/-- Two words with the same bytes are the same word. -/
+theorem toByteArray_inj {v w : UInt256} : v.toByteArray = w.toByteArray ↔ v = w :=
+  ⟨fun h => by rw [← uInt256OfByteArray_toByteArray v, h, uInt256OfByteArray_toByteArray],
+    congrArg _⟩
 
 /-- Writing a 32-byte word at or past the end of memory: the gap is filled with zeros. -/
 theorem write_past_end (src dest : ByteArray) (addr : Nat) (hs : src.size = 32) (hd : dest.size ≤ addr) :
@@ -387,5 +393,17 @@ theorem return_word_at_free_pointer (ms : MachineState) (a b : UInt256) (q : Nat
     mstore_memory _ _ _ (by rw [mload_memory, hsz, hqn]; exact hq96), mload_memory, hqn]
   exact readWithPadding_append _ _ q (by simp [ByteArray.size_append, size_zeroesNat, hsz]; omega)
     (size_toByteArray v)
+
+/-- `solc`'s return of one word when the call uses no other memory: `mstore(64, 128)` on empty
+memory at the start, then `mstore(128, v)` and `return(128, 32)` (`128` is where `solc`'s free
+memory starts): the call returns `v`'s 32 bytes. -/
+theorem return_word_at_128 (ms : MachineState) (h : ms.memory = .mk #[]) (v : UInt256) :
+    (((ms.mstore (.ofNat 64) (.ofNat 128)).mstore (.ofNat 128) v).evmReturn (.ofNat 128)
+      (.ofNat 32)).H_return = v.toByteArray := by
+  rw [evmReturn_H_return,
+    mstore_memory _ _ _ (by rw [free_pointer_memory _ h, size_three_words]; decide),
+    free_pointer_memory _ h]
+  exact readWithPadding_append _ _ 128
+    (by simp [ByteArray.size_append, size_toByteArray, size_zeroesNat]) (size_toByteArray _)
 
 end Ratsol.Yul

@@ -3,12 +3,12 @@ import RatsolTest.VC.Loop
 import Ratsol.Axioms
 
 /-!
-# Owner example: the revert directions by symbolic execution
+# Owner example: the specification by symbolic execution
 
-The first half of each statement in `Spec.lean` (when the call reverts), proved by `vc_loop` with no
-reasoning specific to Owner: the proof brings the value into `ofNat` form, unfolds the statement's
-definitions, adds the code equations and runs the loop. `Spec.lean` proves the same from the
-hand-written theorems of `Dispatcher.lean`.
+The statements of `Spec.lean`, proved by `vc_loop` with no reasoning specific to Owner: the proof
+brings the value into `ofNat` form, unfolds the statement's definitions, adds the code equations and
+runs the loop, in each direction of each statement (`setOwnerAuto`, `ownerGetterAuto`). With them,
+`ownerCode` meets `Owner.spec` (`owner_meets`).
 
 Control: on `OwnerBuggy`, which has no access check, the same proof of `setOwner`'s revert direction
 does not close (a caller other than the owner is not reverted).
@@ -33,6 +33,28 @@ theorem setOwnerRevertsAuto (σ : Storage) (caller : AccountAddress) (value : UI
 
 #assert_proved setOwnerRevertsAuto
 
+/-- `setOwner` sets the owner when `msg.value = 0` and the caller is the owner: the second half of
+    `setOwnerStatement ownerCode`. -/
+theorem setOwnerSucceedsAuto (σ : Storage) (caller : AccountAddress) (value : UInt256)
+    (newOwner : Nat) (hn : newOwner < 2 ^ 160) :
+    ¬((value.toNat : Int) ≠ 0 ∨ (caller.val : Int) ≠ ownerIn σ) →
+      ∃ σ', storageAfter (call ownerCode σ caller value selSetOwner [newOwner]) = some σ' ∧
+        (ownerIn σ' : Int) = newOwner := by
+  intro h
+  obtain ⟨v, hv, rfl⟩ := exists_ofNat value
+  simp only [Ratsol.Spec.call, selSetOwner, ownerIn, ownerField, Field.get, bits, storageAfter,
+    callDispatcher, txStateWith] at h ⊢
+  add_code_eqns
+  vc_loop
+
+#assert_proved setOwnerSucceedsAuto
+
+/-- `setOwnerStatement ownerCode`, both halves by `vc_loop`. -/
+theorem setOwnerAuto : setOwnerStatement ownerCode := fun σ caller value newOwner hn =>
+  ⟨setOwnerRevertsAuto σ caller value newOwner hn, setOwnerSucceedsAuto σ caller value newOwner hn⟩
+
+#assert_proved setOwnerAuto
+
 /-- `owner()` reverts when `msg.value ≠ 0`: the first half of `ownerGetterStatement ownerCode`. -/
 theorem ownerGetterRevertsAuto (σ : Storage) (caller : AccountAddress) (value : UInt256) :
     (value.toNat : Int) ≠ 0 → callReverted (call ownerCode σ caller value selOwner []) = true := by
@@ -44,22 +66,37 @@ theorem ownerGetterRevertsAuto (σ : Storage) (caller : AccountAddress) (value :
 
 #assert_proved ownerGetterRevertsAuto
 
--- the two theorems are the first halves of the statements: with the second halves they give them
-example (hs : ∀ σ caller value newOwner, newOwner < 2 ^ 160 →
-      ¬((value.toNat : Int) ≠ 0 ∨ (caller.val : Int) ≠ ownerIn σ) →
-        ∃ σ', storageAfter (call ownerCode σ caller value selSetOwner [newOwner]) = some σ' ∧
-          (ownerIn σ' : Int) = newOwner) :
-    setOwnerStatement ownerCode :=
-  fun σ caller value newOwner hn =>
-    ⟨setOwnerRevertsAuto σ caller value newOwner hn, hs σ caller value newOwner hn⟩
-
-example (hs : ∀ σ caller value, ¬(value.toNat : Int) ≠ 0 →
+/-- `owner()` returns the stored owner and keeps storage when `msg.value = 0`: the second half of
+    `ownerGetterStatement ownerCode`. -/
+theorem ownerGetterSucceedsAuto (σ : Storage) (caller : AccountAddress) (value : UInt256) :
+    ¬(value.toNat : Int) ≠ 0 →
       let r := call ownerCode σ caller value selOwner []
       ∃ σ', storageAfter r = some σ' ∧
         ∃ res, res < 2 ^ 160 ∧ returnData r = some (UInt256.ofNat res).toByteArray ∧
-          (res : Int) = ownerIn σ' ∧ (ownerIn σ' : Int) = ownerIn σ) :
-    ownerGetterStatement ownerCode :=
-  fun σ caller value => ⟨ownerGetterRevertsAuto σ caller value, hs σ caller value⟩
+          (res : Int) = ownerIn σ' ∧ (ownerIn σ' : Int) = ownerIn σ := by
+  intro h
+  obtain ⟨v, hv, rfl⟩ := exists_ofNat value
+  simp only [Ratsol.Spec.call, selOwner, ownerIn, ownerField, Field.get, bits, storageAfter,
+    returnData, callDispatcher, txStateWith] at h ⊢
+  add_code_eqns
+  vc_loop
+
+#assert_proved ownerGetterSucceedsAuto
+
+/-- `ownerGetterStatement ownerCode`, both halves by `vc_loop`. -/
+theorem ownerGetterAuto : ownerGetterStatement ownerCode := fun σ caller value =>
+  ⟨ownerGetterRevertsAuto σ caller value, ownerGetterSucceedsAuto σ caller value⟩
+
+#assert_proved ownerGetterAuto
+
+set_option maxRecDepth 100000 in
+/-- `ownerCode` meets `Owner.spec`. -/
+theorem owner_meets : Meets interface ownerCode ownerSpec :=
+  meets_of_translate (ownerSpec_translate ownerCode) (by
+    simp only [List.mem_cons, List.not_mem_nil, or_false, forall_eq_or_imp, forall_eq]
+    exact ⟨setOwnerAuto, ownerGetterAuto⟩)
+
+#assert_proved owner_meets
 
 -- the mutant: the same proof runs without error and leaves a goal open
 set_option linter.unusedTactic false in

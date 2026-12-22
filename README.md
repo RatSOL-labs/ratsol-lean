@@ -79,9 +79,9 @@ A result counts as `PROVED` only if the theorem depends on Lean's standard axiom
 | `Ratsol/VC/Omega.lean` | `vc_omega`: `omega` with the bounds of the words (`< 2^256`), addresses (`< 2^160`), storage slots and other `Fin n` values in the goal and the hypotheses; `proveByOmega?` for simprocs. A building block of the tactic that will prove specifications by symbolic execution |
 | `Ratsol/VC/Bitwise.lean` | `andMask` and `orSep`, simprocs that turn `solc`'s packed-storage masks into arithmetic `omega` reads: `x &&& mask` (mask on either side) for a run of ones or a hole as `/`, `%`, `*`, `+`, and `a ||| b` as `a + b` when their bits are apart. They run only when named in `simp only [...]` |
 | `Ratsol/VC/Code.lean` | `add_code_eqns`: the equations `c.dispatcher = …` and `c.functions = …` for each contract constant in the goal, as hypotheses, so `simp` reads the code where the interpreter needs it and the contract stays folded elsewhere; `clear_code_eqns` |
-| `Ratsol/VC/Step.lean` | `vc_simp`: one step of symbolic execution (`yul_exec` with the mapping lemmas) that stops at an `if` on the execution whose condition it cannot decide (`stopIte`, `pushMatch`), with storage reads as `slotWord` and masks as arithmetic. It keeps a proof step for every rewrite by an `rfl` lemma (`implicitDefEqProofs := false`): without one, the kernel check of the proof can run out of memory (see the module docstring) |
-| `Ratsol/VC/Loop.lean` | `vc_loop`: `vc_simp` with the hypotheses, a case split at each `if` the context does not decide, and `vc_leaf` (arithmetic by `vc_omega`) at the end of each path; what it cannot close stays open |
-| `test/RatsolTest/VC/` | Tests of `vc_omega` and of the simprocs on every mask the Range example uses; of `vc_loop` on small goals (split, decided condition, other goals kept, a false goal left open), and `leaves_goal`, which checks that a proof ends without error and leaves a goal open |
+| `Ratsol/VC/Step.lean` | `vc_simp`: one step of symbolic execution (`yul_exec` with the mapping lemmas) that stops at an `if` on the execution whose condition it cannot decide (`stopIte`, `pushMatch`), with storage reads as `slotWord`, masks as arithmetic and a word returned at `128` as the word itself. It keeps a proof step for every rewrite by an `rfl` lemma (`implicitDefEqProofs := false`): without one, the kernel check of the proof can run out of memory (see the module docstring) |
+| `Ratsol/VC/Loop.lean` | `vc_loop`: `vc_simp` with the hypotheses, a case split at each `if` the context does not decide, and `vc_leaf` (arithmetic by `vc_omega`, with a returned word as the witness of a statement's `∃ res`) at the end of each path; what it cannot close stays open |
+| `test/RatsolTest/VC/` | Tests of `vc_omega` and of the simprocs on every mask the Range example uses; of `vc_loop` on small goals (split, decided condition, other goals kept, a false goal left open, a returned word), and `leaves_goal`, which checks that a proof ends without error and leaves a goal open |
 | `Ratsol/Spec/Sha256.lean` | SHA-256 in Lean, for the hash that names a specification; tested on the FIPS 180-4 vectors |
 | `Ratsol/Spec/Syntax.lean`, `Lexer.lean`, `Parser.lean` | The specification language: its syntax tree, and the parser from `.spec` text to it, with line and column in errors |
 | `Ratsol/Spec/Term.lean` | What an expression means: a number (`Term`) or a proposition (`Formula`) about the storage before and after a call, the caller, `msg.value`, the arguments and the result |
@@ -100,7 +100,7 @@ A result counts as `PROVED` only if the theorem depends on Lean's standard axiom
 | `test/RatsolTest/Owner/Scenarios.lean` | Seven concrete scenarios, the same as the Foundry tests in `ratsol-examples` |
 | `test/RatsolTest/Owner/AccessCheck.lean`, `AccessCheckAny.lean` | Proofs about the access-check fragment alone |
 | `test/RatsolTest/Owner/Dispatcher.lean` | Proofs about the whole runtime dispatcher (see below) |
-| `test/RatsolTest/Owner/VC.lean` | The revert halves of Owner's specification, proved by `vc_loop` (see below) |
+| `test/RatsolTest/Owner/VC.lean` | Owner's specification, both statements proved by `vc_loop`, and `owner_meets` (see below) |
 | `test/RatsolTest/Receiver/Code.lean`, `Scenarios.lean` | Runtime Yul of the Receiver example (`receive` and `fallback`) and its mutant, and eight concrete scenarios, the same as the Foundry tests in `ratsol-examples` |
 | `test/RatsolTest/Vault/Code.lean`, `Scenarios.lean` | Runtime Yul of the Vault example and its two mutants, and ten concrete scenarios, the same as the Foundry tests in `ratsol-examples` |
 | `test/RatsolTest/Vault/Withdraw.lean`, `Deposit.lean`, `Getter.lean`, `Calldata.lean` | Proofs about Vault's whole runtime dispatcher (see below) |
@@ -111,7 +111,7 @@ A result counts as `PROVED` only if the theorem depends on Lean's standard axiom
 | `test/RatsolTest/Range/Code.lean`, `Scenarios.lean` | Runtime Yul of the Range example (packed storage) and its mutant, and twelve concrete scenarios, the same as the Foundry tests in `ratsol-examples` |
 | `test/RatsolTest/Range/Fields.lean` | Range's four packed fields, proved equal to what `layout` gives its declarations (`fields_layout`), and the packed field lemmas with the numerals its code uses |
 | `test/RatsolTest/Range/Include.lean`, `SetFrozen.lean`, `Getters.lean`, `Calldata.lean` | Proofs about Range's whole runtime dispatcher (see below) |
-| `test/RatsolTest/*/Spec.lean` | Each example's specification (a snapshot, `<Example>.spec`), its translation checked by the kernel against statements written out in the file, the proof that the contract meets it, and the proof that each mutant does not (see "Specifications") |
+| `test/RatsolTest/*/Spec.lean` | Each example's specification (a snapshot, `<Example>.spec`), its translation checked by the kernel against statements written out in the file, the proof that the contract meets it (Owner's is in `Owner/VC.lean`), and the proof that each mutant does not (see "Specifications") |
 | `test/RatsolTest/Spec/` | Tests of the specification language, from SHA-256 to translation, and `lake exe specCheck` (`Main.lean`) |
 | `test/RatsolTest/Diff/` | The EVMYulLean side of the differential test: Yul programs with their source text (`<yul ... >`), and `lake exe yulDiff` |
 | `difftest/` | The EVM side of the differential test (see below) |
@@ -130,7 +130,7 @@ A result counts as `PROVED` only if the theorem depends on Lean's standard axiom
 - `dispatcherDirtyAddressReverts`: an argument word with a bit set above bit 159 reverts, even for the owner.
 - `dispatcherShortCalldataReverts`, `dispatcherUnknownSelectorReverts`: calldata shorter than 4 bytes, or with a selector the contract does not have, reverts (any caller, value and bytes).
 - `dispatcherOwnerGetter`: the getter `owner()` with `msg.value = 0` returns exactly the 32-byte encoding of the stored owner, for any caller (the return data is read through `mstore` and `return`, `Ratsol/Yul/Memory.lean`), and leaves the storage as it was (`dispatcherOwnerGetterKeeps`). `dispatcherGetterValueReverts`: with a non-zero `msg.value` it reverts.
-- By symbolic execution with no reasoning specific to Owner (`test/RatsolTest/Owner/VC.lean`): `setOwnerRevertsAuto` and `ownerGetterRevertsAuto`, the revert halves of the specification's statements, proved by `vc_loop`. The same proof does not close on the mutant.
+- By symbolic execution with no reasoning specific to Owner (`test/RatsolTest/Owner/VC.lean`): both statements of the specification, each direction proved by `vc_loop` (`setOwnerAuto`, `ownerGetterAuto`), so that `owner_meets` does not rest on the theorems above. The file builds in about 6 s. The same proof of `setOwner`'s revert direction does not close on the mutant.
 - Control `mutantDispatcherAnyoneSets`: in the mutant without the check, **any** caller sets the owner to any clean `n`. So `dispatcherNonOwnerReverts` depends on the check in the code; it is not true for trivial reasons.
 
 The fragment proofs (`AccessCheck*.lean`) cover the same check in isolation, with the controls `ownerPassesAny` and `mutantNonOwnerPasses`.
@@ -274,10 +274,12 @@ so the kernel can run them.
 1. The kernel checks that the translation of the example's specification is exactly a list of
    statements written out in the file, with the same notions as the theorems about the dispatcher
    (`ownerSpec_translate`, ...). A reader can check those statements instead of the translator.
-2. Each statement is proved from the theorems about the dispatcher, so the contract meets its
-   specification (`owner_meets`, ...). No new symbolic execution is needed, except for small
-   theorems that the earlier ones did not state: every getter leaves the storage as it was and is
-   not payable, and a transfer to oneself leaves every other slot as it was.
+2. Each statement is proved, so the contract meets its specification (`owner_meets`, ...). For
+   Owner, `vc_loop` proves both statements by symbolic execution, with no reasoning specific to the
+   contract (`Owner/VC.lean`). For the other examples each statement is derived from the theorems
+   about the dispatcher, with small theorems added that those did not state: every getter leaves
+   the storage as it was and is not payable, and a transfer to oneself leaves every other slot as it
+   was.
 3. The same specification is proved false for each mutant (`ownerBuggy_fails`, ...): it catches
    every bug the mutants were written for.
 
