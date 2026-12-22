@@ -24,7 +24,8 @@ open Lean Meta Elab Tactic
 def numeral? (n : Expr) : MetaM (Option Nat) := do
   if let some v ← evalNat n then return some v
   let .const .. := n | return none
-  let some v ← unfoldDefinition? n | return none
+  -- whatever the transparency of the caller, such as a `simp` discharger
+  let some v ← withTransparency .default (unfoldDefinition? n) | return none
   evalNat v
 
 /-- The bound of an atom: `slotWord σ k` and `x.toNat` are below `2 ^ 256`, and `x.val` for
