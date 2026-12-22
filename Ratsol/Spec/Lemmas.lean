@@ -125,6 +125,16 @@ theorem meets_of_translate {i : Interface} {code : Ast.YulContract} {text : Stri
     Meets i code text := by
   unfold Meets; rw [h]; exact hs
 
+/-- `Meets` from the checked specification and a proof of each function's statement. -/
+theorem meets_of_checkText {i : Interface} {code : Ast.YulContract} {text : String} {c : Checked}
+    (h : checkText i text = .ok c) (hs : ∀ f ∈ c.functions, c.statement code f) :
+    Meets i code text := by
+  unfold Meets translate
+  rw [h]
+  simp only [Except.map, Checked.theorems, List.mem_map]
+  rintro _ ⟨f, hf, rfl⟩
+  exact hs f hf
+
 /-- Not `Meets`, from one translated statement that fails. -/
 theorem not_meets_of_translate {i : Interface} {code : Ast.YulContract} {text : String}
     {ts : List (String × Prop)} (h : translate i code text = .ok ts) {t : String × Prop} (ht : t ∈ ts)

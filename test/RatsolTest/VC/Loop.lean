@@ -5,8 +5,8 @@ import Ratsol.VC.Loop
 
 An `if` on an outcome whose condition the context does not decide is split on; one the context
 decides is not; other goals are left as they were. `vc_leaf` takes a returned word as the witness of
-the statement's `∃ res`. `leaves_goal` is used here and in the examples' tests to check that a proof
-ends without error and leaves a goal open.
+the statement's `∃ res`. `leaves_goal` is used here to check that a proof ends without error and
+leaves a goal open.
 -/
 
 namespace RatsolTest.VC

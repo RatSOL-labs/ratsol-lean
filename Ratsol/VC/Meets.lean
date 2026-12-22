@@ -1,0 +1,343 @@
+import Ratsol.Spec.Lemmas
+import Ratsol.VC.Loop
+
+/-!
+# `Meets` as one goal per function
+
+`Meets i code text` is a statement about the text of a specification: it holds when the text checks
+against the interface and every theorem it asks for holds. `meets_goals` turns it into the theorems
+themselves, one goal per specified function, tagged with the function's signature and written out in
+terms of the call (`call`, `callReverted`, `storageAfter`, `returnData`, `slotWord`), so that a
+tactic can prove them one by one.
+
+How: the checked specification (`checkText i text`, a `Checked`) is data. The tactic evaluates it
+with the compiled code (`evalExpr`), turns the result back into a term (`ToExpr`) and uses the
+equation `checkText i text = .ok c` with `meets_of_checkText`. That equation is proved by `Eq.refl`
+and checked by the kernel when the declaration is added, which evaluates `checkText` itself: the
+compiled evaluation only proposes `c`, it is not trusted. Each goal is then `c.statement code f` for
+a function `f` of `c`, with the definitions of the statement unfolded and the arguments named after
+the parameters.
+
+If the specification does not check (an unknown name, a function missing from it, ...), the tactic
+fails with `checkText`'s message, which gives the line and column in the text.
+
+`vc_meets` proves the goals: for each function it introduces the call (storage `σ`, `caller`,
+`value` as `ofNat value` with `hvalue : value < 2 ^ 256`, the arguments under the parameters' names
+with their bounds, the `requires` as `hrequires`, and `hinj` for the keccak256 hypothesis of a
+contract with a mapping), and proves the two halves of the statement with `vc_loop`: the revert
+half under `hreverts_if`, the other under `hnot_reverts_if`. Nothing in it is specific to a
+contract.
+
+If goals are left open, `vc_meets` fails with a report: for each function whose statement is not
+proved, the half that is not (`when reverts_if holds, the call must revert`, or the success half)
+and each open goal, one per path through the code, made easier to read (`vc_tidy`): without the
+code, with words of known size simplified and bounds written as powers of two. On a mutant, such a
+goal is usually `False` under the branch conditions that lead to the wrong behaviour.
+-/
+
+namespace Ratsol.VC
+
+open Lean Meta Elab Tactic Ratsol.Spec
+
+deriving instance ToExpr for Ratsol.Abi.SolType
+deriving instance ToExpr for Ratsol.Spec.Syntax.Param
+deriving instance ToExpr for Ratsol.Layout.Field
+deriving instance ToExpr for Ratsol.Spec.Term, Ratsol.Spec.Formula
+deriving instance ToExpr for Ratsol.Spec.FunSpec
+deriving instance ToExpr for Ratsol.Spec.Checked
+
+private unsafe def evalCheckedImpl (e : Expr) : MetaM (Except String Checked) :=
+  evalExpr (Except String Checked)
+    (mkApp2 (mkConst ``Except [0, 0]) (mkConst ``String) (mkConst ``Checked)) e
+
+/-- The value of `e : Except String Checked`, computed by the compiled code. -/
+@[implemented_by evalCheckedImpl]
+private opaque evalChecked (e : Expr) : MetaM (Except String Checked)
+
+/-- `∀ x ∈ [], P x`. -/
+theorem forall_mem_nil' {α : Type} (P : α → Prop) : ∀ x ∈ ([] : List α), P x := by simp
+
+/-- `∀ x ∈ a :: l, P x` from `P a` and `∀ x ∈ l, P x`. -/
+theorem forall_mem_cons' {α : Type} {P : α → Prop} {a : α} {l : List α} (ha : P a)
+    (hl : ∀ x ∈ l, P x) : ∀ x ∈ a :: l, P x :=
+  List.forall_mem_cons.2 ⟨ha, hl⟩
+
+/-- Unfolds a function's statement (`Checked.statement code f` with `f` known) into a proposition
+    about the call. -/
+syntax "unfold_statement" : tactic
+macro_rules | `(tactic| unfold_statement) => `(tactic|
+  simp only [Ratsol.Spec.Checked.statement, Ratsol.Spec.FunSpec.statement, Ratsol.Spec.forallArgs,
+    Ratsol.Spec.assuming, Ratsol.Spec.Formula.holds, Ratsol.Spec.Term.eval, Ratsol.Spec.Env.storage,
+    Ratsol.Spec.Succeeds, Ratsol.Abi.SolType.bound, List.map, List.getD_cons_zero,
+    List.getD_cons_succ, Nat.cast_ofNat, Nat.cast_zero, Nat.cast_one])
+
+/-- Gives the binders named `x` along the spine of `∀`s of `e`, in order, the names `names`: the
+    statement binds every argument as `x` (`forallArgs`), the goal shows the parameters' names. -/
+def nameArgs : Expr → List String → Expr
+  | .forallE n t b bi, a :: as =>
+    if n == `x then .forallE (Name.mkSimple a) t (nameArgs b as) bi
+    else .forallE n t (nameArgs b (a :: as)) bi
+  | e, _ => e
+
+/-- Replaces the goal `Meets i code text` by one goal per function of the specification, in the
+    order written: `c.statement code f`, unfolded. Each goal is tagged with the function's
+    signature.
+    Returns the checked specification, the code and, for each function, its goal; the goal list of
+    the tactic state is left as it was. -/
+def meetsGoals (g : MVarId) : TacticM (Checked × Expr × List (FunSpec × MVarId)) :=
+    g.withContext do
+  let ty ← whnfR (← instantiateMVars (← g.getType))
+  let_expr Ratsol.Spec.Meets i code text := ty
+    | throwError "the goal is not `Meets interface code text`:{indentExpr ty}"
+  let checked := mkApp2 (mkConst ``checkText) i text
+  if checked.hasFVar || checked.hasMVar then
+    throwError
+      "the interface and the specification must not depend on local variables:{indentExpr checked}"
+  let r ← try evalChecked checked catch e =>
+    throwError "cannot evaluate the specification{indentExpr checked}\n{e.toMessageData}"
+  let c ← match r with
+    | .ok c => pure c
+    | .error msg => throwError "the specification does not check against the interface: {msg}"
+  let cE := toExpr c
+  let exceptTy := mkApp2 (mkConst ``Except [0, 0]) (mkConst ``String) (mkConst ``Checked)
+  let okE := mkApp3 (mkConst ``Except.ok [0, 0]) (mkConst ``String) (mkConst ``Checked) cE
+  -- checked by the kernel, which evaluates `checkText` again
+  let h ← mkExpectedTypeHint (mkApp2 (mkConst ``Eq.refl [1]) exceptTy okE) (← mkEq checked okE)
+  let funTy := mkConst ``FunSpec
+  let P := mkApp2 (mkConst ``Checked.statement) cE code
+  let mut goals := #[]
+  for f in c.functions do
+    let m ← mkFreshExprSyntheticOpaqueMVar (mkApp P (toExpr f)) (Name.mkSimple f.signature)
+    goals := goals.push (f, m.mvarId!)
+  let mut hs := mkApp2 (mkConst ``forall_mem_nil') funTy P
+  let mut tail : List FunSpec := []
+  for (f, m) in goals.reverse do
+    hs := mkAppN (mkConst ``forall_mem_cons') #[funTy, P, toExpr f, toExpr tail, .mvar m, hs]
+    tail := f :: tail
+  g.assign (mkAppN (mkConst ``meets_of_checkText) #[i, code, text, cE, h, hs])
+  let gs ← getGoals
+  let mut out := []
+  for (f, m) in goals do
+    setGoals [m]
+    evalTactic (← `(tactic| unfold_statement))
+    for m' in ← getGoals do
+      let m'' ← m'.replaceTargetDefEq (nameArgs (← m'.getType) (f.params.map (·.name)))
+      out := out ++ [(f, m'')]
+  setGoals gs
+  return (c, code, out)
+
+/-- Replaces the goal `Meets interface code text` by the theorems the specification asks for, one
+    goal per function, tagged with its signature (`case «setOwner(address)» => …`). -/
+elab "meets_goals" : tactic => do
+  let (_, _, goals) ← meetsGoals (← getMainGoal)
+  replaceMainGoal (goals.map (·.2))
+
+/-- The names the proof of a function's statement gives the call's parts. -/
+def reservedNames : List String :=
+  ["σ", "caller", "value", "hvalue", "hinj", "hrequires", "hreverts_if", "hnot_reverts_if"]
+
+/-- The names of a function's arguments and of their bounds: the parameters' names, `h` before them
+    for the bounds, or `argI`/`hargI` where those clash with the names of the other parts or of the
+    branch conditions (`vc_0`, …). -/
+def argNames (f : FunSpec) : List (Name × Name) :=
+  let names := f.params.map (·.name)
+  (List.range names.length).zip names |>.map fun (i, x) =>
+    let clash := reservedNames.contains x || reservedNames.contains ("h" ++ x) ||
+      names.contains ("h" ++ x) || x.startsWith "vc_"
+    if clash then (Name.mkSimple s!"arg{i}", Name.mkSimple s!"harg{i}")
+    else (Name.mkSimple x, Name.mkSimple ("h" ++ x))
+
+set_option hygiene false in
+/-- One half of a function's statement, `p → q` about the call: introduces `p` as `h`, unfolds the
+    call and runs `vc_loop`. Returns the goals left open. A clause that is `false` or `true` (no
+    `reverts_if` gives `False → …` and `¬False → …`; `reverts_if true` gives `¬True → …`) closes
+    its half when `h` is simplified, and the call is not run. -/
+def proveHalf (g : MVarId) (h : Name) : TacticM (List MVarId) := do
+  setGoals [g]
+  let h := mkIdent h
+  evalTactic (← `(tactic| intro $h:ident))
+  evalTactic (← `(tactic| try simp only [Ratsol.Spec.call, Ratsol.Yul.callReverted,
+    Ratsol.Yul.storageAfter, Ratsol.Yul.returnData, EvmYul.Yul.callDispatcher,
+    Ratsol.Yul.txStateWith, Ratsol.Layout.Field.get, Ratsol.Layout.bits, not_true_eq_false,
+    not_false_eq_true] at $h:ident ⊢))
+  if (← getGoals).isEmpty then return []
+  evalTactic (← `(tactic| add_code_eqns))
+  evalTactic (← `(tactic| vc_loop))
+  getGoals
+
+/-- The halves of a function's statement. -/
+inductive Half where
+  /-- `reverts_if → the call reverts`. -/
+  | reverts
+  /-- `¬reverts_if → the call ends normally, returns a value if it should, and ensures holds`. -/
+  | succeeds
+
+set_option hygiene false in
+/-- Proves the statement of `f`, a goal of `meetsGoals`, as far as `vc_loop` goes. Returns, for each
+    half, the goals left open. -/
+def proveFun (c : Checked) (f : FunSpec) (g : MVarId) : TacticM (List (Half × List MVarId)) := do
+  setGoals [g]
+  if c.slotsHyp.isSome then evalTactic (← `(tactic| intro hinj))
+  evalTactic (← `(tactic| intro σ caller value))
+  evalTactic (← `(tactic| obtain ⟨value, hvalue, rfl⟩ := Ratsol.UInt256.exists_ofNat value))
+  for (x, hx) in argNames f do
+    evalTactic (← `(tactic| intro $(mkIdent x):ident $(mkIdent hx):ident))
+  -- `requires` is an implication before the two halves, unless the function has none
+  if (← whnfR (← getMainTarget)).isArrow then
+    evalTactic (← `(tactic| intro hrequires))
+    evalTactic (← `(tactic| try simp only [not_true_eq_false, not_false_eq_true] at hrequires))
+    if (← getGoals).isEmpty then return []
+  evalTactic (← `(tactic| constructor))
+  let [rev, succ] ← getGoals | throwError "{f.signature}: the statement is not a conjunction"
+  let r ← proveHalf rev `hreverts_if
+  let s ← proveHalf succ `hnot_reverts_if
+  return [(.reverts, r), (.succeeds, s)]
+
+/-- `2 ^ 256`, as a literal and as a power: for showing open goals. -/
+theorem lit_two_pow_256 :
+    (115792089237316195423570985008687907853269984665640564039457584007913129639936 : Nat)
+      = 2 ^ 256 := rfl
+/-- `2 ^ 256 - 1`, as a literal and as a power: for showing open goals. -/
+theorem lit_two_pow_256_sub_one :
+    (115792089237316195423570985008687907853269984665640564039457584007913129639935 : Nat)
+      = 2 ^ 256 - 1 := rfl
+/-- `2 ^ 160`, as a literal and as a power: for showing open goals. -/
+theorem lit_two_pow_160 :
+    (1461501637330902918203684832716283019655932542976 : Nat) = 2 ^ 160 := rfl
+/-- `2 ^ 256`, as an integer literal and as a power: for showing open goals. -/
+theorem int_lit_two_pow_256 :
+    (115792089237316195423570985008687907853269984665640564039457584007913129639936 : Int)
+      = 2 ^ 256 := rfl
+/-- `2 ^ 256 - 1`, as an integer literal and as a power: for showing open goals. -/
+theorem int_lit_two_pow_256_sub_one :
+    (115792089237316195423570985008687907853269984665640564039457584007913129639935 : Int)
+      = 2 ^ 256 - 1 := rfl
+
+/-- Is `n` the name of a fact about the path rather than about the call's values: the clause
+    (`hrequires`, `hreverts_if`, `hnot_reverts_if`) or a branch condition (`vc_0`, `vc_1`, …)? -/
+def isPathFact (n : Name) : Bool :=
+  let s := n.toString
+  s.startsWith "vc_" || ["hrequires", "hreverts_if", "hnot_reverts_if"].contains s
+
+/-- Clears the facts about the path (`isPathFact`), keeping the bounds of the call's values. -/
+elab "clear_path_facts" : tactic => liftMetaTactic fun g => g.withContext do
+  let mut g := g
+  for d in ← getLCtx do
+    if !d.isImplementationDetail && isPathFact d.userName then g ← g.tryClear d.fvarId
+  return [g]
+
+/-- Makes an open goal easier to read, for the report: drops the code equations, simplifies words of
+    known size and double negations, writes the bounds as powers of two and drops facts that became
+    `True`. A word is simplified by its bound only from the types and bounds of the call's values,
+    not from the facts about the path: those may contradict each other, and anything would follow.
+    If `vc_tidy` closes the goal or fails, the goal is shown as it was. -/
+syntax "vc_tidy" : tactic
+macro_rules | `(tactic| vc_tidy) => `(tactic| (
+  clear_code_eqns
+  simp (config := { failIfUnchanged := false }) (disch := (clear_path_facts; vc_omega)) only
+    [Ratsol.UInt256.toNat_ofNat, Nat.mod_eq_of_lt, not_not, Nat.reduceMul, Nat.pow_zero,
+    Nat.div_one, Nat.cast_ofNat, Nat.cast_zero, Int.toNat_natCast, ne_eq] at *
+  simp (config := { failIfUnchanged := false }) only [Ratsol.VC.lit_two_pow_256,
+    Ratsol.VC.lit_two_pow_256_sub_one, Ratsol.VC.lit_two_pow_160, Ratsol.VC.int_lit_two_pow_256,
+    Ratsol.VC.int_lit_two_pow_256_sub_one, -Nat.reducePow, -Int.reducePow] at *))
+
+/-- `g` after `vc_tidy`, without its case tag; `g` itself if `vc_tidy` closes it or fails. -/
+def tidyGoal (g : MVarId) : TacticM MVarId := do
+  let s ← saveState
+  try
+    setGoals [g]
+    evalTactic (← `(tactic| vc_tidy))
+    let [g'] ← getGoals | throwError "closed"
+    let mut g' := g'
+    for d in ← g'.withContext getLCtx do
+      if !d.isImplementationDetail && (← instantiateMVars d.type).isConstOf ``True then
+        g' ← g'.clear d.fvarId
+    g'.setTag .anonymous
+    return g'
+  catch _ =>
+    s.restore
+    return g
+
+/-- What a half of the statement of `f` asks of the call, for the report. -/
+def Half.describe (f : FunSpec) : Half → String
+  | .reverts => "when reverts_if holds, the call must revert"
+  | .succeeds =>
+    let ret := match f.returns with
+      | some t => s!", return a value of type {t.name}"
+      | none => ""
+    s!"when reverts_if does not hold, the call must end normally{ret} and ensures must hold"
+
+/-- What `vc_meets` could not prove about a function: the goals left open in each half of its
+    statement, tidied, or the error its proof stopped with. -/
+inductive Failure where
+  | goals (halves : List (Half × List MVarId))
+  | error (e : MessageData)
+
+/-- The report of `vc_meets` on what it could not prove, by function, and on the functions it did not
+    try because the proof of an earlier one ran out of heartbeats. -/
+def openReport (code : Expr) (c : Checked) (fails : Array (FunSpec × Failure))
+    (skipped : List FunSpec) : MessageData := Id.run do
+  let mut msg := m!"vc_meets: could not prove that {code} meets the specification of \
+    {c.contract}.\n\nEach goal below is left open on one path through the code. Its hypotheses are \
+    the call (storage σ, caller, value, the arguments), the clause and the branch conditions on \
+    the path (vc_0, vc_1, …). `⊢ False` means that on this path the call does not do what the \
+    specification asks: if the hypotheses can all hold, they describe a counterexample."
+  for (f, r) in fails do
+    match r with
+    | .error e => msg := msg ++ m!"\n\n{f.signature}: the proof stopped with an error:\n{e}"
+    | .goals halves =>
+      for (h, gs) in halves do
+        if gs.isEmpty then continue
+        let n := if gs.length == 1 then "1 goal" else s!"{gs.length} goals"
+        msg := msg ++ m!"\n\n{f.signature}: {h.describe f}; {n} left open:"
+        for g in gs do
+          msg := msg ++ m!"\n{MessageData.ofGoal g}"
+  unless skipped.isEmpty do
+    msg := msg ++ m!"\n\nNot tried, for lack of heartbeats (see `maxHeartbeats`): \
+      {", ".intercalate (skipped.map (·.signature))}."
+  return msg
+
+/-- Proves `Meets interface code text` by symbolic execution: `meets_goals`, then each function's
+    statement by `vc_loop`, half by half. If goals are left open, fails with a report that names,
+    for each function, the half that is not proved and the paths through the code on which it is
+    not (`openReport`). If the proof of a function stops with an error, the report gives it; if it
+    runs out of heartbeats, the functions after it are not tried and the report names them, and the
+    report is logged as an error rather than thrown. -/
+elab "vc_meets" : tactic => do
+  let g :: rest ← getGoals | throwError "no goals to be proved"
+  let s ← saveState
+  let (c, code, goals) ← meetsGoals g
+  let mut fails := #[]
+  let mut skipped := []
+  let mut outOfTime := false
+  for (f, m) in goals do
+    if outOfTime then
+      skipped := skipped ++ [f]
+      continue
+    -- a timeout or a deep recursion is a runtime exception, which `try` does not catch
+    let (r, runtime) ← tryCatchRuntimeEx
+      (do
+        let halves ← proveFun c f m
+        let halves ← halves.mapM fun (h, gs) => return (h, ← gs.mapM tidyGoal)
+        return (Failure.goals halves, false))
+      (fun e => return (.error e.toMessageData, e.isMaxHeartbeat))
+    outOfTime := runtime
+    match r with
+    | .goals halves => if halves.any (!·.2.isEmpty) then fails := fails.push (f, r)
+    | .error _ => fails := fails.push (f, r)
+  unless fails.isEmpty do
+    let msg := openReport code c fails skipped
+    unless outOfTime do throwError msg
+    -- Out of heartbeats, an error thrown here would be lost: the elaboration that follows the
+    -- tactic runs out too, and its timeout is reported instead. So the report is logged as an
+    -- error, which fails the declaration all the same, and the goal is admitted as it was before
+    -- the tactic, so that no partial proof is left for the kernel to check.
+    let named := MessageData.withNamingContext
+      { currNamespace := ← getCurrNamespace, openDecls := ← getOpenDecls } msg
+    let text ← withCurrHeartbeats do (← addMessageContext named).toString
+    s.restore
+    logError text
+    withCurrHeartbeats g.admit
+  setGoals rest
+
+end Ratsol.VC
