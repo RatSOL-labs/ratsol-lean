@@ -53,6 +53,7 @@ import RatsolTest.Range.Spec
 import RatsolTest.VC.Omega
 import RatsolTest.VC.Bitwise
 import RatsolTest.VC.Loop
+import RatsolTest.VC.Mapping
 import RatsolTest.VC.Memory
 import RatsolTest.Owner.VC
 import RatsolTest.VC.Meets
