@@ -17,8 +17,9 @@ import Ratsol.VC.Mapping
 3. When no `if` is left, close the goal with `vc_leaf`: arithmetic with `vc_omega`, after the bitwise
    and word lemmas, the mapping lemmas (`vc_mapping_simp`) and a case split on each `if` left in a
    hypothesis, such as a specification's `c ? a : b` (`vc_split_hyp_ifs`). A returned value that the
-   statement asks for (`∃ res < bound, the call returns res ∧ …`) is the word the call returned
-   (`exists_returned_word`). A goal with no variable left, such as revert data compared with the
+   statement asks for (`∃ res < bound, the call returns res ∧ …`, or without `∧ …` when the function
+   has no `ensures`) is the word the call returned (`exists_returned_word`,
+   `exists_returned_word_only`). A goal with no variable left, such as revert data compared with the
    bytes a statement expects, is decided (`vc_decide`).
 
 A path has at most 40 steps (a decided condition or a split each). Goals that `vc_loop` cannot close are left open, so the
@@ -73,6 +74,12 @@ theorem exists_returned_word (v : EvmYul.UInt256) (B : Nat) (hB : B ≤ 2 ^ 256)
     exact ⟨hr, hq⟩
   · rintro ⟨hr, hq⟩
     exact ⟨v.toNat, hr, by rw [Ratsol.UInt256.ofNat_toNat], hq⟩
+
+/-- `exists_returned_word` for a statement with no `ensures`: only the bound is left. -/
+theorem exists_returned_word_only (v : EvmYul.UInt256) (B : Nat) (hB : B ≤ 2 ^ 256) :
+    (∃ res, res < B ∧ v.toByteArray = (EvmYul.UInt256.ofNat res).toByteArray) ↔ v.toNat < B := by
+  have := exists_returned_word v B hB fun _ => True
+  simpa only [and_true] using this
 
 /-- Addresses are equal when their numbers are. A statement compares addresses (`caller ≠ owner`,
     the owner stored after a call), and the code compares their numbers. -/
@@ -151,7 +158,7 @@ macro_rules | `(tactic| vc_leaf) => `(tactic| first
   | (clear_code_eqns
      first
      | (simp (config := { implicitDefEqProofs := false }) (disch := vc_hyp_disch) only
-         [Ratsol.VC.exists_returned_word, ne_eq, Ratsol.VC.addr_eq_iff, Ratsol.UInt256.land_ofNat,
+         [Ratsol.VC.exists_returned_word, Ratsol.VC.exists_returned_word_only, ne_eq, Ratsol.VC.addr_eq_iff, Ratsol.UInt256.land_ofNat,
          Ratsol.VC.ofUInt256_ofNat_val,
          Ratsol.UInt256.toNat_ofNat, Nat.mod_eq_of_lt, Ratsol.VC.orSep,
          Ratsol.VC.andMask, Nat.reducePow, Nat.reduceMul, Nat.pow_zero, Nat.div_one, Nat.mul_zero,
