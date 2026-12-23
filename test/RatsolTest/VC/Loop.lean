@@ -125,6 +125,13 @@ example : True := by
     first | vc_leaf | skip
   trivial
 
+-- an address stored in a slot, read as an address (`AccountAddress.ofUInt256`) and returned as a
+-- word: its low 160 bits, the word the getter returns
+example (w : Nat) :
+    (EvmYul.UInt256.ofNat (w % 2 ^ 160)).toByteArray = (EvmYul.UInt256.ofNat
+      (EvmYul.AccountAddress.ofUInt256 (.ofNat (w % 2 ^ 160))).val).toByteArray := by
+  vc_loop
+
 -- a goal with no variable left, such as revert data compared with the bytes a statement expects,
 -- is decided
 example : Ratsol.Abi.panicData 17 = Ratsol.Abi.panicData Ratsol.Abi.panicOverflow := by

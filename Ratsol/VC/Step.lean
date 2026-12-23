@@ -129,6 +129,16 @@ theorem addr_val_mod (a : EvmYul.AccountAddress) :
     a.val % 115792089237316195423570985008687907853269984665640564039457584007913129639936 = a.val :=
   Nat.mod_eq_of_lt (Nat.lt_trans a.isLt (by decide))
 
+/-- The number of the address made from a word, as a statement reads an address stored in a slot
+    (`AccountAddress.ofUInt256`): the word's low 160 bits. -/
+theorem ofUInt256_ofNat_val (n : Nat) :
+    (EvmYul.AccountAddress.ofUInt256 (.ofNat n)).val
+      = n % 1461501637330902918203684832716283019655932542976 := by
+  have hA : EvmYul.AccountAddress.size = 2 ^ 160 := by decide
+  rw [EvmYul.AccountAddress.ofUInt256, Fin.val_ofNat, hA, Nat.mod_mod, Ratsol.UInt256.val_ofNat,
+    Nat.mod_mod_of_dvd _ (by decide)]
+  rfl
+
 /-- `solc` cleans an address argument with a mask (`x % 2 ^ 160` after `andMask`); for an argument
     known to fit, the cleaned value is the argument. -/
 theorem mod_addr_of_lt {x : Nat} (h : x < 1461501637330902918203684832716283019655932542976) :
@@ -160,6 +170,7 @@ macro_rules
         Ratsol.Layout.mappingSlot_fold,
         Ratsol.Spec.getD_find?_eq_slotWord, Ratsol.Spec.slotWord_updateStorage,
         Ratsol.VC.slotWord_mod, Ratsol.VC.addr_val_mod, Ratsol.VC.mod_addr_of_lt, Ratsol.VC.andMask,
+        Ratsol.VC.ofUInt256_ofNat_val,
         Ratsol.VC.eq_ite, Ratsol.VC.ite_ofNat_eq_ofNat, Ratsol.VC.ite_true_false,
         Ratsol.VC.ite_false_true,
         Nat.shiftRight_eq_div_pow, Nat.shiftLeft_eq, Nat.div_one, Nat.mul_one, Nat.mod_mod_of_dvd])
