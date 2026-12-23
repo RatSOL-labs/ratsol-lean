@@ -4,7 +4,8 @@ import Ratsol.Yul.Lower
 # Defining a contract from `solc`'s output
 
 `yul_runtime% text` runs `readRuntimeCode` on `text` while the definition is elaborated and
-produces the contract as a term, written the way EVMYulLean's Yul notation (`<s ... >`) writes it,
+produces the contract as a term (`yul_creation% text` does the same with `readCreationCode`, for
+the creation code), written the way EVMYulLean's Yul notation (`<s ... >`) writes it,
 so that proofs about it see the same term as before.
 
 The elaborator is not trusted. A contract defined with it comes with a theorem, checked by the
@@ -70,14 +71,23 @@ def functionsTerm (fns : Lower.Fns) : TermElabM Term := do
     let d ← `(EvmYul.Yul.Ast.FunctionDefinition.Def $(← strList ps) $(← strList rs) $(← stmtsTerm b))
     `(Finmap.insert $(strLit f) $d $m)
 
-/-- `yul_runtime% text`: the runtime contract that `readRuntime text` gives, computed while
-    elaborating. `text` must be a closed `String` term. -/
-elab "yul_runtime% " t:term : term => do
+/-- The contract `read` gives for the text `t`, a closed `String` term, as a term; `name` is the
+    elaborator's name for errors. -/
+def contractTerm (name : String) (read : String → Except String (EvmYul.Yul.Ast.Stmt × Lower.Fns))
+    (t : Term) : TermElabM Lean.Expr := do
   let text ← unsafe evalTerm String (mkConst ``String) t
-  match readRuntimeCode text with
-  | .error e => throwError "yul_runtime%: {e}"
+  match read text with
+  | .error e => throwError "{name}: {e}"
   | .ok (dispatcher, fns) =>
     let stx ← `({ dispatcher := $(← stmtTerm dispatcher), functions := $(← functionsTerm fns) })
     elabTerm stx (some (mkConst ``EvmYul.Yul.Ast.YulContract))
+
+/-- `yul_runtime% text`: the runtime contract that `readRuntime text` gives, computed while
+    elaborating. `text` must be a closed `String` term. -/
+elab "yul_runtime% " t:term : term => contractTerm "yul_runtime%" readRuntimeCode t
+
+/-- `yul_creation% text`: the creation code that `readCreation text` gives, computed while
+    elaborating. `text` must be a closed `String` term. -/
+elab "yul_creation% " t:term : term => contractTerm "yul_creation%" readCreationCode t
 
 end Ratsol.Yul.Elab

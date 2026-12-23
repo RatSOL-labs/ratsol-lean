@@ -2,10 +2,11 @@ import Ratsol.Yul.Elab
 import Ratsol.Tactic.KernelRfl
 
 /-!
-# `yul_runtime%` tests
+# `yul_runtime%` and `yul_creation%` tests
 
 A contract defined with `yul_runtime%` is the term `<s ... >` would give, and the kernel confirms
-that `readRuntime` reads its text as that contract.
+that `readRuntime` reads its text as that contract; the same for `yul_creation%` and
+`readCreation`.
 -/
 
 namespace RatsolTest.Parser.Elab
@@ -35,5 +36,25 @@ example : YulContract := yul_runtime% "object \"C\" { code { } object \"D\" { co
 /-- error: yul_runtime%: line 1, column 41: expected '{', found 'stop' -/
 #guard_msgs in
 example : YulContract := yul_runtime% "object \"C\" { code { } object \"D\" { code stop() } }"
+
+/-- Creation code reads its own bytes; `yul_creation%` takes the outer object's code. -/
+def creationText : String :=
+  "object \"C\" { code { { let n := datasize(\"C_deployed\") \
+    datacopy(0, dataoffset(\"C_deployed\"), n) return(0, n) } } \
+    object \"C_deployed\" { code { { stop() } } } }"
+
+def creation : YulContract := yul_creation% creationText
+
+theorem creation_read : readCreation creationText = .ok creation := by kernel_rfl
+
+example : creation.dispatcher = .Block
+    [ .Let ["n"] (some (.Call (.inl .DATASIZE)
+        [.Lit (.ofNat 0x435f6465706c6f79656400000000000000000000000000000000000000000000)]))
+    , <s datacopy(0, dataoffset(0x435f6465706c6f79656400000000000000000000000000000000000000000000), n) >
+    , <s return(0, n) > ] := rfl
+
+/-- error: yul_runtime%: builtin 'datasize' reads the bytes of the code being run, which only creation code has -/
+#guard_msgs in
+example : YulContract := yul_runtime% "object \"C\" { code { } object \"D\" { code { { pop(datasize(\"D\")) } } } }"
 
 end RatsolTest.Parser.Elab
