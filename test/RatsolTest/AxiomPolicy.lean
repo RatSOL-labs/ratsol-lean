@@ -5,7 +5,8 @@ import Std.Tactic.BVDecide
 # Tests for the axiom policy checker
 
 `#assert_proved` must accept a proof that uses standard axioms only, and reject a proof that uses
-`sorry` or native evaluation. `#guard_msgs` fails the build if the messages differ from the expected ones.
+`sorry` or native evaluation. `#report_axioms` must report the axioms of each, as JSON, without
+judging them. `#guard_msgs` fails the build if the messages differ from the expected ones.
 -/
 
 namespace RatsolTest.AxiomPolicy
@@ -37,5 +38,19 @@ theorem viaBvDecide (x y : BitVec 16) : (x ^^^ y) + 2 * (x &&& y) = x + y := by 
 /-- error: RatsolTest.AxiomPolicy.viaBvDecide: not PROVED, depends on disallowed axioms [RatsolTest.AxiomPolicy.viaBvDecide._native.bv_decide.ax_1_5] -/
 #guard_msgs in
 #assert_proved viaBvDecide
+
+/-- info: {"axioms":[],"ratsol":"axioms","theorem":"RatsolTest.AxiomPolicy.viaKernel"} -/
+#guard_msgs in
+#report_axioms viaKernel
+
+/-- info: {"axioms":["sorryAx"],"ratsol":"axioms","theorem":"RatsolTest.AxiomPolicy.viaSorry"} -/
+#guard_msgs in
+#report_axioms viaSorry
+
+/--
+info: {"axioms":["RatsolTest.AxiomPolicy.viaNative._native.native_decide.ax_1_1"],"ratsol":"axioms","theorem":"RatsolTest.AxiomPolicy.viaNative"}
+-/
+#guard_msgs in
+#report_axioms viaNative
 
 end RatsolTest.AxiomPolicy
