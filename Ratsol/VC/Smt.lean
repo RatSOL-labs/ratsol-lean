@@ -29,7 +29,8 @@ What it knows:
 - storage: `slotWord σ k`, the word in slot `k` of the storage before the call, as the
   application of an uninterpreted function `sw` to the slot; `mappingSlot p k` as an uninterpreted
   function `ms`, with the collision freedom the theorem assumes (`MappingSlotsInjective n`) stated
-  for the slots the goal mentions;
+  for the slots the goal mentions; like the theorem, it says nothing of the entries of a mapping
+  inside a mapping, whose slot is no static slot;
 - propositions: `True`, `False`, `∧`, `∨`, `¬`, `→`, `↔`, `=` and `≠` on numbers, words,
   addresses and `Bool`, the orders on numbers, `if`;
 - in the conclusion, `∀ x, P x`: a model gives a value to `x` for which `P x` fails, a witness;
