@@ -24,6 +24,7 @@ import Ratsol.Yul.Lower
 import Ratsol.Yul.Elab
 import Ratsol.Solc.StandardJson
 import Ratsol.Solc.CrossCheck
+import Ratsol.Solc.Artifacts
 import Ratsol.Spec.Sha256
 import Ratsol.Spec.Syntax
 import Ratsol.Spec.Lexer

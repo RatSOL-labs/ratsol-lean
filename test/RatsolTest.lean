@@ -5,6 +5,7 @@ import RatsolTest.Abi.Selector
 import RatsolTest.Layout.Storage
 import RatsolTest.Solc.StandardJson
 import RatsolTest.Solc.CrossCheck
+import RatsolTest.Solc.Artifacts
 import RatsolTest.Owner.Code
 import RatsolTest.Owner.AccessCheck
 import RatsolTest.Owner.AccessCheckAny
