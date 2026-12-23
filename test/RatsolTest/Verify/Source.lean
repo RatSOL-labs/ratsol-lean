@@ -6,6 +6,9 @@ import Ratsol.Verify.Source
 `interfaceTerm` prints the interface the generated file states the theorem with. The printed text
 must be Lean that means the same interface: below, it is pasted back as a term and compared with the
 original by `rfl`. The whole generated file is checked end to end by `ratsol verify`.
+
+The file must not contain the source unit's name: a name can contain the characters
+that end a comment.
 -/
 
 namespace RatsolTest.Verify.Source
@@ -37,5 +40,16 @@ example : ({ contract := "Vault",
 -- names that need escaping stay one string literal
 #guard interfaceTerm ⟨"C\"x", [], [("f\\()", 1)]⟩ ==
   "{ contract := \"C\\\"x\", vars := [], selectors := [(\"f\\\\()\", 1)] }"
+
+/-- Input whose source unit's name ends a comment and starts a command. -/
+def hostile : Prepared :=
+  { source := "x-/\n#eval 1\n/-!", name := "Vault",
+    compiler := ⟨"0.8.39+commit.ce47f2c8", true, "cancun", true, 200⟩, hashes := {}, yul := "",
+    spec := "", iface := sample, functions := [] }
+
+#guard ((source hostile 1).splitOn "x-/").length == 1
+#guard ((source hostile 1).splitOn "#eval").length == 1
+-- the contract's name appears only in the interface's string literal
+#guard ((source hostile 1).splitOn "Vault").length == 2
 
 end RatsolTest.Verify.Source

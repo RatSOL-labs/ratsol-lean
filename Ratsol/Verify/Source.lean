@@ -17,6 +17,10 @@ bytes the report's hashes are computed from. The file states and proves:
 
 If `vc_meets` leaves goals open, `contractMeets` fails and is admitted, so `contractVerified`
 depends on `sorryAx`: the file still reports every function and the axioms.
+
+Nothing from the input is written into the file except as string literals (`String.quote`): a
+source unit's name, for instance, is chosen by whoever runs `solc`, and may contain the characters
+that end a comment and let the rest of the name be read as Lean commands.
 -/
 
 namespace Ratsol.Verify
@@ -56,20 +60,20 @@ import Ratsol.VC.Meets
 import Ratsol.Axioms
 
 /-!
-Written by ratsol-core: {p.source}:{p.name} against its specification.
+Written by ratsol-core: the contract's Yul meets its specification.
 -/
 
 namespace {generatedNamespace}
 
 open Ratsol.Spec
 
-/-- solc's irOptimized output for {p.name}, as received. -/
+/-- solc's irOptimized output for the contract, as received. -/
 def contractYul : String := include_str {yulFile.quote}
 
 /-- The specification, as received. -/
 def contractSpec : String := include_str {specFile.quote}
 
-/-- {p.name}'s name, state variables and selectors, read from solc's output. -/
+/-- The contract's name, state variables and selectors, read from solc's output. -/
 def contractInterface : Interface :=
   {interfaceTerm p.iface}
 
