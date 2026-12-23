@@ -116,7 +116,7 @@ A result counts as `PROVED` only if the theorem depends on Lean's standard axiom
 | `test/RatsolTest/Token/Code.lean`, `Scenarios.lean` | Runtime Yul of the Token example and its mutant, and eleven concrete scenarios, the same as the Foundry tests in `ratsol-examples` |
 | `test/RatsolTest/Token/Transfer.lean`, `Getters.lean`, `Calldata.lean` | Proofs about Token's whole runtime dispatcher (see below) |
 | `test/RatsolTest/Range/Code.lean`, `Scenarios.lean` | Runtime Yul of the Range example (packed storage) and its mutant, and twelve concrete scenarios, the same as the Foundry tests in `ratsol-examples` |
-| `test/RatsolTest/Range/Fields.lean` | Range's four packed fields, proved equal to what `layout` gives its declarations (`fields_layout`), and the packed field lemmas with the numerals its code uses |
+| `test/RatsolTest/Range/Fields.lean` | Range's four packed fields, proved equal to what `layout` gives its declarations (`fields_layout`), and `word`, a slot's word as a number |
 | `test/RatsolTest/Range/Include.lean`, `SetFrozen.lean`, `Getters.lean`, `Calldata.lean` | Proofs about Range's whole runtime dispatcher (see below) |
 | `test/RatsolTest/*/Spec.lean` | Each example's specification (a snapshot, `<Example>.spec`), its translation checked by the kernel against statements written out in the file, and the proof that each mutant does not meet it (the proof that the contract does is in `VC.lean`) (see "Specifications") |
 | `test/RatsolTest/Spec/` | Tests of the specification language, from SHA-256 to translation, and `lake exe specCheck` (`Main.lean`) |
