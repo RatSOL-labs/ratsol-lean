@@ -5,8 +5,8 @@ import Ratsol.VC.Prove
 
 `vc_prove` itself is tested by the theorems of the examples it proves. These are the steps before
 `vc_loop`: a word variable becomes a number with its bound, a `Bool` variable is split into its two
-values, a hypothesis `a ≠ b` is also given as `b ≠ a`, and calldata of at least 4 bytes gets the
-selector the dispatcher reads from it.
+values, a hypothesis `a ≠ b` is also given as `b ≠ a`, calldata of at least 4 bytes gets the
+selector the dispatcher reads from it, and a packed field write is unfolded into arithmetic.
 -/
 
 namespace RatsolTest.VC
@@ -47,5 +47,10 @@ example (cd : ByteArray) : True := by
   vc_calldata_selectors
   fail_if_success have := cd_selector
   trivial
+
+-- a field write is unfolded into arithmetic: `low`, the low 16 bytes of a word, set to `x`
+example (w x : Nat) (hx : x < 2 ^ 128) :
+    w / 2 ^ 128 * 2 ^ 128 + x = (⟨0, 0, 16⟩ : Ratsol.Layout.Field).set w x := by
+  vc_prove
 
 end RatsolTest.VC

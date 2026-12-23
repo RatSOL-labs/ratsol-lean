@@ -14,8 +14,8 @@ into that form and runs it, with nothing written for the theorem itself:
 2. unfolds, in the goal and the hypotheses, the definitions tagged `@[vc_unfold]` (those the
    example writes its statements in), the outcomes of a call (`revertData`, `returnData`,
    `slotAfter`, `storageAfter`, `callReverted`), the call itself (`call`, `callDispatcher`,
-   `txStateWith`) and packed fields (`Field.get`, `bits`), and reads storage as `slotWord`, the form
-   `vc_simp` leaves it in;
+   `txStateWith`) and packed fields (`Field.get`, `bits`, `Field.set`, `setBits`: arithmetic that
+   `vc_omega` reads), and reads storage as `slotWord`, the form `vc_simp` leaves it in;
 3. adds `b ≠ a` for each hypothesis `a ≠ b` (`vc_ne_symm`), the selector of symbolic calldata
    (`vc_calldata_selectors`), the code equations, and runs `vc_loop`.
 
@@ -96,7 +96,8 @@ macro_rules | `(tactic| vc_prove) => `(tactic| (
   all_goals try simp (config := { zetaDelta := true, implicitDefEqProofs := false }) only [vc_unfold,
     Ratsol.Yul.revertData, Ratsol.Yul.returnData, Ratsol.Yul.slotAfter, Ratsol.Yul.storageAfter,
     Ratsol.Yul.callReverted, Ratsol.Spec.call, EvmYul.Yul.callDispatcher, Ratsol.Yul.txStateWith,
-    Ratsol.Layout.Field.get, Ratsol.Layout.bits, Ratsol.Spec.getD_find?_eq_slotWord,
+    Ratsol.Layout.Field.get, Ratsol.Layout.bits, Ratsol.Layout.Field.set, Ratsol.Layout.setBits,
+    Ratsol.Spec.getD_find?_eq_slotWord,
     Ratsol.UInt256.toNat_ofNat, Nat.reducePow, Ratsol.VC.slotWord_mod, Bool.toNat_false,
     Bool.toNat_true] at *
   all_goals vc_ne_symm
