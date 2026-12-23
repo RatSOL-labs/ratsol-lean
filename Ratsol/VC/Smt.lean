@@ -34,8 +34,8 @@ What it knows:
 - propositions: `True`, `False`, `∧`, `∨`, `¬`, `→`, `↔`, `=` and `≠` on numbers, words,
   addresses and `Bool`, the orders on numbers, `if`;
 - in the conclusion, `∀ x, P x`: a model gives a value to `x` for which `P x` fails, a witness;
-  and the returned word `∃ res < B, v.toByteArray = (UInt256.ofNat res).toByteArray ∧ Q res`,
-  whose only candidate is `v`.
+  and the returned word `∃ res < B, v.toByteArray = (UInt256.ofNat res).toByteArray ∧ Q res`
+  (without `∧ Q res` for a function with no `ensures`), whose only candidate is `v`.
 -/
 
 namespace Ratsol.VC.Smt
@@ -431,7 +431,7 @@ def witnessConst (x : Expr) : M Unit := do
 
 /-- The parts `B`, `v` and `Q x` of the returned word of a statement,
     `∃ res, res < B ∧ v.toByteArray = (UInt256.ofNat res).toByteArray ∧ Q res`, for the variable
-    `x`. -/
+    `x`; `Q x` is `True` for a function with no `ensures`, where `∧ Q res` is gone. -/
 def returnedWord? (body : Expr) (x : Expr) : MetaM (Option (Expr × Expr × Expr)) := do
   let body := body.instantiate1 x
   let isX (e : Expr) : Bool := e.consumeMData == x
@@ -445,8 +445,11 @@ def returnedWord? (body : Expr) (x : Expr) : MetaM (Option (Expr × Expr × Expr
     | _ => false
   match body.consumeMData.getAppFnArgs with
   | (``And, #[lt, rest]) =>
-    match lt.consumeMData.getAppFnArgs, rest.consumeMData.getAppFnArgs with
-    | (``LT.lt, #[_, _, y, bound]), (``And, #[eq, q]) =>
+    let (eq, q) := match rest.consumeMData.getAppFnArgs with
+      | (``And, #[eq, q]) => (eq, q)
+      | _ => (rest, mkConst ``True)
+    match lt.consumeMData.getAppFnArgs with
+    | (``LT.lt, #[_, _, y, bound]) =>
       if !isX y || bound.containsFVar x.fvarId! then return none
       match eq.consumeMData.getAppFnArgs with
       | (``Eq, #[_, lhs, rhs]) =>
@@ -456,7 +459,7 @@ def returnedWord? (body : Expr) (x : Expr) : MetaM (Option (Expr × Expr × Expr
           else return none
         | _ => return none
       | _ => return none
-    | _, _ => return none
+    | _ => return none
   | _ => return none
 
 /-- The conclusion of the goal, or a part of it, positive if `pos`. Every counterexample must stay

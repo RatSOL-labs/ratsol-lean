@@ -5,8 +5,8 @@ import Ratsol.VC.Loop
 
 An `if` on an outcome whose condition the context does not decide is split on; one the context
 decides is not; other goals are left as they were. `vc_leaf` takes a returned word as the witness of
-the statement's `∃ res`, compares addresses by their numbers, splits on the `if`s in the hypotheses,
-and decides a goal with no variable.
+the statement's `∃ res`, with or without an `ensures`, compares addresses by their numbers, splits
+on the `if`s in the hypotheses, and decides a goal with no variable.
 `leaves_goal` is used here to check that a proof ends without error and leaves a goal open.
 -/
 
@@ -119,6 +119,18 @@ example (x : Nat) :
       = (EvmYul.UInt256.ofNat res).toByteArray ∧ (res : Int) = (x : Int) % 2 ^ 160 := by
   vc_leaf
 
+-- a returned word with no `ensures`: only its bound is left
+example (w : Nat) :
+    ∃ res, res < 2 ^ 256 ∧ (EvmYul.UInt256.ofNat w).toByteArray
+      = (EvmYul.UInt256.ofNat res).toByteArray := by
+  vc_leaf
+
+-- and below a smaller bound, an address
+example (x : Nat) :
+    ∃ res, res < 2 ^ 160 ∧ (EvmYul.UInt256.ofNat (x % 2 ^ 160)).toByteArray
+      = (EvmYul.UInt256.ofNat res).toByteArray := by
+  vc_leaf
+
 -- a returned bool: the word is 0, and the statement says that it is 0 exactly when the stored byte
 -- is (`¬0 = 0 ↔ …` becomes `¬True ↔ …` on the way)
 example (w : Nat) (hw : w / 1461501637330902918203684832716283019655932542976 % 256 = 0) :
@@ -131,6 +143,15 @@ set_option linter.unusedTactic false in
 example : True := by
   leaves_goal (∀ x : Nat, ∃ res, res < 2 ^ 160 ∧ (EvmYul.UInt256.ofNat x).toByteArray
       = (EvmYul.UInt256.ofNat res).toByteArray ∧ (res : Int) = x) by
+    intro x
+    first | vc_leaf | skip
+  trivial
+
+-- nor with no `ensures`
+set_option linter.unusedTactic false in
+example : True := by
+  leaves_goal (∀ x : Nat, ∃ res, res < 2 ^ 160 ∧ (EvmYul.UInt256.ofNat x).toByteArray
+      = (EvmYul.UInt256.ofNat res).toByteArray) by
     intro x
     first | vc_leaf | skip
   trivial

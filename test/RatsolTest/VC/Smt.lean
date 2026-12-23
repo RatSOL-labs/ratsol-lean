@@ -128,6 +128,31 @@ example (σ : Storage) (caller : AccountAddress) (value : Nat) (a b : Nat) (h : 
   smt_query a b
   sorry
 
+-- the returned word of a function with no `ensures`: only its bound is left to break
+/--
+info: (set-logic ALL)
+(set-option :produce-models true)
+(declare-fun sw (Int) Int)
+(declare-const v0 Int)
+(assert (>= v0 0))
+(assert (< v0 1461501637330902918203684832716283019655932542976))
+(declare-const v1 Int)
+(assert (>= v1 0))
+(declare-const v2 Int)
+(assert (>= v2 0))
+(assert (< v2 115792089237316195423570985008687907853269984665640564039457584007913129639936))
+(assert (= v2 (sw 1)))
+(assert (not (and (< (mod v2 115792089237316195423570985008687907853269984665640564039457584007913129639936) 256) true)))
+(check-sat)
+(get-value (v0 v1 v2))
+-/
+#guard_msgs (info, drop warning) in
+example (σ : Storage) (caller : AccountAddress) (value : Nat) :
+    ∃ res, res < 2 ^ 8 ∧ (UInt256.ofNat (slotWord σ (UInt256.ofNat 1))).toByteArray
+      = (UInt256.ofNat res).toByteArray := by
+  smt_query
+  sorry
+
 -- an `∃` that is not the one of a returned word is unknown
 /--
 info: (set-logic ALL)
