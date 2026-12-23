@@ -119,7 +119,7 @@ structure Result where
 def trusted : List String := [
   "The specification, which a person must review and approve; it is identified by its hash.",
   "The Yul and EVM semantics of the EVMYulLean fork ratsol-lean pins (RatSOL-labs/EVMYulLean, tag \
-    ratsol-v0.5).",
+    ratsol-v0.6).",
   "The Yul parser and the translation of the specification into theorems, both in Lean.",
   "ABI encoding and storage layout rules in Lean, cross-checked with the selectors and the storage \
     layout solc reported.",
@@ -137,7 +137,7 @@ def trusted : List String := [
 def trustedDisproved : List String := [
   "The specification, which a person must review and approve; it is identified by its hash.",
   "The Yul and EVM semantics of the EVMYulLean fork ratsol-lean pins (RatSOL-labs/EVMYulLean, tag \
-    ratsol-v0.5), including its keccak256, which computes the slots of mapping entries.",
+    ratsol-v0.6), including its keccak256, which computes the slots of mapping entries.",
   "The Yul parser and the translation of the specification into theorems, both in Lean.",
   "ABI encoding and storage layout rules in Lean, cross-checked with the selectors and the storage \
     layout solc reported.",

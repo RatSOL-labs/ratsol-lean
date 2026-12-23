@@ -22,6 +22,7 @@ import Ratsol.Yul.Print
 import Ratsol.Yul.RoundTrip
 import Ratsol.Yul.Lower
 import Ratsol.Yul.Elab
+import Ratsol.Yul.Deploy
 import Ratsol.Solc.StandardJson
 import Ratsol.Solc.CrossCheck
 import Ratsol.Solc.Artifacts

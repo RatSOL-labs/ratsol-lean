@@ -78,10 +78,12 @@ example : errorOf (Lower.literalValue (.string "\\q")) =
 /-! Errors: the whole input fails. -/
 
 example : errorOf (readContract "{ pop(f()) }") = some "call of undefined function 'f'" := by decide
-example : errorOf (readContract "{ pop(datasize(\"C\")) }") =
-    some "builtin 'datasize' is not supported by the semantics" := by decide
 example : errorOf (readContract "{ pop(clz(1)) }") =
     some "builtin 'clz' is not supported by the semantics" := by decide
+example : errorOf (readContract "{ pop(extcodehash(1)) }") =
+    some "builtin 'extcodehash' is not supported by the semantics" := by decide
+example : errorOf (readContract "{ extcodecopy(1, 0, 0, 32) }") =
+    some "builtin 'extcodecopy' is not supported by the semantics" := by decide
 example : errorOf (readContract "{ verbatim_0i_0o(hex\"00\") }") =
     some "builtin 'verbatim_0i_0o' is not supported by the semantics" := by decide +kernel
 example : errorOf (readContract "{ function f() { } { function f() { } } }") =
@@ -104,5 +106,34 @@ example : errorOf (readRuntime "object \"C\" { code { } }") =
 example : (·.dispatcher) <$> readRuntime
       "object \"C\" { code { } object \"C_deployed\" { code { { stop() } } } }" =
     .ok <s { stop() } > := by kernel_rfl
+
+-- `readCreation` takes the outer object's code. Builtins that read the code's own bytes are
+-- accepted there, and only there.
+def creationText : String :=
+  "object \"C\" { code { { let n := datasize(\"C_deployed\") \
+    datacopy(0, dataoffset(\"C_deployed\"), n) \
+    codecopy(n, datasize(\"C\"), sub(codesize(), datasize(\"C\"))) return(0, n) } } \
+    object \"C_deployed\" { code { { stop() } } } }"
+
+example : (·.dispatcher) <$> readCreation creationText =
+    let c : Expr := .Lit (.ofNat (0x43 * 2 ^ 248))
+    let d : Expr := .Lit (.ofNat (0x435f6465706c6f796564 * 2 ^ 176))
+    .ok (.Block
+      [ .Let ["n"] (some (.Call (.inl .DATASIZE) [d]))
+      , .ExprStmtCall (.Call (.inl .DATACOPY) [.Lit (.ofNat 0), .Call (.inl .DATAOFFSET) [d], .Var "n"])
+      , .ExprStmtCall (.Call (.inl .CODECOPY)
+          [.Var "n", .Call (.inl .DATASIZE) [c],
+            .Call (.inl .SUB) [.Call (.inl .CODESIZE) [], .Call (.inl .DATASIZE) [c]]])
+      , .ExprStmtCall (.Call (.inl .RETURN) [.Lit (.ofNat 0), .Var "n"]) ]) := by kernel_rfl
+
+example : (·.dispatcher) <$> readRuntime creationText = .ok <s { stop() } > := by kernel_rfl
+
+example : errorOf (readRuntime
+      "object \"C\" { code { } object \"C_deployed\" { code { { pop(codesize()) } } } }") =
+    some "builtin 'codesize' reads the bytes of the code being run, which only creation code has" := by
+  decide +kernel
+example : errorOf (readContract "{ datacopy(0, 0, 32) }") =
+    some "builtin 'datacopy' reads the bytes of the code being run, which only creation code has" := by
+  decide +kernel
 
 end RatsolTest.Parser.Lower
