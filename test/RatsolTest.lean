@@ -70,5 +70,6 @@ import RatsolTest.Verify.Input
 import RatsolTest.Verify.Source
 import RatsolTest.Verify.Run
 import RatsolTest.Verify.Model
+import RatsolTest.Verify.Disprove
 import RatsolTest.Replay.Eval
 import RatsolTest.Replay.Replay
