@@ -4,7 +4,7 @@ import Lean.Data.Json.Elab
 /-!
 # The JSON form of a verification result
 
-The fields of `schema/verify-result.v0.schema.json`, and the reading of the objects `vc_meets`
+The fields of `schema/verify-result.v1.schema.json`, and the reading of the objects `vc_meets`
 logs, run by `#guard`. A result of every status is written by `ratsol verify` in ratsol-cli's tests.
 -/
 
@@ -27,7 +27,7 @@ def keys (j : Json) : List String :=
 #guard (Result.toJson { status := .error, reason := some "no" }).compress ==
   "{\"compiler\":null,\"contract\":null,\"functions\":[],\"hashes\":{\"creationBytecode\":null," ++
   "\"runtimeBytecode\":null,\"specification\":null,\"yul\":null},\"reason\":\"no\"," ++
-  "\"schemaVersion\":0,\"status\":\"ERROR\",\"theorem\":null,\"trusted\":" ++
+  "\"schemaVersion\":1,\"status\":\"ERROR\",\"theorem\":null,\"trusted\":" ++
   (Json.arr (trusted.map Json.str).toArray).compress ++ "}"
 
 def proved : Result where
@@ -50,9 +50,49 @@ def proved : Result where
 #guard (Result.toJson proved).getObjValD "theorem" ==
   json% {name: "T", statement: "S", axioms: ["propext"]}
 #guard (Result.toJson proved).getObjValD "functions" ==
-  json% [{signature: "owner()", status: "proved", "open": [], error: null}]
+  json% [{signature: "owner()", status: "proved", "open": [], error: null, counterexample: null}]
 #guard (Result.toJson proved).getObjValD "reason" == Json.null
 #guard (Result.toJson proved).getObjValD "status" == "PROVED"
+
+/-- A counterexample to OwnerBuggy's `setOwner`. -/
+def ownerCounterexample : Counterexample where
+  requirement := "when reverts_if holds, the call must revert"
+  violation := "reverts_if holds, but the call did not revert"
+  caller := 0xab
+  value := 0
+  args := [("newOwner", .address, 0xab)]
+  storage := [{ slot := 0, word := 1 }, { slot := 0, key := some 0xab, word := 2 ^ 256 - 1 }]
+  witnesses := [2 ^ 160]
+
+def disproved : Result :=
+  { proved with
+    status := .disproved
+    reason := some "a counterexample"
+    theoremResult := none
+    functions := [{ signature := "setOwner(address)", status := "open",
+                    counterexample := some ownerCounterexample }] }
+
+#guard (Result.toJson disproved).getObjValD "status" == "DISPROVED"
+#guard (Result.toJson disproved).getObjValD "functions" ==
+  json% [{signature: "setOwner(address)", status: "open", "open": [], error: null,
+    counterexample: {requirement: "when reverts_if holds, the call must revert",
+      violation: "reverts_if holds, but the call did not revert",
+      caller: "0x00000000000000000000000000000000000000ab", value: "0",
+      args: [{name: "newOwner", type: "address",
+        value: "0x00000000000000000000000000000000000000ab"}],
+      storage: [{slot: "0", word: "1"},
+        {mapping: "0", key: "171",
+         word: "115792089237316195423570985008687907853269984665640564039457584007913129639935"}],
+      witnesses: ["1461501637330902918203684832716283019655932542976"], revertData: null}}]
+-- a DISPROVED result lists what the counterexample relies on
+#guard (Result.toJson disproved).getObjValD "trusted" ==
+  Json.arr (trustedDisproved.map Json.str).toArray
+
+-- values by type, and revert data
+#guard valueText .bool 1 == "true" && valueText .bool 0 == "false"
+#guard valueText (.uint 8) 255 == "255"
+#guard (Counterexample.toJson { ownerCounterexample with revertData := some "0x4e487b71" }
+  |>.getObjValD "revertData") == "0x4e487b71"
 
 -- the objects `vc_meets` logs, read back
 #guard (FunctionResult.fromJson? (json% {ratsol: "function", signature: "owner()",

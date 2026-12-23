@@ -1,0 +1,294 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/RatSOL-labs/ratsol-lean/blob/main/schema/verify-result.v1.schema.json",
+  "title": "Ratsol verification result, version 1",
+  "description": "The result of verifying one contract against one specification, written by ratsol-core. See schema/README.md.",
+  "type": "object",
+  "required": [
+    "schemaVersion",
+    "status",
+    "reason",
+    "contract",
+    "compiler",
+    "hashes",
+    "theorem",
+    "functions",
+    "trusted"
+  ],
+  "additionalProperties": false,
+  "if": { "properties": { "status": { "const": "PROVED" } } },
+  "then": {
+    "properties": {
+      "reason": { "type": "null" },
+      "contract": { "type": "object" },
+      "compiler": { "type": "object" },
+      "theorem": { "type": "object" }
+    }
+  },
+  "else": { "properties": { "reason": { "type": "string" } } },
+  "properties": {
+    "schemaVersion": {
+      "description": "The version of this schema.",
+      "const": 1
+    },
+    "status": {
+      "description": "PROVED: the Lean kernel accepted the theorem, with the standard axioms only. DISPROVED: the theorem was not proved, and a function has a counterexample, a call that the replay on the semantics found to break the function's statement. UNKNOWN: the theorem was neither proved nor disproved (goals left open with no counterexample found, out of heartbeats, or Lean failed); this says nothing about whether the contract meets the specification. UNSUPPORTED: the contract or its Yul is outside the supported subset. ERROR: the input cannot be verified as given (solc reported errors, the specification does not check, solc's output disagrees with Lean's storage layout or selectors, a file cannot be read).",
+      "enum": ["PROVED", "DISPROVED", "UNKNOWN", "UNSUPPORTED", "ERROR"]
+    },
+    "reason": {
+      "description": "Why the status is not PROVED, for a person to read. null exactly when the status is PROVED.",
+      "type": ["string", "null"]
+    },
+    "contract": {
+      "description": "The contract verified: its source unit, as named in solc's input, and its name. null if it could not be determined.",
+      "oneOf": [
+        { "type": "null" },
+        {
+          "type": "object",
+          "required": ["source", "name"],
+          "additionalProperties": false,
+          "properties": {
+            "source": { "type": "string" },
+            "name": { "type": "string" }
+          }
+        }
+      ]
+    },
+    "compiler": {
+      "description": "The compiler version and settings, as solc recorded them in the contract's metadata. null if they could not be read.",
+      "oneOf": [
+        { "type": "null" },
+        {
+          "type": "object",
+          "required": ["version", "viaIR", "evmVersion", "optimizer"],
+          "additionalProperties": false,
+          "properties": {
+            "version": {
+              "description": "solc's long version, such as 0.8.39+commit.ce47f2c8.",
+              "type": "string"
+            },
+            "viaIR": { "type": "boolean" },
+            "evmVersion": { "type": "string" },
+            "optimizer": {
+              "type": "object",
+              "required": ["enabled", "runs"],
+              "additionalProperties": false,
+              "properties": {
+                "enabled": { "type": "boolean" },
+                "runs": { "type": "integer", "minimum": 0 }
+              }
+            }
+          }
+        }
+      ]
+    },
+    "hashes": {
+      "description": "Hashes of what was verified, each computed by ratsol-core from the bytes it received, in lowercase hexadecimal without a prefix. A hash is null if its input could not be read.",
+      "type": "object",
+      "required": ["specification", "yul", "creationBytecode", "runtimeBytecode"],
+      "additionalProperties": false,
+      "properties": {
+        "specification": {
+          "description": "SHA-256 of the bytes of the specification file.",
+          "oneOf": [{ "type": "null" }, { "$ref": "#/$defs/sha256" }]
+        },
+        "yul": {
+          "description": "SHA-256 of the UTF-8 bytes of solc's irOptimized output for the contract, the text the theorem is about.",
+          "oneOf": [{ "type": "null" }, { "$ref": "#/$defs/sha256" }]
+        },
+        "creationBytecode": {
+          "description": "keccak256 of solc's evm.bytecode.object, decoded from hexadecimal.",
+          "oneOf": [{ "type": "null" }, { "$ref": "#/$defs/keccak256" }]
+        },
+        "runtimeBytecode": {
+          "description": "keccak256 of solc's evm.deployedBytecode.object, decoded from hexadecimal: the code hash of the deployed contract.",
+          "oneOf": [{ "type": "null" }, { "$ref": "#/$defs/keccak256" }]
+        }
+      }
+    },
+    "theorem": {
+      "description": "The theorem Lean was asked to check, and the axioms its proof depends on, as the kernel reports them. null if Lean did not get to it.",
+      "oneOf": [
+        { "type": "null" },
+        {
+          "type": "object",
+          "required": ["name", "statement", "axioms"],
+          "additionalProperties": false,
+          "properties": {
+            "name": { "type": "string" },
+            "statement": {
+              "description": "The statement: Ratsol.Spec.Verified applied to the interface, the Yul text and the specification text.",
+              "type": "string"
+            },
+            "axioms": {
+              "type": "array",
+              "items": { "type": "string" }
+            }
+          }
+        }
+      ]
+    },
+    "functions": {
+      "description": "One entry per function of the specification, in the order written. Empty if the proof was not attempted.",
+      "type": "array",
+      "items": { "$ref": "#/$defs/function" }
+    },
+    "trusted": {
+      "description": "What a PROVED result, or a DISPROVED one when the status is DISPROVED, relies on without proof (the trusted computing base and the assumptions of the model).",
+      "type": "array",
+      "items": { "type": "string" }
+    }
+  },
+  "$defs": {
+    "sha256": {
+      "type": "object",
+      "required": ["sha256"],
+      "additionalProperties": false,
+      "properties": {
+        "sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" }
+      }
+    },
+    "keccak256": {
+      "type": "object",
+      "required": ["keccak256"],
+      "additionalProperties": false,
+      "properties": {
+        "keccak256": { "type": "string", "pattern": "^[0-9a-f]{64}$" }
+      }
+    },
+    "function": {
+      "type": "object",
+      "required": ["signature", "status", "open", "error", "counterexample"],
+      "additionalProperties": false,
+      "properties": {
+        "signature": {
+          "description": "The function's canonical signature, such as setOwner(address).",
+          "type": "string"
+        },
+        "status": {
+          "description": "proved: both halves of the function's statement are proved. open: some goal is left open, or the proof stopped with an error. notTried: not attempted, because the proof of an earlier function ran out of heartbeats.",
+          "enum": ["proved", "open", "notTried"]
+        },
+        "open": {
+          "description": "For an open function, each half of its statement that is not proved, with the goals left open on it, one per path through the code. Empty otherwise.",
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["requirement", "goals"],
+            "additionalProperties": false,
+            "properties": {
+              "requirement": {
+                "description": "What this half of the statement asks of the call.",
+                "type": "string"
+              },
+              "goals": {
+                "description": "The goals left open, as Lean prints them. A goal whose conclusion is False and whose hypotheses can all hold describes a counterexample.",
+                "type": "array",
+                "items": { "type": "string" }
+              }
+            }
+          }
+        },
+        "error": {
+          "description": "The error the function's proof stopped with, if any.",
+          "type": ["string", "null"]
+        },
+        "counterexample": {
+          "description": "For an open function, a call that breaks its statement, found by a solver and confirmed by the replay; null if none was found.",
+          "oneOf": [{ "type": "null" }, { "$ref": "#/$defs/counterexample" }]
+        }
+      }
+    },
+    "counterexample": {
+      "type": "object",
+      "required": ["requirement", "violation", "caller", "value", "args", "storage", "witnesses", "revertData"],
+      "additionalProperties": false,
+      "properties": {
+        "requirement": {
+          "description": "The half of the statement the call breaks, as the requirement of an open half says it.",
+          "type": "string"
+        },
+        "violation": {
+          "description": "How the call breaks it.",
+          "type": "string"
+        },
+        "caller": {
+          "description": "msg.sender.",
+          "$ref": "#/$defs/address"
+        },
+        "value": {
+          "description": "msg.value, in wei.",
+          "$ref": "#/$defs/decimal"
+        },
+        "args": {
+          "description": "The arguments, in the order of the parameters.",
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["name", "type", "value"],
+            "additionalProperties": false,
+            "properties": {
+              "name": { "type": "string" },
+              "type": {
+                "description": "The parameter's ABI type, such as uint256, address or bool.",
+                "type": "string"
+              },
+              "value": {
+                "description": "An address in hexadecimal, a bool as true or false, an integer in decimal.",
+                "type": "string"
+              }
+            }
+          }
+        },
+        "storage": {
+          "description": "The words of the contract's storage before the call, by slot or by mapping entry; every other slot holds 0.",
+          "type": "array",
+          "items": {
+            "oneOf": [
+              {
+                "type": "object",
+                "required": ["slot", "word"],
+                "additionalProperties": false,
+                "properties": {
+                  "slot": { "$ref": "#/$defs/decimal" },
+                  "word": { "$ref": "#/$defs/decimal" }
+                }
+              },
+              {
+                "type": "object",
+                "required": ["mapping", "key", "word"],
+                "additionalProperties": false,
+                "properties": {
+                  "mapping": {
+                    "description": "The slot of the mapping; the word is in the slot keccak256 gives for the key and this slot.",
+                    "$ref": "#/$defs/decimal"
+                  },
+                  "key": { "$ref": "#/$defs/decimal" },
+                  "word": { "$ref": "#/$defs/decimal" }
+                }
+              }
+            ]
+          }
+        },
+        "witnesses": {
+          "description": "The other values a forall over a large type was tried on, besides the caller, the arguments and the keys in storage.",
+          "type": "array",
+          "items": { "$ref": "#/$defs/decimal" }
+        },
+        "revertData": {
+          "description": "The revert data, if the call reverted, in lowercase hexadecimal with 0x.",
+          "oneOf": [{ "type": "null" }, { "type": "string", "pattern": "^0x([0-9a-f]{2})*$" }]
+        }
+      }
+    },
+    "address": {
+      "type": "string",
+      "pattern": "^0x[0-9a-f]{40}$"
+    },
+    "decimal": {
+      "description": "A non-negative integer in decimal, as a string: it may not fit in a JSON number.",
+      "type": "string",
+      "pattern": "^(0|[1-9][0-9]*)$"
+    }
+  }
+}

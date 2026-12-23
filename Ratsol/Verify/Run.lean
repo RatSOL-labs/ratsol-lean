@@ -1,5 +1,6 @@
 import Ratsol.Axioms
 import Ratsol.Verify.Source
+import Ratsol.Verify.Disprove
 
 /-!
 # Running Lean on the generated file
@@ -16,6 +17,9 @@ The result is `PROVED` only if all of these hold, and `UNKNOWN` otherwise:
 - every function of the specification is reported proved, in the order written;
 - `#report_axioms` reports the axioms of the theorem, by its name, and they are among
   `Ratsol.allowedAxioms`.
+
+When it is `UNKNOWN` and a solver is given, `disprove` looks for counterexamples to the functions
+left open, and the result is `DISPROVED` if it finds one.
 -/
 
 namespace Ratsol.Verify
@@ -106,6 +110,8 @@ structure Options where
   /-- The directory to write the Lean file and the texts it reads into; it must exist. -/
   workDir : System.FilePath
   maxHeartbeats : Nat := 4000000
+  /-- The solver to ask for counterexamples when the proof leaves goals open, if any. -/
+  solver : Option Solver := none
 
 /-- Verifies contract `name` of `solc`'s output `outText` against the specification `spec`. A
     failure to write the files or to run Lean is an `ERROR` result, with what was learned before. -/
@@ -126,7 +132,11 @@ def verify (outText name spec : String) (o : Options) : IO Result := do
       IO.FS.writeFile file (source p o.maxHeartbeats)
       let lean := System.FilePath.mk sysroot / "bin" / "lean"
       let out ← IO.Process.output { cmd := lean.toString, args := #["--json", file.toString] }
-      return interpret p (readMessages out.exitCode out.stdout out.stderr)
+      let run := readMessages out.exitCode out.stdout out.stderr
+      let r := interpret p run
+      match o.solver, r.status with
+      | some s, .unknown => disprove s o.workDir p (run.ofKind "function") r
+      | _, _ => return r
     catch e =>
       return failed s!"cannot write the Lean file to {o.workDir} or run Lean on it: {e}"
 

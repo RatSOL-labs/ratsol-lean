@@ -1,17 +1,22 @@
 import Lean.Data.Json
+import Ratsol.Abi.Types
 import Ratsol.Solc.Artifacts
 
 /-!
 # The result of a verification
 
-What `ratsol-core` reports about one contract and one specification, and its JSON form, version 0 of
-the schema in `schema/verify-result.v0.schema.json` (described in `schema/README.md`).
+What `ratsol-core` reports about one contract and one specification, and its JSON form, version 1 of
+the schema in `schema/verify-result.v1.schema.json` (described in `schema/README.md`).
 
 The status is one of:
 
 - `PROVED`: the Lean kernel accepted the theorem `Ratsol.Spec.Verified` for the contract's Yul and
   the specification, and the proof depends on the standard axioms only;
-- `UNKNOWN`: the theorem was not proved, which says nothing either way about the contract;
+- `DISPROVED`: the theorem was not proved, and for a function of the specification, a call was
+  replayed on the semantics (`Ratsol.Replay.replay`) and found to break the function's statement: a
+  counterexample;
+- `UNKNOWN`: the theorem was neither proved nor disproved, which says nothing either way about the
+  contract;
 - `UNSUPPORTED`: the contract or its Yul is outside the supported subset;
 - `ERROR`: the input cannot be verified as given.
 -/
@@ -22,6 +27,7 @@ open Lean (Json)
 
 inductive Status where
   | proved
+  | disproved
   | unknown
   | unsupported
   | error
@@ -29,6 +35,7 @@ inductive Status where
 
 def Status.name : Status → String
   | .proved => "PROVED"
+  | .disproved => "DISPROVED"
   | .unknown => "UNKNOWN"
   | .unsupported => "UNSUPPORTED"
   | .error => "ERROR"
@@ -39,6 +46,34 @@ structure OpenHalf where
   goals : List String
   deriving DecidableEq, Repr
 
+/-- A word of the storage before the call of a counterexample. -/
+structure StorageWord where
+  /-- The slot of the word, or of the mapping whose entry it is. -/
+  slot : Nat
+  /-- The key, for a mapping entry. -/
+  key : Option Nat := none
+  word : Nat
+  deriving DecidableEq, Repr
+
+/-- A call on which a function breaks its statement, as the replay found. -/
+structure Counterexample where
+  /-- The half of the statement the call breaks, as `requirement` of an open half says it. -/
+  requirement : String
+  /-- How the call breaks it. -/
+  violation : String
+  caller : Nat
+  value : Nat
+  /-- The arguments, with their names and types. -/
+  args : List (String × Ratsol.Abi.SolType × Nat)
+  /-- The words of the storage before the call; every other slot holds 0. -/
+  storage : List StorageWord
+  /-- The other values a `forall` over a large type was tried on, besides the caller, the
+      arguments and the keys in `storage`. -/
+  witnesses : List Nat := []
+  /-- The revert data, if the call reverted, in lowercase hexadecimal with `0x`. -/
+  revertData : Option String := none
+  deriving DecidableEq, Repr
+
 /-- The result of the proof of one function of the specification. -/
 structure FunctionResult where
   signature : String
@@ -46,6 +81,8 @@ structure FunctionResult where
   status : String
   opens : List OpenHalf := []
   error : Option String := none
+  /-- A call that breaks the function's statement, for an `open` function. -/
+  counterexample : Option Counterexample := none
   deriving DecidableEq, Repr
 
 /-- Hashes of what was verified, in lowercase hexadecimal. -/
@@ -96,6 +133,26 @@ def trusted : List String := [
   "solc's translation of the verified Yul into bytecode, optimizer included.",
   "That the Yul and the bytecode come from the same solc run, which ratsol-cli makes."]
 
+/-- What a `DISPROVED` result relies on without proof. -/
+def trustedDisproved : List String := [
+  "The specification, which a person must review and approve; it is identified by its hash.",
+  "The Yul and EVM semantics of the EVMYulLean fork ratsol-lean pins (RatSOL-labs/EVMYulLean, tag \
+    ratsol-v0.5), including its keccak256, which computes the slots of mapping entries.",
+  "The Yul parser and the translation of the specification into theorems, both in Lean.",
+  "ABI encoding and storage layout rules in Lean, cross-checked with the selectors and the storage \
+    layout solc reported.",
+  "ratsol-core, compiled Lean code, which reads solc's output and builds the contract's interface \
+    from it, and replays the counterexample: it runs the call on the semantics and evaluates the \
+    specification on it. Lean proves that a call this replay finds in violation refutes the \
+    function's statement (Ratsol.Replay.replay_violated); the compiled code is trusted to compute \
+    the replay as defined. The solver that proposed the call is not trusted.",
+  "The Lean kernel, which checked Ratsol.Replay.replay_violated when ratsol-lean was built.",
+  "keccak256 does not collide on the storage slots of the mapping keys a function's theorem names: \
+    the counterexample refutes the function's statement, and the theorem as long as this holds.",
+  "Gas is not modelled: the call may need more gas than a transaction can give.",
+  "solc's translation of the verified Yul into bytecode, optimizer included.",
+  "That the Yul and the bytecode come from the same solc run, which ratsol-cli makes."]
+
 /-- `null` or the value. -/
 def optJson {α : Type} (f : α → Json) : Option α → Json
   | none => .null
@@ -104,14 +161,43 @@ def optJson {α : Type} (f : α → Json) : Option α → Json
 def OpenHalf.toJson (h : OpenHalf) : Json :=
   .mkObj [("requirement", h.requirement), ("goals", .arr (h.goals.map Json.str).toArray)]
 
+/-- An address as `0x` and 40 lowercase hexadecimal digits. -/
+def addressHex (n : Nat) : String :=
+  let digits := Nat.toDigits 16 n
+  "0x" ++ String.ofList (List.replicate (40 - digits.length) '0' ++ digits)
+
+/-- A value of type `t`: an address in hexadecimal, a `bool` as `true` or `false`, an integer in
+    decimal. -/
+def valueText (t : Ratsol.Abi.SolType) (n : Nat) : String :=
+  match t, n with
+  | .address, n => addressHex n
+  | .bool, 0 => "false"
+  | .bool, 1 => "true"
+  | _, n => toString n
+
+def StorageWord.toJson (w : StorageWord) : Json :=
+  match w.key with
+  | none => .mkObj [("slot", toString w.slot), ("word", toString w.word)]
+  | some k => .mkObj [("mapping", toString w.slot), ("key", toString k), ("word", toString w.word)]
+
+def Counterexample.toJson (c : Counterexample) : Json :=
+  .mkObj [("requirement", c.requirement), ("violation", c.violation),
+    ("caller", addressHex c.caller), ("value", toString c.value),
+    ("args", .arr (c.args.map fun (n, t, v) =>
+      Json.mkObj [("name", n), ("type", t.name), ("value", valueText t v)]).toArray),
+    ("storage", .arr (c.storage.map StorageWord.toJson).toArray),
+    ("witnesses", .arr (c.witnesses.map fun w => Json.str (toString w)).toArray),
+    ("revertData", optJson .str c.revertData)]
+
 def FunctionResult.toJson (f : FunctionResult) : Json :=
   .mkObj [("signature", f.signature), ("status", f.status),
-    ("open", .arr (f.opens.map OpenHalf.toJson).toArray), ("error", optJson .str f.error)]
+    ("open", .arr (f.opens.map OpenHalf.toJson).toArray), ("error", optJson .str f.error),
+    ("counterexample", optJson Counterexample.toJson f.counterexample)]
 
 def Result.toJson (r : Result) : Json :=
   let hash (alg : String) : Option String → Json := optJson fun h => .mkObj [(alg, h)]
   .mkObj [
-    ("schemaVersion", (0 : Nat)),
+    ("schemaVersion", (1 : Nat)),
     ("status", r.status.name),
     ("reason", optJson .str r.reason),
     ("contract", optJson (fun (s, n) => .mkObj [("source", s), ("name", n)]) r.contract),
@@ -126,7 +212,8 @@ def Result.toJson (r : Result) : Json :=
     ("theorem", optJson (fun t => .mkObj [("name", t.name), ("statement", t.statement),
       ("axioms", .arr (t.axioms.map Json.str).toArray)]) r.theoremResult),
     ("functions", .arr (r.functions.map FunctionResult.toJson).toArray),
-    ("trusted", .arr (trusted.map Json.str).toArray)]
+    ("trusted", .arr ((if r.status == .disproved then trustedDisproved else trusted).map
+      Json.str).toArray)]
 
 /-- A function's result from the JSON object `vc_meets` logs (`ratsol.vc.jsonReport`). -/
 def FunctionResult.fromJson? (j : Json) : Except String FunctionResult := do

@@ -4,7 +4,7 @@ The trusted core of Ratsol, written in Lean 4.
 
 Ratsol aims to give Solidity smart contracts, including contracts written by AI, a machine-checked proof that they meet their specification. It verifies the Yul IR that `solc` produces (via-IR pipeline), without a new programming language and without replacing `solc`.
 
-> **Status:** early. What works today: `lake exe ratsol-core`, which verifies a contract compiled by `solc` against its specification and writes the result as JSON (the Lean side of `ratsol verify` in [`ratsol-cli`](https://github.com/RatSOL-labs/ratsol-cli), see "Verifying a contract" below), the Yul semantics dependency, a Yul parser that reads `solc`'s output, a `yul_exec` tactic for symbolic execution, an axiom-policy checker, Solidity's storage layout rule and function selectors in Lean, cross-checked against `solc`'s output, and machine-checked proofs about the whole runtime dispatcher of five examples, Owner, Vault (a mapping, so storage slots computed with keccak256, and an addition checked for overflow), Tally (Yul functions, including an early return with `leave`), Token (an ERC-20-style `transfer`: `require` with a message, checked subtraction, revert data) and Range (packed storage, `if/else` and `assert`), with symbolic storage and caller, every theorem that runs the code proved by symbolic execution alone (`vc_prove`, see below), and a first version of the specification language: a specification of each of the five examples, translated into Lean statements that are proved for the contract (by `vc_meets`, symbolic execution with no reasoning specific to the contract) and disproved for its mutants (see "Specifications").
+> **Status:** early. What works today: `lake exe ratsol-core`, which verifies a contract compiled by `solc` against its specification, or finds a counterexample, and writes the result as JSON (the Lean side of `ratsol verify` in [`ratsol-cli`](https://github.com/RatSOL-labs/ratsol-cli), see "Verifying a contract" below), the Yul semantics dependency, a Yul parser that reads `solc`'s output, a `yul_exec` tactic for symbolic execution, an axiom-policy checker, Solidity's storage layout rule and function selectors in Lean, cross-checked against `solc`'s output, and machine-checked proofs about the whole runtime dispatcher of five examples, Owner, Vault (a mapping, so storage slots computed with keccak256, and an addition checked for overflow), Tally (Yul functions, including an early return with `leave`), Token (an ERC-20-style `transfer`: `require` with a message, checked subtraction, revert data) and Range (packed storage, `if/else` and `assert`), with symbolic storage and caller, every theorem that runs the code proved by symbolic execution alone (`vc_prove`, see below), and a first version of the specification language: a specification of each of the five examples, translated into Lean statements that are proved for the contract (by `vc_meets`, symbolic execution with no reasoning specific to the contract) and disproved for its mutants (see "Specifications").
 
 ## What lives here
 
@@ -17,7 +17,7 @@ Everything that decides *what is proved* lives in Lean, so that every `PROVED` r
 | `Ratsol/Layout/` | Solidity storage layout rules, cross-checked against `solc`'s storage layout, and per-compilation getter lemmas |
 | `Ratsol/Solc/` | Reading `solc`'s standard JSON output, and the cross-check of Lean's layout and selectors against it |
 | `Ratsol/Spec/` | Translation of the specification language into Lean theorem statements |
-| `Ratsol/Verify/` | `ratsol-core`: from `solc`'s output and a specification to a theorem Lean checks, and the result as JSON |
+| `Ratsol/Verify/` | `ratsol-core`: from `solc`'s output and a specification to a theorem Lean checks, or to a counterexample, and the result as JSON |
 | `Ratsol/Ghost/` | Ghost variables (functions of state, and per-transaction ghosts) and their lemma library |
 | `Ratsol/VC/` | Verification condition generation and proof automation, including reconstruction of solver proofs |
 | `Ratsol/Replay/` | Concrete replay of counterexamples on the executable semantics |
@@ -101,10 +101,12 @@ A result counts as `PROVED` only if the theorem depends on Lean's standard axiom
 | `Ratsol/Spec/Verified.lean` | `Verified interface yul spec`: the runtime code the parser reads from the Yul text meets the specification text, the statement `ratsol-core` proves |
 | `Ratsol/Replay/Eval.lean` | `Term.value?` and `Formula.truth?`: a specification expression computed on one concrete call, with `forall` decided by candidate values (exactly over at most 256 values) and unknown truths spread as in three-valued logic; proved to agree with `Term.eval` and `Formula.holds` |
 | `Ratsol/Replay/Replay.lean` | `Counterexample` (a caller, a value, arguments and the storage words, by slot or mapping entry) and `replay`: runs the call as a function's statement does and judges it against the specification; `replay_violated`: a `violated` verdict refutes the statement |
-| `Ratsol/Verify/Result.lean` | The result of a verification (status, reason, contract, compiler, hashes, theorem and axioms, each function, what is trusted) and its JSON form |
+| `Ratsol/Verify/Result.lean` | The result of a verification (status, reason, contract, compiler, hashes, theorem and axioms, each function and its counterexample, what is trusted) and its JSON form |
 | `Ratsol/Verify/Input.lean` | `prepare`: checks `solc`'s output and the specification and stops with `ERROR` or `UNSUPPORTED`, or returns the Yul, the interface and the hashes |
 | `Ratsol/Verify/Source.lean` | The Lean file that states and proves `Verified` for the contract |
-| `Ratsol/Verify/Run.lean` | `verify`: runs `lean --json` on that file and turns its messages into a status |
+| `Ratsol/Verify/Run.lean` | `verify`: runs `lean --json` on that file and turns its messages into a status, then looks for counterexamples if the proof leaves goals open |
+| `Ratsol/Verify/Model.lean` | `answer`: the values of a model in what `cvc5` prints; `counterexample`: the call they describe, from the constants a query names |
+| `Ratsol/Verify/Disprove.lean` | `disprove`: gives the query of each open goal to `cvc5`, replays the call of each model, and reports the first the replay confirms |
 | `Ratsol/Verify/Main.lean` | `lake exe ratsol-core` |
 | `Ratsol/Spec/Lemmas.lean` | Lemmas that turn the theorems about a dispatcher (revert data, slots after a call) into the form of a translated statement; a slot word after `sstore` (`slotWord_updateStorage`) |
 | `Ratsol/Yul/Harness.lean` | `txStateWith`: the state for one call to a contract at `contractAddr`, with any storage, caller, value and calldata; `callReverted`, `revertData`, `returnData`, `storageAfter` and `slotAfter` read the outcome |
@@ -133,7 +135,7 @@ A result counts as `PROVED` only if the theorem depends on Lean's standard axiom
 | `test/RatsolTest/Range/Include.lean`, `SetFrozen.lean`, `Getters.lean`, `Calldata.lean` | Proofs about Range's whole runtime dispatcher (see below) |
 | `test/RatsolTest/*/Spec.lean` | Each example's specification (a snapshot, `<Example>.spec`), its translation checked by the kernel against statements written out in the file, and the proof that each mutant does not meet it (the proof that the contract does is in `VC.lean`) (see "Specifications") |
 | `test/RatsolTest/Spec/` | Tests of the specification language, from SHA-256 to translation, and `lake exe specCheck` (`Main.lean`) |
-| `test/RatsolTest/Verify/` | Tests of `ratsol-core`'s steps: the JSON of a result, the stops of `prepare` before hashing, the interface as printed in the generated file, and the status from Lean's messages |
+| `test/RatsolTest/Verify/` | Tests of `ratsol-core`'s steps: the JSON of a result, the stops of `prepare` before hashing, the interface as printed in the generated file, and the status from Lean's messages; the reading of a solver's answer into a call, and the counterexample a confirmed call becomes |
 | `test/RatsolTest/Replay/` | Tests of the evaluation of a specification and of `replay`, and `lake exe counterexampleReplays` (`Main.lean`): a counterexample for each mutant |
 | `test/RatsolTest/Diff/` | The EVMYulLean side of the differential test: Yul programs with their source text (`<yul ... >`), and `lake exe yulDiff` |
 | `difftest/` | The EVM side of the differential test (see below) |
@@ -429,7 +431,7 @@ On the fork at `ratsol-v0.3`, 8 of the 43 programs the test had then disagreed w
 
 ```bash
 lake exe ratsol-core verify --solc-output out.json --contract Owner --spec Owner.spec \
-  --work-dir work/ --output result.json [--max-heartbeats 4000000]
+  --work-dir work/ --output result.json [--max-heartbeats 4000000] [--cvc5 path/to/cvc5]
 ```
 
 `out.json` is `solc`'s standard JSON output, unchanged. It must hold the AST and, for the contract, `irOptimized`, `storageLayout`, `evm.methodIdentifiers`, `evm.bytecode.object`, `evm.deployedBytecode.object` and `metadata`. `ratsol-core` then:
@@ -438,8 +440,9 @@ lake exe ratsol-core verify --solc-output out.json --contract Owner --spec Owner
 2. Hashes the specification and the Yul (SHA-256) and the creation and runtime bytecode (keccak256).
 3. Writes the Yul and the specification into `work/`, byte for byte, together with a Lean file. That file reads them with `include_str` and proves `Verified interface yul spec` (`Ratsol/Spec/Verified.lean`): the runtime code the parser reads from the Yul text meets the specification text. It proves it with `contractCode_read` (`kernel_rfl`) and `vc_meets`. Nothing from the input is written into the Lean file except as string literals, so a source unit's name cannot change what the file says.
 4. Runs `lean --json` on that file, with the Lean and the `LEAN_PATH` that `lake exe` provides. The result is `PROVED` only if Lean exits with 0 and reports no error, every function is reported proved, and the theorem depends on the standard axioms only. Otherwise it is `UNKNOWN`, with the open goals of each function. If the files cannot be written or Lean cannot be started, the result is `ERROR`.
+5. If the result is `UNKNOWN` and `--cvc5` is given, looks for a counterexample to each open function (`Ratsol/Verify/Disprove.lean`, see [Counterexamples](#counterexamples)): it gives the SMT query of each open goal to `cvc5`, with a time limit of 10 seconds, reads the call from the model and replays it. The first call the replay confirms is the function's counterexample, and the result is `DISPROVED`. A query without a model (`unsat`, `unknown`, out of time) is skipped. If `cvc5` cannot be run, the search stops, and the reason says why; a counterexample found before is kept. The queries are written into `work/` too.
 
-The result is written to `result.json` in the form of `schema/verify-result.v0.schema.json`. `schema/README.md` describes every field. Owner takes about 9 seconds and up to 2.3 GB of memory.
+The result is written to `result.json` in the form of `schema/verify-result.v1.schema.json`. `schema/README.md` describes every field. Owner takes about 9 seconds and up to 2.3 GB of memory.
 
 ## Counterexamples
 
@@ -455,7 +458,9 @@ The verdict is `violated` when the call breaks the statement: `reverts_if` holds
 
 To find a candidate, `vc_meets` writes each open goal as an SMT-LIB query (`Ratsol/VC/Smt.lean`) in its JSON report: the goal's hypotheses and the negation of its conclusion, on integers with the bounds of words and addresses, the storage before the call as an uninterpreted function `sw` from slot to word, and mapping slots as an uninterpreted function `ms` that is injective on the slots the goal mentions, as `MappingSlotsInjective` says. A model gives the caller, the value, the arguments, the storage words the goal reads (by slot, or by mapping slot and key) and witnesses for a `forall` in the conclusion: the counterexample to replay. Nothing in the encoding is trusted: an expression it does not know becomes a free constant, so a model may be no counterexample, and the replay decides.
 
-`lake exe counterexampleReplays` replays one counterexample, written by hand, for each mutant in `ratsol-examples` that has a specification (OwnerBuggy, VaultBuggy, VaultUncheckedDeposit, TallyBuggy, TokenBuggy, RangeBuggy): each is `violated` in the way the mutant is built to be, and the same call on the correct contract is not.
+`ratsol-core` gives these queries to `cvc5` (see [Verifying a contract](#verifying-a-contract)) and replays each model until the replay confirms one: each of the six mutants below is then `DISPROVED`, with a counterexample that shows its bug, in at most a minute.
+
+`lake exe counterexampleReplays` replays one counterexample, written by hand, for each mutant in `ratsol-examples` that has a specification (OwnerBuggy, VaultBuggy, VaultUncheckedDeposit, TallyBuggy, TokenBuggy, RangeBuggy): each is `violated` in the way the mutant is built to be, and the same call on the correct contract is not. It also reads the model `cvc5` gave for a query of each mutant's open goals into a call, and replays it: each is `violated` too.
 
 ## Related repositories
 

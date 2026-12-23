@@ -1,0 +1,94 @@
+import Ratsol.Verify.Disprove
+import Lean.Data.Json.Elab
+
+/-!
+# Looking for a counterexample
+
+The parts of `disprove` that do not run the solver, run by `#guard`: the queries of a function's
+report, and the counterexample a confirmed call becomes. The search itself, with `cvc5`, is run by
+`ratsol verify` in ratsol-cli's tests.
+-/
+
+namespace RatsolTest.Verify.Disprove
+
+open Lean (Json)
+open Ratsol.Verify Ratsol.Spec
+
+/-- A query, as `vc_meets` reports it. -/
+def queryJson (script : String) : Json :=
+  json% {script: $script, caller: "v0", value: "v1", args: ["v2"],
+    storage: [{slot: 0, word: "v3"}], witnesses: []}
+
+-- the queries of the open halves, in order; a query that is `null` or does not read is skipped
+#guard (openQueries (json% {signature: "f(address)", status: "open", error: null,
+    "open": [{requirement: "r1", goals: ["g1", "g2"], queries: [$(queryJson "s1"), null]},
+             {requirement: "r2", goals: ["g3"], queries: [{script: "s3"}]},
+             {requirement: "r3", goals: ["g4"], queries: [$(queryJson "s4")]}]})).map
+    (·.script) == ["s1", "s4"]
+-- a report without queries, or not open
+#guard (openQueries (json% {"open": [{requirement: "r", goals: ["g"]}]})).isEmpty
+#guard (openQueries (json% {signature: "f()", status: "proved", "open": []})).isEmpty
+
+/-- `f(address,uint256)`, returning a `bool`. -/
+def f : FunSpec where
+  name := "f"
+  params := [⟨.address, "to"⟩, ⟨.uint 256, "amount"⟩]
+  returns := some .bool
+  selector := 0
+  requires := .tt
+  revertsIf := .ff
+  ensures := .tt
+
+#guard describeViolation f .badReturn ==
+  "reverts_if does not hold, but the call did not return a value of type bool"
+#guard describeViolation f .notReverted == "reverts_if holds, but the call did not revert"
+
+/-- A call that reverted with the selector of `Panic(uint256)`. -/
+def cx : Ratsol.Replay.Counterexample where
+  caller := ⟨5, by decide⟩
+  value := .ofNat 0
+  args := [7, 2 ^ 256 - 1]
+  storage := [(.slot 1, 3), (.entry 0 7, 1), (.slot 1, 4), (.slot 2, 0), (.slot 3, 2 ^ 256),
+    (.entry 0 9, 0), (.entry 0 5, 0)]
+  witnesses := [11, 7, 11]
+
+-- one word per place, the last one given, and none that is 0 (modulo 2^256); the values a
+-- `forall` was tried on that are not shown otherwise, once each
+#guard reportCounterexample f cx (.reverted (ByteArray.mk #[0x4e, 0x48, 0x7b, 0x71])) ==
+  { requirement := "when reverts_if does not hold, the call must end normally, return a value \
+      of type bool and ensures must hold",
+    violation := "reverts_if does not hold, but the call reverted",
+    caller := 5, value := 0, args := [("to", .address, 7), ("amount", .uint 256, 2 ^ 256 - 1)],
+    storage := [{ slot := 0, key := some 7, word := 1 }, { slot := 1, word := 4 }],
+    witnesses := [9, 11], revertData := some "0x4e487b71" }
+-- the requirement is the half the violation breaks
+#guard (reportCounterexample f cx .notReverted).requirement ==
+  "when reverts_if holds, the call must revert"
+
+/-- An UNKNOWN result with two open functions. -/
+def unknown : Result :=
+  { status := .unknown, reason := some "2 of 2 functions not proved: f(address,uint256), g()",
+    functions := [{ signature := "f(address,uint256)", status := "open" },
+                  { signature := "g()", status := "open" }] }
+
+def found : Counterexample := reportCounterexample f cx .notReverted
+
+-- a counterexample makes the result DISPROVED, on its function only
+#guard
+  let r := withCounterexamples unknown 2 [("f(address,uint256)", found)] none
+  r.status == .disproved && r.functions.map (·.counterexample) == [some found, none] &&
+    r.reason == some "a call breaks the specification of 1 of 2 functions: f(address,uint256): \
+      reverts_if holds, but the call did not revert"
+-- a search that stopped keeps what it found before, and says why it stopped
+#guard
+  let r := withCounterexamples unknown 2 [("f(address,uint256)", found)] (some "no cvc5")
+  r.status == .disproved && (r.reason.getD "").endsWith "\nno cvc5"
+#guard
+  let r := withCounterexamples unknown 2 [] (some "no cvc5")
+  r.status == .unknown && r.functions == unknown.functions &&
+    r.reason == some "2 of 2 functions not proved: f(address,uint256), g()\nno cvc5"
+#guard
+  let r := withCounterexamples unknown 2 [] none
+  r.status == .unknown && r.reason == unknown.reason && r.functions == unknown.functions
+
+end RatsolTest.Verify.Disprove
