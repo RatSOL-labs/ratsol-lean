@@ -1,0 +1,121 @@
+import Ratsol.Axioms
+import Ratsol.Verify.Source
+
+/-!
+# Running Lean on the generated file
+
+`verify` prepares the input (`prepare`), writes the Lean file and the two texts it reads into a
+working directory, runs `lean --json` on it, and turns Lean's messages into the result.
+
+Lean is the one of the toolchain `ratsol-core` was started with: `lake exe ratsol-core` sets
+`LEAN_SYSROOT`, and `LEAN_PATH` so that the file can import Ratsol.
+
+The result is `PROVED` only if all of these hold, and `UNKNOWN` otherwise:
+
+- Lean exits with code 0 and reports no error;
+- every function of the specification is reported proved, in the order written;
+- `#report_axioms` reports the axioms of the theorem, and they are among `Ratsol.allowedAxioms`.
+-/
+
+namespace Ratsol.Verify
+
+open Lean (Json)
+
+/-- What Lean said about the generated file. -/
+structure LeanRun where
+  exitCode : UInt32
+  /-- The `ratsol` objects among the information messages, in order. -/
+  reports : List Json
+  /-- The text of the error messages, in order. -/
+  errors : List String
+  /-- What Lean printed that is not a message, such as a crash. -/
+  other : String
+
+/-- Sorts the lines `lean --json` printed into reports, errors and the rest. -/
+def readMessages (exitCode : UInt32) (stdout stderr : String) : LeanRun := Id.run do
+  let mut reports := []
+  let mut errors := []
+  let mut other := []
+  for line in stdout.splitOn "\n" do
+    if line.trimAscii.isEmpty then continue
+    match Json.parse line with
+    | .error _ => other := other ++ [line]
+    | .ok msg =>
+      let severity := (msg.getObjValAs? String "severity").toOption.getD ""
+      let data := (msg.getObjValAs? String "data").toOption.getD ""
+      if severity == "error" then
+        errors := errors ++ [data]
+      else if let .ok report := Json.parse data then
+        if (report.getObjVal? "ratsol").isOk then reports := reports ++ [report]
+  let rest := "\n".intercalate (other ++ [stderr]) |>.trimAscii |>.toString
+  return { exitCode, reports, errors, other := rest }
+
+/-- The reports of kind `kind`. -/
+def LeanRun.ofKind (run : LeanRun) (kind : String) : List Json :=
+  run.reports.filter fun j => (j.getObjValAs? String "ratsol").toOption == some kind
+
+/-- At most `n` lines of `text`. -/
+def firstLines (text : String) (n : Nat := 40) : String :=
+  let lines := text.splitOn "\n"
+  if lines.length ≤ n then text
+  else "\n".intercalate (lines.take n) ++ s!"\n… ({lines.length - n} more lines)"
+
+/-- The result for prepared input `p`, from what Lean said. -/
+def interpret (p : Prepared) (run : LeanRun) : Result :=
+  let base : Result :=
+    { status := .unknown, reason := none, contract := some (p.source, p.name),
+      compiler := some p.compiler, hashes := p.hashes }
+  let functions := (run.ofKind "function").filterMap fun j => (FunctionResult.fromJson? j).toOption
+  let axioms? : Option (List String) := (run.ofKind "axioms").head?.bind fun j =>
+    (j.getObjValAs? (List String) "axioms").toOption
+  let theoremResult := axioms?.map fun axioms =>
+    ({ name := theoremName, statement := theoremStatement, axioms } : TheoremResult)
+  let base := { base with functions, theoremResult }
+  let unproved := functions.filter (·.status != "proved")
+  let allowed := Ratsol.allowedAxioms.map toString
+  let disallowed := (axioms?.getD []).filter (!allowed.contains ·)
+  let reason :=
+    if !unproved.isEmpty then
+      let names := ", ".intercalate (unproved.map (·.signature))
+      some s!"{unproved.length} of {p.functions.length} functions not proved: {names}"
+    else if functions.map (·.signature) != p.functions then
+      some s!"Lean did not report every function of the specification:\n\
+        {firstLines ("\n".intercalate (run.errors ++ [run.other]))}"
+    else if axioms?.isNone then
+      some s!"Lean did not report the axioms of the theorem:\n\
+        {firstLines ("\n".intercalate (run.errors ++ [run.other]))}"
+    else if !disallowed.isEmpty then
+      some s!"the proof depends on axioms outside the policy: {disallowed}"
+    else if run.exitCode != 0 || !run.errors.isEmpty then
+      some s!"Lean exited with code {run.exitCode}:\n\
+        {firstLines ("\n".intercalate (run.errors ++ [run.other]))}"
+    else none
+  match reason with
+  | none => { base with status := .proved }
+  | some r => { base with status := .unknown, reason := some r }
+
+/-- Options of a verification. -/
+structure Options where
+  /-- The directory to write the Lean file and the texts it reads into; it must exist. -/
+  workDir : System.FilePath
+  maxHeartbeats : Nat := 4000000
+
+/-- Verifies contract `name` of `solc`'s output `outText` against the specification `spec`. -/
+def verify (outText name spec : String) (o : Options) : IO Result := do
+  match prepare outText name spec with
+  | .error r => return r
+  | .ok p =>
+    let some sysroot ← IO.getEnv "LEAN_SYSROOT"
+      | return { status := .error, contract := some (p.source, p.name), compiler := p.compiler,
+                 hashes := p.hashes,
+                 reason := "LEAN_SYSROOT is not set: run ratsol-core with `lake exe ratsol-core` \
+                   from ratsol-lean, so that it finds Lean and the Ratsol library" }
+    IO.FS.writeFile (o.workDir / yulFile) p.yul
+    IO.FS.writeFile (o.workDir / specFile) p.spec
+    let file := o.workDir / "Verify.lean"
+    IO.FS.writeFile file (source p o.maxHeartbeats)
+    let lean := System.FilePath.mk sysroot / "bin" / "lean"
+    let out ← IO.Process.output { cmd := lean.toString, args := #["--json", file.toString] }
+    return interpret p (readMessages out.exitCode out.stdout out.stderr)
+
+end Ratsol.Verify
