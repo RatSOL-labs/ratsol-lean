@@ -29,6 +29,10 @@ Storage: `balanceOf[a]` at `balSlot a` (`mappingSlot 0 a`), `totalSupply` at slo
 - `transferValueReverts`: `transfer` is not payable. `transferDirtyAddressReverts`: an argument word
   with a bit set above bit 159 is not an address, and the call reverts.
 
+The theorems that state return or revert data (`transferMoves`, `transferToSelfKeeps`,
+`transferInsufficientReverts`, `transferReceiverOverflowPanics`) are proved by symbolic execution
+alone (`vc_prove`).
+
 Control: `mutantSelfTransferMints` proves that in `TokenBuggy`, which reads both balances before
 writing either, a transfer to oneself adds `amount` to the balance. So `transferToSelfKeeps` depends
 on the receiver's balance being read after the caller's is written.
@@ -39,10 +43,10 @@ namespace RatsolTest.Token
 open EvmYul EvmYul.Yul EvmYul.Yul.Ast Ratsol.UInt256 Ratsol.Abi Ratsol.Yul Ratsol.Layout
 
 /-- The slot of `balanceOf[a]`. -/
-def balSlot (a : AccountAddress) : UInt256 := mappingSlot (.ofNat 0) (.ofNat a.val)
+@[vc_unfold] def balSlot (a : AccountAddress) : UInt256 := mappingSlot (.ofNat 0) (.ofNat a.val)
 
 /-- `balanceOf[a]` in storage `σ` (0 if absent). -/
-def balanceOf (σ : Storage) (a : AccountAddress) : UInt256 := (σ.find? (balSlot a)).getD (.ofNat 0)
+@[vc_unfold] def balanceOf (σ : Storage) (a : AccountAddress) : UInt256 := (σ.find? (balSlot a)).getD (.ofNat 0)
 
 /-- Under collision freedom for Token's two static slots, a balance is never in slot 1,
 `totalSupply`. -/
@@ -55,7 +59,6 @@ example : ∃ f, SlotsInjective f 2 := slotsInjective_satisfiable 2 (by decide)
 
 /-! ## A transfer that moves the amount -/
 
-set_option maxRecDepth 200000 in
 set_option maxHeartbeats 4000000 in
 /-- With enough balance, a transfer between two slots returns `true` and moves `amount`. -/
 theorem transferMoves (σ : Storage) (caller dest : AccountAddress) (amt : Nat) (ha : amt < 2 ^ 256)
@@ -66,40 +69,7 @@ theorem transferMoves (σ : Storage) (caller dest : AccountAddress) (amt : Nat) 
     slotAfter (balSlot caller) r = some (.ofNat ((balanceOf σ caller).toNat - amt))
       ∧ slotAfter (balSlot dest) r = some (.ofNat ((balanceOf σ dest).toNat + amt))
       ∧ returnData r = some (UInt256.ofNat 1).toByteArray := by
-  intro r
-  have hB : balanceOf σ caller = .ofNat (balanceOf σ caller).toNat := (ofNat_toNat _).symm
-  have hT : balanceOf σ dest = .ofNat (balanceOf σ dest).toNat := (ofNat_toNat _).symm
-  have hBlt : (balanceOf σ caller).toNat < 2 ^ 256 := (balanceOf σ caller).val.isLt
-  have hTlt : (balanceOf σ dest).toNat < 2 ^ 256 := (balanceOf σ dest).val.isLt
-  generalize (balanceOf σ caller).toNat = b at hB hle hBlt ⊢
-  generalize (balanceOf σ dest).toNat = t at hT hfit hTlt ⊢
-  have htv := addr_lt dest
-  have h160 : dest.val % 2 ^ 160 = dest.val := Nat.mod_eq_of_lt htv
-  have h256 : dest.val % 2 ^ 256 = dest.val := Nat.mod_eq_of_lt (by omega)
-  have ha' : amt % 2 ^ 256 = amt := Nat.mod_eq_of_lt ha
-  have hb' : b % 2 ^ 256 = b := Nat.mod_eq_of_lt hBlt
-  have ht' : t % 2 ^ 256 = t := Nat.mod_eq_of_lt hTlt
-  have hlt : (b < amt) = False := eq_false (by omega)
-  have hsub := sub_underflow_eq_false b amt hBlt ha hle
-  have hsm : (b + (2 ^ 256 - amt)) % 2 ^ 256 = b - amt := sub_mod b amt hle hBlt
-  have hdm : (b - amt) % 2 ^ 256 = b - amt := Nat.mod_eq_of_lt (by omega)
-  have hnu : (b < b - amt) = False := eq_false (by omega)
-  have hts : (t + amt) % 2 ^ 256 = t + amt := Nat.mod_eq_of_lt hfit
-  have hov := add_overflow_eq_false t amt hTlt ha hfit
-  have hm := and_addr_mod
-  have hne' := Ne.symm hne
-  simp only [Nat.reducePow] at h160 h256 ha' hb' ht' hsub hsm hdm hts hov hlt hm
-  simp only [balanceOf, balSlot] at hB hT hne hne'
-  simp only [r, slotAfter, storageAfter, returnData, callDispatcher, txStateWith, tokenCode, selTransfer,
-    balSlot]
-  mapping_exec [h160, h256, ha', hb', ht', hsub, hsm, hdm, hnu, hts, hov, hlt, hm,
-    and_addr_of_lt dest.val htv, hB, hT, Account.find?_updateStorage_of_ne _ _ hne',
-    Account.find?_updateStorage_of_ne _ _ hne, Account.getD_find?_updateStorage]
-  rw [return_word_at_free_pointer _ (.ofNat dest.val) (.ofNat 0) 128 (by norm_num) (by norm_num)
-    (by simp only [keccak256_memory, mstore_memory_eq, toNat_ofNat, Nat.reducePow, Nat.reduceMod,
-      write_empty_64, write_words_0, write_words_32])
-    (by simp only [keccak256_activeWords, mstore_activeWords, toNat_ofNat, Nat.reducePow, Nat.reduceMod,
-      MachineState.M]; rfl)]
+  vc_prove
 
 #assert_proved transferMoves
 
@@ -186,7 +156,6 @@ theorem transferKeepsTotalSupply (hinj : MappingSlotsInjective 2) (σ : Storage)
 
 /-! ## A transfer to oneself -/
 
-set_option maxRecDepth 200000 in
 set_option maxHeartbeats 4000000 in
 /-- With enough balance, a transfer to oneself returns `true` and leaves the balance as it was. -/
 theorem transferToSelfKeeps (σ : Storage) (caller : AccountAddress) (amt : Nat) (ha : amt < 2 ^ 256)
@@ -195,34 +164,7 @@ theorem transferToSelfKeeps (σ : Storage) (caller : AccountAddress) (amt : Nat)
       (txStateWith tokenCode σ caller ⟨0⟩ (calldataOf selTransfer [caller.val, amt]))
     slotAfter (balSlot caller) r = some (balanceOf σ caller)
       ∧ returnData r = some (UInt256.ofNat 1).toByteArray := by
-  intro r
-  have hB : balanceOf σ caller = .ofNat (balanceOf σ caller).toNat := (ofNat_toNat _).symm
-  have hBlt : (balanceOf σ caller).toNat < 2 ^ 256 := (balanceOf σ caller).val.isLt
-  rw [hB]
-  generalize (balanceOf σ caller).toNat = b at hB hle hBlt ⊢
-  have hcv := addr_lt caller
-  have h160 : caller.val % 2 ^ 160 = caller.val := Nat.mod_eq_of_lt hcv
-  have h256 : caller.val % 2 ^ 256 = caller.val := Nat.mod_eq_of_lt (by omega)
-  have ha' : amt % 2 ^ 256 = amt := Nat.mod_eq_of_lt ha
-  have hb' : b % 2 ^ 256 = b := Nat.mod_eq_of_lt hBlt
-  have hlt : (b < amt) = False := eq_false (by omega)
-  have hsub := sub_underflow_eq_false b amt hBlt ha hle
-  have hsm : (b + (2 ^ 256 - amt)) % 2 ^ 256 = b - amt := sub_mod b amt hle hBlt
-  have hdm : (b - amt) % 2 ^ 256 = b - amt := Nat.mod_eq_of_lt (by omega)
-  have hnu : (b < b - amt) = False := eq_false (by omega)
-  have hback : b - amt + amt = b := Nat.sub_add_cancel hle
-  have hm := and_addr_mod
-  simp only [Nat.reducePow] at h160 h256 ha' hb' hsub hsm hdm hlt hm
-  simp only [balanceOf, balSlot] at hB
-  simp only [r, slotAfter, storageAfter, returnData, callDispatcher, txStateWith, tokenCode, selTransfer,
-    balSlot]
-  mapping_exec [h160, h256, ha', hb', hsub, hsm, hdm, hnu, hback, hlt, hm, and_addr_of_lt caller.val hcv, hB,
-    Account.getD_find?_updateStorage]
-  rw [return_word_at_free_pointer _ (.ofNat caller.val) (.ofNat 0) 128 (by norm_num) (by norm_num)
-    (by simp only [keccak256_memory, mstore_memory_eq, toNat_ofNat, Nat.reducePow, Nat.reduceMod,
-      write_empty_64, write_words_0, write_words_32])
-    (by simp only [keccak256_activeWords, mstore_activeWords, toNat_ofNat, Nat.reducePow, Nat.reduceMod,
-      MachineState.M]; rfl)]
+  vc_prove
 
 #assert_proved transferToSelfKeeps
 
@@ -261,42 +203,16 @@ theorem transferToSelfKeepsOtherSlots (σ : Storage) (caller : AccountAddress) (
 
 /-! ## Transfers that revert -/
 
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 4000000 in
 /-- With less than `amount`, the call reverts with `Error("insufficient balance")`. -/
 theorem transferInsufficientReverts (σ : Storage) (caller dest : AccountAddress) (amt : Nat)
     (ha : amt < 2 ^ 256) (hlt : (balanceOf σ caller).toNat < amt) :
     revertData (callDispatcher 100 .none
       (txStateWith tokenCode σ caller ⟨0⟩ (calldataOf selTransfer [dest.val, amt])))
       = some (errorData (utf8 "insufficient balance")) := by
-  have hB : balanceOf σ caller = .ofNat (balanceOf σ caller).toNat := (ofNat_toNat _).symm
-  have hBlt : (balanceOf σ caller).toNat < 2 ^ 256 := (balanceOf σ caller).val.isLt
-  generalize (balanceOf σ caller).toNat = b at hB hlt hBlt
-  have htv := addr_lt dest
-  have h160 : dest.val % 2 ^ 160 = dest.val := Nat.mod_eq_of_lt htv
-  have h256 : dest.val % 2 ^ 256 = dest.val := Nat.mod_eq_of_lt (by omega)
-  have ha' : amt % 2 ^ 256 = amt := Nat.mod_eq_of_lt ha
-  have hb' : b % 2 ^ 256 = b := Nat.mod_eq_of_lt hBlt
-  have hlt' : (b < amt) = True := eq_true hlt
-  have hm := and_addr_mod
-  simp only [Nat.reducePow] at h160 h256 ha' hb' hm
-  simp only [balanceOf, balSlot] at hB
-  simp only [revertData, callDispatcher, txStateWith, tokenCode, selTransfer]
-  mapping_exec [h160, h256, ha', hb', hlt', hm, and_addr_of_lt dest.val htv, hB]
-  -- The selector word `shl(229, 4594637)` and the message word, as `yul_exec` leaves them.
-  rw [show (3963877391197344453575983046348115674221700746820753546331534351508065746944 : Nat)
-      = errorSelector * 2 ^ 224 from rfl,
-    error_H_return_at_free_pointer _ (.ofNat caller.val) (.ofNat 0) 128 20 _ (by norm_num)
-      (by simp only [keccak256_memory, mstore_memory_eq, toNat_ofNat, Nat.reducePow, Nat.reduceMod,
-        write_empty_64, write_words_0, write_words_32])
-      (by simp only [keccak256_activeWords, mstore_activeWords, toNat_ofNat, Nat.reducePow, Nat.reduceMod,
-        MachineState.M]; rfl)]
-  decide
+  vc_prove
 
 #assert_proved transferInsufficientReverts
 
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 4000000 in
 /-- When the receiver's balance would overflow, the call reverts with `Panic(0x11)`. -/
 theorem transferReceiverOverflowPanics (σ : Storage) (caller dest : AccountAddress) (amt : Nat)
     (ha : amt < 2 ^ 256) (hne : balSlot dest ≠ balSlot caller) (hle : amt ≤ (balanceOf σ caller).toNat)
@@ -304,34 +220,7 @@ theorem transferReceiverOverflowPanics (σ : Storage) (caller dest : AccountAddr
     revertData (callDispatcher 100 .none
       (txStateWith tokenCode σ caller ⟨0⟩ (calldataOf selTransfer [dest.val, amt])))
       = some (panicData panicOverflow) := by
-  have hB : balanceOf σ caller = .ofNat (balanceOf σ caller).toNat := (ofNat_toNat _).symm
-  have hT : balanceOf σ dest = .ofNat (balanceOf σ dest).toNat := (ofNat_toNat _).symm
-  have hBlt : (balanceOf σ caller).toNat < 2 ^ 256 := (balanceOf σ caller).val.isLt
-  have hTlt : (balanceOf σ dest).toNat < 2 ^ 256 := (balanceOf σ dest).val.isLt
-  generalize (balanceOf σ caller).toNat = b at hB hle hBlt
-  generalize (balanceOf σ dest).toNat = t at hT hover hTlt
-  have htv := addr_lt dest
-  have h160 : dest.val % 2 ^ 160 = dest.val := Nat.mod_eq_of_lt htv
-  have h256 : dest.val % 2 ^ 256 = dest.val := Nat.mod_eq_of_lt (by omega)
-  have ha' : amt % 2 ^ 256 = amt := Nat.mod_eq_of_lt ha
-  have hb' : b % 2 ^ 256 = b := Nat.mod_eq_of_lt hBlt
-  have ht' : t % 2 ^ 256 = t := Nat.mod_eq_of_lt hTlt
-  have hlt : (b < amt) = False := eq_false (by omega)
-  have hsub := sub_underflow_eq_false b amt hBlt ha hle
-  have hsm : (b + (2 ^ 256 - amt)) % 2 ^ 256 = b - amt := sub_mod b amt hle hBlt
-  have hdm : (b - amt) % 2 ^ 256 = b - amt := Nat.mod_eq_of_lt (by omega)
-  have hnu : (b < b - amt) = False := eq_false (by omega)
-  have hov := add_overflow_eq_true t amt hTlt ha hover
-  have hm := and_addr_mod
-  simp only [Nat.reducePow] at h160 h256 ha' hb' ht' hsub hsm hdm hov hlt hm
-  simp only [balanceOf, balSlot] at hB hT hne
-  simp only [revertData, callDispatcher, txStateWith, tokenCode, selTransfer]
-  mapping_exec [h160, h256, ha', hb', ht', hsub, hsm, hdm, hnu, hov, hlt, hm,
-    and_addr_of_lt dest.val htv, hB, hT, Account.find?_updateStorage_of_ne _ _ hne]
-  -- The selector word `shl(224, 0x4e487b71)`, as `yul_exec` leaves it.
-  rw [show (35408467139433450592217433187231851964531694900788300625387963629091585785856 : Nat)
-      = panicSelector * 2 ^ 224 from rfl]
-  exact panic_H_return _ panicOverflow
+  vc_prove
 
 #assert_proved transferReceiverOverflowPanics
 

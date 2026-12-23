@@ -14,7 +14,8 @@ caller and `msg.value`, and fuel 100, as for `withdraw`.
 - `depositCredits`: when the new balance fits in 256 bits, the call succeeds and the caller's
   balance becomes the old balance plus `msg.value`.
 - `depositOverflowReverts`: when it does not fit, the call reverts with `Panic(0x11)` as revert
-  data. `depositPanicBranch` checks that the branch taken is `solc`'s panic block with code `0x11`.
+  data. It is proved by symbolic execution alone (`vc_prove`). `depositPanicBranch` checks that the
+  branch taken is `solc`'s panic block with code `0x11`.
 - `depositKeepsOtherSlots`: a successful deposit leaves every other storage slot as it was. No
   assumption about keccak256 is needed.
 - `depositKeepsOtherBalances`: it leaves every other user's balance as it was, assuming
@@ -101,32 +102,13 @@ theorem depositKeepsOtherBalances (hinj : MappingSlotsInjective 1) (σ : Storage
 
 /-! ## A deposit that overflows -/
 
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 4000000 in
 /-- A deposit whose sum does not fit in 256 bits reverts with `Panic(0x11)`. -/
 theorem depositOverflowReverts (σ : Storage) (caller : AccountAddress) (value : UInt256)
     (h : 2 ^ 256 ≤ (balanceOf σ caller).toNat + value.toNat) :
     revertData (callDispatcher 100 .none
       (txStateWith vaultCode σ caller value (calldataOf selDeposit [])))
       = some (panicData panicOverflow) := by
-  have hb : balanceOf σ caller = .ofNat (balanceOf σ caller).toNat := (ofNat_toNat _).symm
-  have hv : value = .ofNat value.toNat := (ofNat_toNat _).symm
-  have hblt : (balanceOf σ caller).toNat < 2 ^ 256 := (balanceOf σ caller).val.isLt
-  have hvlt : value.toNat < 2 ^ 256 := value.val.isLt
-  generalize (balanceOf σ caller).toNat = b at hb h hblt
-  generalize value.toNat = v at hv h hvlt
-  subst hv
-  have hb256 : b % 2 ^ 256 = b := Nat.mod_eq_of_lt hblt
-  have hv256 : v % 2 ^ 256 = v := Nat.mod_eq_of_lt hvlt
-  have hov := add_overflow_eq_true b v hblt hvlt h
-  simp only [Nat.reducePow] at hb256 hv256 hov
-  simp only [balanceOf] at hb
-  simp only [revertData, callDispatcher, txStateWith, vaultCode, selDeposit]
-  mapping_exec [hb256, hv256, hb, hov]
-  -- The selector word `shl(224, 0x4e487b71)`, as `yul_exec` leaves it.
-  rw [show (35408467139433450592217433187231851964531694900788300625387963629091585785856 : Nat)
-      = panicSelector * 2 ^ 224 from rfl]
-  exact panic_H_return _ panicOverflow
+  vc_prove
 
 #assert_proved depositOverflowReverts
 

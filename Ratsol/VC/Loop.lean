@@ -18,7 +18,8 @@ import Ratsol.VC.Mapping
    and word lemmas, the mapping lemmas (`vc_mapping_simp`) and a case split on each `if` left in a
    hypothesis, such as a specification's `c ? a : b` (`vc_split_hyp_ifs`). A returned value that the
    statement asks for (`∃ res < bound, the call returns res ∧ …`) is the word the call returned
-   (`exists_returned_word`).
+   (`exists_returned_word`). A goal with no variable left, such as revert data compared with the
+   bytes a statement expects, is decided (`vc_decide`).
 
 A path has at most 40 steps (a decided condition or a split each). Goals that `vc_loop` cannot close are left open, so the
 proof fails with them as unsolved goals.
@@ -119,15 +120,25 @@ elab "vc_split_hyp_ifs" : tactic => do
   if (← getGoals).isEmpty then return
   splitHypIfs 8
 
-/-- Closes a goal with no execution left: the goal is already closed, or follows by arithmetic once
-    words are numbers, masks are arithmetic, mapping slots are compared by their keys and the `if`s
-    of the hypotheses are split. The hypotheses are rewritten with `vc_hyp_disch`, the goal then with
-    `vc_disch`, which also drops the `True` and `False` that the rewrites leave in it (`vc_omega`
-    does not read `¬True ↔ p`). Like `vc_simp`, its rewrites keep a proof step for `rfl` lemmas such
-    as `toNat_ofNat`, so the kernel does not have to unfold arithmetic. -/
+/-- Decides a goal that mentions no variable, such as revert data compared with the data a
+    statement expects (`errorData (utf8 "…")`, `panicData panicOverflow`), once both are bytes. Fails
+    at once on any other goal, where `decide` could only get stuck on a variable. -/
+elab "vc_decide" : tactic => withMainContext do
+  let t ← instantiateMVars (← getMainTarget)
+  if t.hasFVar || t.hasMVar then throwError "vc_decide: the goal mentions a variable"
+  evalTactic (← `(tactic| decide))
+
+/-- Closes a goal with no execution left: the goal is already closed, is decided as a closed term
+    (`vc_decide`), or follows by arithmetic once words are numbers, masks are arithmetic, mapping
+    slots are compared by their keys and the `if`s of the hypotheses are split. The hypotheses are
+    rewritten with `vc_hyp_disch`, the goal then with `vc_disch`, which also drops the `True` and
+    `False` that the rewrites leave in it (`vc_omega` does not read `¬True ↔ p`). Like `vc_simp`, its
+    rewrites keep a proof step for `rfl` lemmas such as `toNat_ofNat`, so the kernel does not have to
+    unfold arithmetic. -/
 syntax "vc_leaf" : tactic
 macro_rules | `(tactic| vc_leaf) => `(tactic| first
   | done
+  | vc_decide
   | (clear_code_eqns
      first
      | (simp (config := { implicitDefEqProofs := false }) (disch := vc_hyp_disch) only

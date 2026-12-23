@@ -37,10 +37,10 @@ def ownerSpec : String := include_str "Owner.spec"
 def interface : Interface := ⟨"Owner", handWritten.vars, handWritten.selectors⟩
 
 /-- `owner`: the low 20 bytes of slot 0. -/
-def ownerField : Field := ⟨0, 0, 20⟩
+@[vc_unfold] def ownerField : Field := ⟨0, 0, 20⟩
 
 /-- The owner in storage `σ`, as the specification reads it. -/
-abbrev ownerIn (σ : Storage) : Nat := ownerField.get (slotWord σ (.ofNat 0))
+@[vc_unfold] abbrev ownerIn (σ : Storage) : Nat := ownerField.get (slotWord σ (.ofNat 0))
 
 /-- What the specification asks of `setOwner(address)`. -/
 def setOwnerStatement (code : YulContract) : Prop :=

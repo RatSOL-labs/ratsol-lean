@@ -1,4 +1,5 @@
 import Ratsol.Solc.CrossCheck
+import Ratsol.VC.Unfold
 
 /-!
 # Token example: state variables and selectors
@@ -13,9 +14,9 @@ namespace RatsolTest.Token
 
 open Ratsol.Abi Ratsol.Layout Ratsol.Solc
 
-def selTransfer : Nat := 0xa9059cbb
-def selBalanceOf : Nat := 0x70a08231
-def selTotalSupply : Nat := 0x18160ddd
+@[vc_unfold] def selTransfer : Nat := 0xa9059cbb
+@[vc_unfold] def selBalanceOf : Nat := 0x70a08231
+@[vc_unfold] def selTotalSupply : Nat := 0x18160ddd
 
 /-- Token's state variables, in declaration order. -/
 def stateVars : List Decl := [⟨"balanceOf", .mapping .address (.uint 256)⟩, ⟨"totalSupply", .uint 256⟩]

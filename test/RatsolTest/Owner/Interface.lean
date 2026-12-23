@@ -1,4 +1,5 @@
 import Ratsol.Solc.CrossCheck
+import Ratsol.VC.Unfold
 
 /-!
 # Owner example: state variables and selectors
@@ -13,8 +14,8 @@ namespace RatsolTest.Owner
 
 open Ratsol.Abi Ratsol.Layout Ratsol.Solc
 
-def selSetOwner : Nat := 0x13af4035
-def selOwner : Nat := 0x8da5cb5b
+@[vc_unfold] def selSetOwner : Nat := 0x13af4035
+@[vc_unfold] def selOwner : Nat := 0x8da5cb5b
 
 /-- Owner's state variables, in declaration order. -/
 def stateVars : List Decl := [⟨"owner", .address⟩]

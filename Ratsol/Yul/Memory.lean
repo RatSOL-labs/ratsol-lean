@@ -15,10 +15,10 @@ Enough about EVMYulLean's memory for three patterns of `solc`'s output.
   in that form (`write_words_0`, `write_words_32`), so `keccak256(0, 64)` hashes exactly `k` and `p`
   (`read_words_64`). The writes at 0 and 32 land inside memory that already exists.
 - The free memory pointer: on memory of three words with three active words, `mload(64)` reads the
-  third (`lookupMemory_word2`). Right after the first `mstore(64, x)` that word is `x`
-  (`lookupMemory_free_pointer`), and slot computations keep memory at those three words. Getters such as Tally's `total()` write their result
-  there, and `return_word_at_free_pointer` covers `solc`'s `mload(64)`, `mstore`, `return` of one
-  word after slot computations, as at the end of Token's `transfer`.
+  third (`lookupMemory_word2`). Right after the first `mstore(64, x)` that word is `x`, and slot
+  computations keep memory at those three words. Getters such as Tally's `total()` write their
+  result there, as does the end of Token's `transfer`; `Ratsol.VC.Memory` follows such a return
+  during symbolic execution.
 
 For any other memory, `mstore_toList` gives the bytes after `mstore(p, v)` as lists: the old bytes
 (padded with zeros up to `p` if memory is shorter) with bytes `p` to `p + 32` replaced by `v`'s
@@ -311,13 +311,6 @@ theorem lookupMemory_word2 (ms : MachineState) (a b c : UInt256)
     rw [show (UInt256.ofNat 64).toNat = 64 from rfl, readWithPadding_append _ _ 64 h64 (size_toByteArray c)]
     exact fromByteArrayBigEndian_toByteArray c
 
-/-- `solc`'s free memory pointer: every call starts with `mstore(64, x)` on empty memory, and a later
-`mload(64)` (with no other memory operation in between) reads `x` back. -/
-theorem lookupMemory_free_pointer (ms : MachineState) (x : UInt256) (hm : ms.memory = .mk #[])
-    (ha : ms.activeWords = .ofNat 0) : (ms.mstore (.ofNat 64) x).lookupMemory (.ofNat 64) = x :=
-  lookupMemory_word2 _ (.ofNat 0) (.ofNat 0) x (by rw [mstore_memory_eq, hm]; exact write_empty_64 x)
-    (by rw [mstore_activeWords, ha]; rfl)
-
 /-! ## Several writes from one offset -/
 
 /-- After `mstore(q, v)` on any memory, the memory is some `q` bytes, `v`'s 32 bytes, then the rest. -/
@@ -366,7 +359,7 @@ theorem readWithPadding_mid (mem : ByteArray) (P D C : List UInt8) (h : mem.data
   simp only [ffi.ByteArray.zeroesNat, Array.replicate_zero]
   exact ByteArray.append_empty
 
-/-! ## Returning one word at the free memory pointer -/
+/-! ## Returning one word -/
 
 /-- `keccak256` makes the active memory cover the hashed range. -/
 theorem keccak256_activeWords (ms : MachineState) (p s : UInt256) :
@@ -377,22 +370,6 @@ theorem mload_fst (ms : MachineState) (p : UInt256) : (ms.mload p).1 = ms.lookup
 
 /-- `mload` leaves memory as it is. -/
 theorem mload_memory (ms : MachineState) (p : UInt256) : (ms.mload p).2.memory = ms.memory := rfl
-
-/-- `solc`'s return of one word: `let memPos := mload(64)`, `mstore(memPos, v)`, `return(memPos, 32)`,
-from memory of three words whose third, the free memory pointer, is `q ≥ 96` (as after a mapping
-slot computation): the call returns `v`'s 32 bytes. -/
-theorem return_word_at_free_pointer (ms : MachineState) (a b : UInt256) (q : Nat) (hq96 : 96 ≤ q)
-    (hq : q < 2 ^ 64) (hm : ms.memory = a.toByteArray ++ b.toByteArray ++ (UInt256.ofNat q).toByteArray)
-    (ha : ms.activeWords = .ofNat 3) (v : UInt256) :
-    (((ms.mload (.ofNat 64)).2.mstore (ms.mload (.ofNat 64)).1 v).evmReturn (ms.mload (.ofNat 64)).1
-      (.ofNat 32)).H_return = v.toByteArray := by
-  have hsz : ms.memory.size = 96 := by rw [hm]; simp [ByteArray.size_append, size_toByteArray]
-  have hqn : (UInt256.ofNat q).toNat = q := by
-    rw [Ratsol.UInt256.toNat_ofNat]; exact Nat.mod_eq_of_lt (by omega)
-  rw [mload_fst, lookupMemory_word2 ms a b _ hm ha, evmReturn_H_return,
-    mstore_memory _ _ _ (by rw [mload_memory, hsz, hqn]; exact hq96), mload_memory, hqn]
-  exact readWithPadding_append _ _ q (by simp [ByteArray.size_append, size_zeroesNat, hsz]; omega)
-    (size_toByteArray v)
 
 /-- `solc`'s return of one word when the call uses no other memory: `mstore(64, 128)` on empty
 memory at the start, then `mstore(128, v)` and `return(128, 32)` (`128` is where `solc`'s free

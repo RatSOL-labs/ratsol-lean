@@ -18,8 +18,9 @@ Storage: `counts[a]` at `countSlot a` (`mappingSlot 0 a`), `total` at slot 1, `c
   keccak256); `addKeepsOtherCounts`: in particular every other user's count, assuming
   `MappingSlotsInjective 3`.
 - `addCountOverflowReverts`, `addTotalOverflowReverts`: if the count or the total would overflow,
-  the call reverts with `Panic(0x11)` as revert data. `checkedAddPanicBranch`: the function that
-  checks is `solc`'s checked addition, whose panic block has code `0x11`.
+  the call reverts with `Panic(0x11)` as revert data. Both are proved by symbolic execution alone
+  (`vc_prove`). `checkedAddPanicBranch`: the function that checks is `solc`'s checked addition,
+  whose panic block has code `0x11`.
 - `addValueReverts`: `add` is not payable.
 
 Control: `mutantAddExceedsCap` proves that in `TallyBuggy` (whose `_min` returns the larger value), an
@@ -31,10 +32,10 @@ namespace RatsolTest.Tally
 open EvmYul EvmYul.Yul EvmYul.Yul.Ast Ratsol.UInt256 Ratsol.Abi Ratsol.Yul Ratsol.Layout
 
 /-- The word in slot `k` of `σ` (0 if absent). -/
-def slotOf (σ : Storage) (k : UInt256) : UInt256 := (σ.find? k).getD (.ofNat 0)
+@[vc_unfold] def slotOf (σ : Storage) (k : UInt256) : UInt256 := (σ.find? k).getD (.ofNat 0)
 
 /-- The slot of `counts[a]`. -/
-def countSlot (a : AccountAddress) : UInt256 := mappingSlot (.ofNat 0) (.ofNat a.val)
+@[vc_unfold] def countSlot (a : AccountAddress) : UInt256 := mappingSlot (.ofNat 0) (.ofNat a.val)
 
 /-- Under collision freedom for Tally's three static slots, a count is never in slot 1, `total`. -/
 theorem countSlot_ne_total (hinj : MappingSlotsInjective 3) (a : AccountAddress) :
@@ -165,7 +166,6 @@ theorem addKeepsOtherCounts (hinj : MappingSlotsInjective 3) (σ : Storage)
 
 /-! ## An addition that overflows -/
 
-set_option maxRecDepth 200000 in
 set_option maxHeartbeats 4000000 in
 /-- If the caller's count would overflow, `add(x)` reverts with `Panic(0x11)`. -/
 theorem addCountOverflowReverts (σ : Storage) (caller : AccountAddress) (x : Nat) (hx : x < 2 ^ 256)
@@ -173,43 +173,10 @@ theorem addCountOverflowReverts (σ : Storage) (caller : AccountAddress) (x : Na
     revertData (callDispatcher 100 .none
       (txStateWith tallyCode σ caller ⟨0⟩ (calldataOf selAdd [x])))
       = some (panicData panicOverflow) := by
-  have hC : slotOf σ (countSlot caller) = .ofNat (slotOf σ (countSlot caller)).toNat :=
-    (ofNat_toNat _).symm
-  have hT : slotOf σ (.ofNat 1) = .ofNat (slotOf σ (.ofNat 1)).toNat := (ofNat_toNat _).symm
-  have hK : slotOf σ (.ofNat 2) = .ofNat (slotOf σ (.ofNat 2)).toNat := (ofNat_toNat _).symm
-  have hClt : (slotOf σ (countSlot caller)).toNat < 2 ^ 256 := (slotOf σ (countSlot caller)).val.isLt
-  have hTlt : (slotOf σ (.ofNat 1)).toNat < 2 ^ 256 := (slotOf σ (.ofNat 1)).val.isLt
-  have hKlt : (slotOf σ (.ofNat 2)).toNat < 2 ^ 256 := (slotOf σ (.ofNat 2)).val.isLt
-  generalize (slotOf σ (countSlot caller)).toNat = c at hC hc hClt ⊢
-  generalize (slotOf σ (.ofNat 1)).toNat = t at hT hTlt
-  generalize (slotOf σ (.ofNat 2)).toNat = k at hK hc hKlt ⊢
-  have hx' : x % 2 ^ 256 = x := Nat.mod_eq_of_lt hx
-  have hc' : c % 2 ^ 256 = c := Nat.mod_eq_of_lt hClt
-  have ht' : t % 2 ^ 256 = t := Nat.mod_eq_of_lt hTlt
-  have hk' : k % 2 ^ 256 = k := Nat.mod_eq_of_lt hKlt
-  simp only [slotOf, countSlot] at hC hT hK
-  simp only [revertData, callDispatcher, txStateWith, tallyCode, selAdd]
-  by_cases hxk : x < k
-  · rw [Nat.min_eq_left (by omega)] at hc
-    have hovc := add_overflow_eq_true c x hClt hx hc
-    simp only [Nat.reducePow] at hx' hc' ht' hk' hovc
-    mapping_exec [hx', hc', ht', hk', hC, hT, hK, hovc, hxk]
-    -- The selector word `shl(224, 0x4e487b71)`, as `yul_exec` leaves it.
-    rw [show (35408467139433450592217433187231851964531694900788300625387963629091585785856 : Nat)
-        = panicSelector * 2 ^ 224 from rfl]
-    exact panic_H_return _ panicOverflow
-  · rw [Nat.min_eq_right (by omega)] at hc
-    have hovc := add_overflow_eq_true c k hClt hKlt hc
-    simp only [Nat.reducePow] at hx' hc' ht' hk' hovc
-    mapping_exec [hx', hc', ht', hk', hC, hT, hK, hovc, hxk]
-    -- The selector word `shl(224, 0x4e487b71)`, as `yul_exec` leaves it.
-    rw [show (35408467139433450592217433187231851964531694900788300625387963629091585785856 : Nat)
-        = panicSelector * 2 ^ 224 from rfl]
-    exact panic_H_return _ panicOverflow
+  vc_prove
 
 #assert_proved addCountOverflowReverts
 
-set_option maxRecDepth 200000 in
 set_option maxHeartbeats 4000000 in
 /-- If the count fits but the total would overflow, `add(x)` reverts with `Panic(0x11)`: the first
 write is undone with the rest of the call. -/
@@ -220,46 +187,7 @@ theorem addTotalOverflowReverts (σ : Storage) (caller : AccountAddress) (x : Na
     revertData (callDispatcher 100 .none
       (txStateWith tallyCode σ caller ⟨0⟩ (calldataOf selAdd [x])))
       = some (panicData panicOverflow) := by
-  have hC : slotOf σ (countSlot caller) = .ofNat (slotOf σ (countSlot caller)).toNat :=
-    (ofNat_toNat _).symm
-  have hT : slotOf σ (.ofNat 1) = .ofNat (slotOf σ (.ofNat 1)).toNat := (ofNat_toNat _).symm
-  have hK : slotOf σ (.ofNat 2) = .ofNat (slotOf σ (.ofNat 2)).toNat := (ofNat_toNat _).symm
-  have hClt : (slotOf σ (countSlot caller)).toNat < 2 ^ 256 := (slotOf σ (countSlot caller)).val.isLt
-  have hTlt : (slotOf σ (.ofNat 1)).toNat < 2 ^ 256 := (slotOf σ (.ofNat 1)).val.isLt
-  have hKlt : (slotOf σ (.ofNat 2)).toNat < 2 ^ 256 := (slotOf σ (.ofNat 2)).val.isLt
-  generalize (slotOf σ (countSlot caller)).toNat = c at hC hc hClt ⊢
-  generalize (slotOf σ (.ofNat 1)).toNat = t at hT ht hTlt ⊢
-  generalize (slotOf σ (.ofNat 2)).toNat = k at hK hc ht hKlt ⊢
-  have hx' : x % 2 ^ 256 = x := Nat.mod_eq_of_lt hx
-  have hc' : c % 2 ^ 256 = c := Nat.mod_eq_of_lt hClt
-  have ht' : t % 2 ^ 256 = t := Nat.mod_eq_of_lt hTlt
-  have hk' : k % 2 ^ 256 = k := Nat.mod_eq_of_lt hKlt
-  have hne' := Ne.symm hne
-  simp only [slotOf, countSlot] at hC hT hK hne hne'
-  simp only [revertData, callDispatcher, txStateWith, tallyCode, selAdd]
-  by_cases hxk : x < k
-  · rw [Nat.min_eq_left (by omega)] at hc ht
-    have hcs : (c + x) % 2 ^ 256 = c + x := Nat.mod_eq_of_lt hc
-    have hovc := add_overflow_eq_false c x hClt hx hc
-    have hovt := add_overflow_eq_true t x hTlt hx ht
-    simp only [Nat.reducePow] at hx' hc' ht' hk' hcs hovc hovt
-    mapping_exec [hx', hc', ht', hk', hC, hT, hK, hcs, hovc, hovt, hxk,
-      Account.find?_updateStorage_of_ne _ _ hne']
-    -- The selector word `shl(224, 0x4e487b71)`, as `yul_exec` leaves it.
-    rw [show (35408467139433450592217433187231851964531694900788300625387963629091585785856 : Nat)
-        = panicSelector * 2 ^ 224 from rfl]
-    exact panic_H_return _ panicOverflow
-  · rw [Nat.min_eq_right (by omega)] at hc ht
-    have hcs : (c + k) % 2 ^ 256 = c + k := Nat.mod_eq_of_lt hc
-    have hovc := add_overflow_eq_false c k hClt hKlt hc
-    have hovt := add_overflow_eq_true t k hTlt hKlt ht
-    simp only [Nat.reducePow] at hx' hc' ht' hk' hcs hovc hovt
-    mapping_exec [hx', hc', ht', hk', hC, hT, hK, hcs, hovc, hovt, hxk,
-      Account.find?_updateStorage_of_ne _ _ hne']
-    -- The selector word `shl(224, 0x4e487b71)`, as `yul_exec` leaves it.
-    rw [show (35408467139433450592217433187231851964531694900788300625387963629091585785856 : Nat)
-        = panicSelector * 2 ^ 224 from rfl]
-    exact panic_H_return _ panicOverflow
+  vc_prove
 
 #assert_proved addTotalOverflowReverts
 

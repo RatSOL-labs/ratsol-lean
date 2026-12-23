@@ -1,4 +1,5 @@
 import Ratsol.Solc.CrossCheck
+import Ratsol.VC.Unfold
 
 /-!
 # Vault example: state variables and selectors
@@ -13,9 +14,9 @@ namespace RatsolTest.Vault
 
 open Ratsol.Abi Ratsol.Layout Ratsol.Solc
 
-def selBalances : Nat := 0x27e235e3
-def selWithdraw : Nat := 0x2e1a7d4d
-def selDeposit : Nat := 0xd0e30db0
+@[vc_unfold] def selBalances : Nat := 0x27e235e3
+@[vc_unfold] def selWithdraw : Nat := 0x2e1a7d4d
+@[vc_unfold] def selDeposit : Nat := 0xd0e30db0
 
 /-- Vault's state variables, in declaration order. -/
 def stateVars : List Decl := [⟨"balances", .mapping .address (.uint 256)⟩]

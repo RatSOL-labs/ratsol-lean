@@ -55,6 +55,8 @@ import RatsolTest.VC.Bitwise
 import RatsolTest.VC.Loop
 import RatsolTest.VC.Mapping
 import RatsolTest.VC.Memory
+import RatsolTest.VC.Revert
+import RatsolTest.VC.Prove
 import RatsolTest.Owner.VC
 import RatsolTest.Vault.VC
 import RatsolTest.Tally.VC

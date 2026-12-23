@@ -23,10 +23,10 @@ namespace RatsolTest.Range
 
 open EvmYul Ratsol.Layout
 
-def lowField : Field := ⟨0, 0, 16⟩
-def highField : Field := ⟨0, 16, 16⟩
-def keeperField : Field := ⟨1, 0, 20⟩
-def frozenField : Field := ⟨1, 20, 1⟩
+@[vc_unfold] def lowField : Field := ⟨0, 0, 16⟩
+@[vc_unfold] def highField : Field := ⟨0, 16, 16⟩
+@[vc_unfold] def keeperField : Field := ⟨1, 0, 20⟩
+@[vc_unfold] def frozenField : Field := ⟨1, 20, 1⟩
 
 /-- The fields are the ones the layout rule gives Range's declarations. -/
 theorem fields_layout :
@@ -36,7 +36,7 @@ theorem lowField_disjoint_highField : lowField.Disjoint highField := .inl (Nat.l
 theorem keeperField_disjoint_frozenField : keeperField.Disjoint frozenField := .inl (Nat.le_refl _)
 
 /-- The word in slot `k` of storage `σ`, as a number (0 if the slot is absent). -/
-def word (σ : Storage) (k : Nat) : Nat := ((σ.find? (.ofNat k)).getD (.ofNat 0)).toNat
+@[vc_unfold] def word (σ : Storage) (k : Nat) : Nat := ((σ.find? (.ofNat k)).getD (.ofNat 0)).toNat
 
 theorem word_lt (σ : Storage) (k : Nat) : word σ k < 2 ^ 256 :=
   ((σ.find? (.ofNat k)).getD (.ofNat 0)).val.isLt

@@ -2,6 +2,7 @@ import Ratsol.Yul.Exec
 import Ratsol.Spec.Lemmas
 import Ratsol.VC.Bitwise
 import Ratsol.VC.Memory
+import Ratsol.VC.Revert
 
 /-!
 # One step of symbolic execution that stops at unknown branches
@@ -20,7 +21,8 @@ them twice. `vc_simp` is `yul_exec` (with the mapping lemmas) that stops there i
 `vc_simp` also turns storage reads into `slotWord` and `solc`'s masks into arithmetic (`andMask`), so
 the conditions it leaves are arithmetic that `vc_omega` can decide, and a word returned at `128`, or
 at the free memory pointer read back with `mload(64)`, into the word itself (`return_word_at_128`,
-`Ratsol.VC.Memory`). Its discharger, `vc_simp_disch`, also tries `vc_omega` with the context, so a
+`Ratsol.VC.Memory`), and the data of `solc`'s `Panic` and `Error` reverts into bytes
+(`Ratsol.VC.Revert`). Its discharger, `vc_simp_disch`, also tries `vc_omega` with the context, so a
 rewrite that needs a bound the context gives, such as `mod_addr_of_lt`, applies.
 
 Proofs: `vc_simp` sets `implicitDefEqProofs := false`, so `simp` writes a proof step for every rewrite
@@ -127,6 +129,16 @@ theorem addr_val_mod (a : EvmYul.AccountAddress) :
     a.val % 115792089237316195423570985008687907853269984665640564039457584007913129639936 = a.val :=
   Nat.mod_eq_of_lt (Nat.lt_trans a.isLt (by decide))
 
+/-- The number of the address made from a word, as a statement reads an address stored in a slot
+    (`AccountAddress.ofUInt256`): the word's low 160 bits. -/
+theorem ofUInt256_ofNat_val (n : Nat) :
+    (EvmYul.AccountAddress.ofUInt256 (.ofNat n)).val
+      = n % 1461501637330902918203684832716283019655932542976 := by
+  have hA : EvmYul.AccountAddress.size = 2 ^ 160 := by decide
+  rw [EvmYul.AccountAddress.ofUInt256, Fin.val_ofNat, hA, Nat.mod_mod, Ratsol.UInt256.val_ofNat,
+    Nat.mod_mod_of_dvd _ (by decide)]
+  rfl
+
 /-- `solc` cleans an address argument with a mask (`x % 2 ^ 160` after `andMask`); for an argument
     known to fit, the cleaned value is the argument. -/
 theorem mod_addr_of_lt {x : Nat} (h : x < 1461501637330902918203684832716283019655932542976) :
@@ -154,9 +166,11 @@ macro_rules
         Ratsol.Yul.read_words_64, Ratsol.Yul.return_word_at_128, Ratsol.Yul.mload_fst,
         Ratsol.Yul.mload_memory, Ratsol.VC.lookupMemory_eq_lookupAt, Ratsol.VC.lookupAt_words_64,
         Ratsol.Yul.evmReturn_H_return, Ratsol.VC.read_write_past_words,
+        Ratsol.VC.error_revert_H_return, Ratsol.VC.panic_revert_H_return,
         Ratsol.Layout.mappingSlot_fold,
         Ratsol.Spec.getD_find?_eq_slotWord, Ratsol.Spec.slotWord_updateStorage,
         Ratsol.VC.slotWord_mod, Ratsol.VC.addr_val_mod, Ratsol.VC.mod_addr_of_lt, Ratsol.VC.andMask,
+        Ratsol.VC.ofUInt256_ofNat_val,
         Ratsol.VC.eq_ite, Ratsol.VC.ite_ofNat_eq_ofNat, Ratsol.VC.ite_true_false,
         Ratsol.VC.ite_false_true,
         Nat.shiftRight_eq_div_pow, Nat.shiftLeft_eq, Nat.div_one, Nat.mul_one, Nat.mod_mod_of_dvd])
