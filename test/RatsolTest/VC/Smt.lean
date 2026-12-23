@@ -1,0 +1,180 @@
+import Ratsol.VC.Smt
+import Ratsol.Layout.Mapping
+
+/-!
+# Open goals as SMT queries
+
+`smt_query` logs the query `vc_meets` reports for an open goal. These goals are small stand-ins for
+the ones it leaves open: each query is checked against the expected script, which a solver reads.
+-/
+
+namespace RatsolTest.VC.Smt
+
+open EvmYul Ratsol.Spec Ratsol.Layout
+
+-- the call's values come first, with their bounds; a hypothesis is asserted, the conclusion negated
+/--
+info: (set-logic ALL)
+(set-option :produce-models true)
+(declare-fun sw (Int) Int)
+(declare-const v0 Int)
+(assert (>= v0 0))
+(assert (< v0 1461501637330902918203684832716283019655932542976))
+(declare-const v1 Int)
+(assert (>= v1 0))
+(declare-const v2 Int)
+(assert (>= v2 0))
+(declare-const v3 Int)
+(assert (>= v3 0))
+(assert (< v3 115792089237316195423570985008687907853269984665640564039457584007913129639936))
+(assert (< v1 115792089237316195423570985008687907853269984665640564039457584007913129639936))
+(assert (< v2 1461501637330902918203684832716283019655932542976))
+(assert (= v3 (sw 0)))
+(assert (not (= v0 (mod v3 1461501637330902918203684832716283019655932542976))))
+(assert (not (=> (= v1 0) false)))
+(check-sat)
+(get-value (v0 v1 v2 v3))
+-/
+#guard_msgs (info, drop warning) in
+example (σ : Storage) (caller : AccountAddress) (value : Nat) (hvalue : value < 2 ^ 256)
+    (newOwner : Nat) (hnewOwner : newOwner < 2 ^ 160)
+    (h : ¬(caller.val : Int) = ((slotWord σ (UInt256.ofNat 0) % 2 ^ 160 : Nat) : Int)) : value = 0 → False := by
+  smt_query newOwner
+  intro hv
+  sorry
+
+-- a mapping's entries: their slots are injective, the returned word is the only candidate for the
+-- `∃`, and the `forall` of the conclusion gets a witness
+/--
+info: (set-logic ALL)
+(set-option :produce-models true)
+(declare-fun sw (Int) Int)
+(declare-fun ms (Int Int) Int)
+(declare-const v0 Int)
+(assert (>= v0 0))
+(assert (< v0 1461501637330902918203684832716283019655932542976))
+(declare-const v1 Int)
+(assert (>= v1 0))
+(declare-const v2 Int)
+(assert (>= v2 0))
+(declare-const v3 Int)
+(assert (>= v3 0))
+(assert (< v3 115792089237316195423570985008687907853269984665640564039457584007913129639936))
+(declare-const v4 Int)
+(assert (>= v4 0))
+(assert (< v4 115792089237316195423570985008687907853269984665640564039457584007913129639936))
+(declare-const v5 Int)
+(assert (>= v5 0))
+(assert (< v5 115792089237316195423570985008687907853269984665640564039457584007913129639936))
+(declare-const v6 Int)
+(assert (>= v6 0))
+(declare-const v7 Int)
+(assert (>= v7 0))
+(assert (< v7 115792089237316195423570985008687907853269984665640564039457584007913129639936))
+(declare-const v8 Int)
+(assert (>= v8 0))
+(assert (< v8 115792089237316195423570985008687907853269984665640564039457584007913129639936))
+(declare-const v9 Int)
+(assert (>= v9 0))
+(assert (< v9 115792089237316195423570985008687907853269984665640564039457584007913129639936))
+(assert (= v3 (ms 0 (mod v0 115792089237316195423570985008687907853269984665640564039457584007913129639936))))
+(assert (= v4 (mod v0 115792089237316195423570985008687907853269984665640564039457584007913129639936)))
+(assert (= v5 (sw v3)))
+(assert (< v5 v2))
+(assert (= v7 (ms 0 (mod v6 115792089237316195423570985008687907853269984665640564039457584007913129639936))))
+(assert (= v8 (mod v6 115792089237316195423570985008687907853269984665640564039457584007913129639936)))
+(assert (= v9 (sw v7)))
+(assert (not (and (< 1 2) (and (=> (< v6 1461501637330902918203684832716283019655932542976) (=> (not (= v6 v0)) (= v9 0))) (not (= 1 0))))))
+(assert (=> (and (< 0 1) (< (mod v0 115792089237316195423570985008687907853269984665640564039457584007913129639936) 1461501637330902918203684832716283019655932542976)) (>= v3 1)))
+(assert (=> (and (and (< 0 1) (< (mod v0 115792089237316195423570985008687907853269984665640564039457584007913129639936) 1461501637330902918203684832716283019655932542976)) (and (< 0 1) (< (mod v6 115792089237316195423570985008687907853269984665640564039457584007913129639936) 1461501637330902918203684832716283019655932542976)) (= v3 v7)) (and (= 0 0) (= (mod v0 115792089237316195423570985008687907853269984665640564039457584007913129639936) (mod v6 115792089237316195423570985008687907853269984665640564039457584007913129639936)))))
+(assert (=> (and (< 0 1) (< (mod v6 115792089237316195423570985008687907853269984665640564039457584007913129639936) 1461501637330902918203684832716283019655932542976)) (>= v7 1)))
+(check-sat)
+(get-value (v0 v1 v2 v4 v5 v8 v9 v6))
+-/
+#guard_msgs (info, drop warning) in
+example (hinj : MappingSlotsInjective 1) (σ : Storage) (caller : AccountAddress) (value : Nat)
+    (amount : Nat) (h : slotWord σ (mappingSlot (.ofNat 0) (.ofNat caller.val)) < amount) :
+    ∃ res < 2, (UInt256.ofNat 1).toByteArray = (UInt256.ofNat res).toByteArray ∧
+      (∀ x < 2 ^ 160, ¬x = caller.val →
+        slotWord σ (mappingSlot (.ofNat 0) (.ofNat x)) = 0) ∧ ¬res = 0 := by
+  smt_query amount
+  sorry
+
+-- arithmetic as Lean computes it: truncated `-`, `/` and `%` by a zero divisor, a mask, shifts;
+-- a hypothesis with a quantifier constrains nothing, and an `∃` in a negative place gets a witness
+/--
+info: (set-logic ALL)
+(set-option :produce-models true)
+(declare-const v0 Int)
+(assert (>= v0 0))
+(assert (< v0 1461501637330902918203684832716283019655932542976))
+(declare-const v1 Int)
+(assert (>= v1 0))
+(declare-const v2 Int)
+(assert (>= v2 0))
+(declare-const v3 Int)
+(assert (>= v3 0))
+(declare-const v4 Bool)
+(declare-const v5 Int)
+(assert (>= v5 0))
+(assert v4)
+(assert (not (or (not (= v5 (ite (>= v2 v3) (- v2 v3) 0))) (= (+ (ite (= v3 0) 0 (div v2 v3)) (ite (= v3 0) v2 (mod v2 v3))) (+ (+ (mod v2 256) (div v2 8)) (* v2 4))))))
+(check-sat)
+(get-value (v0 v1 v2 v3 v5))
+-/
+#guard_msgs (info, drop warning) in
+example (σ : Storage) (caller : AccountAddress) (value : Nat) (a b : Nat) (h : ∀ y : Nat, y < a) :
+    ¬(∃ w : Nat, w = a - b) ∨ a / b + a % b = (a &&& 255) + (a >>> 3) + (a <<< 2) := by
+  smt_query a b
+  sorry
+
+-- an `∃` that is not the one of a returned word is unknown
+/--
+info: (set-logic ALL)
+(set-option :produce-models true)
+(declare-const v0 Int)
+(assert (>= v0 0))
+(assert (< v0 1461501637330902918203684832716283019655932542976))
+(declare-const v1 Int)
+(assert (>= v1 0))
+(declare-const v2 Int)
+(assert (>= v2 0))
+(declare-const v3 Bool)
+(assert (not v3))
+(check-sat)
+(get-value (v0 v1 v2))
+-/
+#guard_msgs (info, drop warning) in
+example (σ : Storage) (caller : AccountAddress) (value : Nat) (a : Nat) :
+    ∃ res < 2, (UInt256.ofNat 1).toByteArray = (UInt256.ofNat a).toByteArray ∧ res = 0 := by
+  smt_query a
+  sorry
+
+-- a packed field: `|||` of disjoint bit ranges is a sum, so this query has no model
+/--
+info: (set-logic ALL)
+(set-option :produce-models true)
+(declare-fun sw (Int) Int)
+(declare-const v0 Int)
+(assert (>= v0 0))
+(assert (< v0 1461501637330902918203684832716283019655932542976))
+(declare-const v1 Int)
+(assert (>= v1 0))
+(declare-const v2 Int)
+(assert (>= v2 0))
+(declare-const v3 Int)
+(assert (>= v3 0))
+(assert (< v3 115792089237316195423570985008687907853269984665640564039457584007913129639936))
+(assert (< v2 340282366920938463463374607431768211456))
+(assert (= v3 (sw 0)))
+(assert (not (= (div (+ (mod v3 340282366920938463463374607431768211456) (* v2 340282366920938463463374607431768211456)) 340282366920938463463374607431768211456) v2)))
+(check-sat)
+(get-value (v0 v1 v2 v3))
+-/
+#guard_msgs (info, drop warning) in
+example (σ : Storage) (caller : AccountAddress) (value : Nat) (x : Nat) (hx : x < 2 ^ 128) :
+    (slotWord σ (.ofNat 0) % 2 ^ 128 ||| x * 2 ^ 128) / 2 ^ 128 = x := by
+  smt_query x
+  sorry
+
+end RatsolTest.VC.Smt

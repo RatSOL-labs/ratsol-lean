@@ -1,0 +1,553 @@
+import Ratsol.Spec.Term
+
+/-!
+# An open goal as an SMT query
+
+When `vc_meets` leaves a goal open, the goal is a path through the code on which it could not show
+that the call does what the specification asks. A model of its hypotheses and of the negation of its
+conclusion would describe a call that may be a counterexample. `query` writes that as an SMT-LIB
+script for a solver, on mathematical integers with the bounds of the values written out (`x < 2^256`
+for a word, `x < 2^160` for an address), and names the constants a model must give values to: the
+caller, `msg.value`, the arguments, the words of the storage before the call that the goal reads (by
+slot, or by mapping entry with the constant of its key) and witnesses for a `forall` in the
+conclusion.
+
+Nothing here is trusted. A model is only a candidate: the program that reads it builds the call
+from the named constants and replays it on the semantics (`Ratsol.Replay.replay`), which decides
+whether it is a counterexample. So the encoding may lose information, as long as it keeps every
+real counterexample a model: an expression it does not know becomes an uninterpreted constant
+(the same expression, the same constant), and a hypothesis it cannot express, such as one with a
+quantifier, constrains nothing.
+
+What it knows:
+
+- numbers (`Nat`, `Int`): literals, `+`, `-` (truncated at 0 on `Nat`), `*`, `/` and `%` (with
+  Lean's results for a zero divisor), `^` of literals, casts, `Int.toNat`, `if`, and the
+  specification's `c ? a : b`; a bitwise `&&&` with a mask `2^k - 1`, a `|||` of disjoint bit ranges
+  (a packed field) and shifts by a literal, as remainder, sum, division and multiplication;
+- words (`UInt256`): `ofNat` and `toNat`, as the number modulo `2^256`; addresses (`Fin.val`);
+- storage: `slotWord σ k`, the word in slot `k` of the storage before the call, as the
+  application of an uninterpreted function `sw` to the slot; `mappingSlot p k` as an uninterpreted
+  function `ms`, with the collision freedom the theorem assumes (`MappingSlotsInjective n`) stated
+  for the slots the goal mentions;
+- propositions: `True`, `False`, `∧`, `∨`, `¬`, `→`, `↔`, `=` and `≠` on numbers, words,
+  addresses and `Bool`, the orders on numbers, `if`;
+- in the conclusion, `∀ x, P x`: a model gives a value to `x` for which `P x` fails, a witness;
+  and the returned word `∃ res < B, v.toByteArray = (UInt256.ofNat res).toByteArray ∧ Q res`,
+  whose only candidate is `v`.
+-/
+
+namespace Ratsol.VC.Smt
+
+open Lean Meta
+
+/-- Where a storage word the goal reads lives. -/
+inductive Place where
+  /-- The slot `n`. -/
+  | slot (n : Nat)
+  /-- The entry of the mapping at slot `p` whose key is the constant `key`. -/
+  | entry (p : Nat) (key : String)
+  deriving Repr, BEq
+
+/-- An SMT query for one open goal, and what the constants of its models stand for. -/
+structure Query where
+  /-- The SMT-LIB script: declarations, assertions, `(check-sat)` and `(get-value ...)` of every
+      named constant. -/
+  script : String
+  caller : Option String
+  value : Option String
+  /-- One constant per argument, in the order of the parameters (`none` if the goal does not
+      mention it). -/
+  args : List (Option String)
+  /-- The words of the storage before the call the goal reads, with their constants. -/
+  storage : List (Place × String)
+  /-- Constants for the variables of a `forall` in the conclusion. -/
+  witnesses : List String
+  deriving Repr
+
+/-- The roles of the call's values in a goal of `vc_meets`, by the names it gives them. -/
+structure Roles where
+  storage : Name := `σ
+  caller : Name := `caller
+  value : Name := `value
+  args : List Name
+
+structure State where
+  /-- Next fresh constant. -/
+  next : Nat := 0
+  decls : Array String := #[]
+  asserts : Array String := #[]
+  /-- Constants for local variables. -/
+  fvars : Std.HashMap FVarId String := {}
+  /-- Constants for expressions the encoding does not know, so that the same expression gets the
+      same constant. -/
+  atoms : Std.HashMap Expr String := {}
+  /-- The storage reads and their places. -/
+  reads : Array (Place × String) := #[]
+  /-- `ms p k` constants: the encodings of `p` and `k`, and the constant. -/
+  slots : Array (String × String × String) := #[]
+  /-- `n`, if the goal has the hypothesis `MappingSlotsInjective n`. -/
+  slotCount : Option Nat := none
+  /-- The storage before the call, the local variable with the name `Roles.storage`, if any. -/
+  storage : Option FVarId := none
+  usesSw : Bool := false
+  usesMs : Bool := false
+  witnesses : Array String := #[]
+
+abbrev M := ReaderT Roles (StateT State MetaM)
+
+def two256 : Nat := 2 ^ 256
+def two160 : Nat := 2 ^ 160
+
+def numeral (n : Int) : String := if n < 0 then s!"(- {-n})" else toString n
+
+/-- A fresh constant of `sort` (`Int` or `Bool`), with the bounds `0 ≤ c` if `lo` and `c < hi`. -/
+def fresh (sort : String) (lo : Bool := false) (hi : Option Nat := none) : M String := do
+  let s ← get
+  let c := s!"v{s.next}"
+  let mut decls := s.decls.push s!"(declare-const {c} {sort})"
+  if lo then decls := decls.push s!"(assert (>= {c} 0))"
+  if let some b := hi then decls := decls.push s!"(assert (< {c} {b}))"
+  set { s with next := s.next + 1, decls }
+  return c
+
+def assertSmt (a : String) : M Unit :=
+  modify fun s => { s with asserts := s.asserts.push s!"(assert {a})" }
+
+/-- The constant for an expression the encoding does not know. -/
+def atom (e : Expr) (sort : String) (lo : Bool := false) (hi : Option Nat := none) : M String := do
+  let e ← instantiateMVars e
+  if let some c := (← get).atoms[e]? then return c
+  let c ← fresh sort lo hi
+  modify fun s => { s with atoms := s.atoms.insert e c }
+  return c
+
+/-- The value of a closed natural number expression built from literals with `+`, `-`, `*` and
+    `^`. -/
+partial def natLit? (e : Expr) : MetaM (Option Nat) := do
+  if let some n ← getNatValue? e then return some n
+  let e := e.consumeMData
+  let bin (f : Nat → Nat → Nat) (a b : Expr) : MetaM (Option Nat) := do
+    match ← natLit? a, ← natLit? b with
+    | some x, some y => return some (f x y)
+    | _, _ => return none
+  match e.getAppFnArgs with
+  | (``HAdd.hAdd, #[.const ``Nat _, _, _, _, a, b]) => bin (· + ·) a b
+  | (``HSub.hSub, #[.const ``Nat _, _, _, _, a, b]) => bin (· - ·) a b
+  | (``HMul.hMul, #[.const ``Nat _, _, _, _, a, b]) => bin (· * ·) a b
+  | (``HPow.hPow, #[.const ``Nat _, .const ``Nat _, _, _, a, b]) => bin (· ^ ·) a b
+  | _ => return none
+
+/-- `k` if `n = 2 ^ k`. -/
+def log2? (n : Nat) : Option Nat :=
+  let k := Nat.log2 n
+  if 2 ^ k = n then some k else none
+
+def isConst (t : Expr) (n : Name) : Bool := t.consumeMData.isConstOf n
+
+/-- The constant of a local variable whose values are `0 ≤ x < hi` (or unbounded for `Int`). -/
+def varConst (fv : FVarId) (sort : String) (lo : Bool) (hi : Option Nat) : M String := do
+  if let some c := (← get).fvars[fv]? then return c
+  let c ← fresh sort lo hi
+  modify fun s => { s with fvars := s.fvars.insert fv c }
+  return c
+
+/-- The bound of `Fin n` for a literal `n` (after unfolding `AccountAddress.size`). -/
+def finBound? (t : Expr) : MetaM (Option Nat) := do
+  let t ← whnfR t
+  match t.getAppFnArgs with
+  | (``Fin, #[n]) => natLit? (← whnf n)
+  | _ => return none
+
+/-- Some `k` with `e < 2 ^ k`, read from the form of `e`: a remainder by `2 ^ k`, or a literal. -/
+def lowBits? (e : Expr) : MetaM (Option Nat) := do
+  let e := e.consumeMData
+  if let some n ← natLit? e then return some (Nat.log2 n + 1)
+  match e.getAppFnArgs with
+  | (``HMod.hMod, #[.const ``Nat _, _, _, _, _, b]) => return (← natLit? b).bind log2?
+  | _ => return none
+
+/-- Some `j` with `2 ^ j ∣ e`, read from the form of `e`: a product with a multiple of `2 ^ j`,
+    or a shift left by `j`. -/
+def zeroBits? (e : Expr) : MetaM (Option Nat) := do
+  let e := e.consumeMData
+  let twos (n : Nat) : Option Nat :=
+    if n = 0 then none else some ((List.range 256).takeWhile (fun i => n % 2 ^ (i + 1) = 0)).length
+  match e.getAppFnArgs with
+  | (``HMul.hMul, #[.const ``Nat _, _, _, _, a, b]) =>
+    match ← natLit? b, ← natLit? a with
+    | some n, _ | _, some n => return twos n
+    | _, _ => return none
+  | (``HShiftLeft.hShiftLeft, #[.const ``Nat _, _, _, _, _, b]) => natLit? b
+  | _ => return none
+
+mutual
+/-- A natural number, as an SMT integer. -/
+partial def natE (e : Expr) : M String := do
+  let e := e.consumeMData
+  if let some n ← natLit? e then return numeral n
+  if let .fvar fv := e then return ← varConst fv "Int" true none
+  match e.getAppFnArgs with
+  | (``HAdd.hAdd, #[.const ``Nat _, _, _, _, a, b]) => return s!"(+ {← natE a} {← natE b})"
+  | (``HMul.hMul, #[.const ``Nat _, _, _, _, a, b]) => return s!"(* {← natE a} {← natE b})"
+  | (``HSub.hSub, #[.const ``Nat _, _, _, _, a, b]) =>
+    let a ← natE a
+    let b ← natE b
+    return s!"(ite (>= {a} {b}) (- {a} {b}) 0)"
+  | (``HDiv.hDiv, #[.const ``Nat _, _, _, _, a, b]) =>
+    let a ← natE a
+    match ← natLit? b with
+    | some 0 => return "0"
+    | some d => return s!"(div {a} {d})"
+    | none =>
+      let b ← natE b
+      return s!"(ite (= {b} 0) 0 (div {a} {b}))"
+  | (``HMod.hMod, #[.const ``Nat _, _, _, _, a, b]) =>
+    let a ← natE a
+    match ← natLit? b with
+    | some 0 => return a
+    | some d => return s!"(mod {a} {d})"
+    | none =>
+      let b ← natE b
+      return s!"(ite (= {b} 0) {a} (mod {a} {b}))"
+  | (``HAnd.hAnd, #[.const ``Nat _, _, _, _, a, b]) =>
+    let mask (x : Expr) : MetaM (Option Nat) := return (← natLit? x).bind (log2? <| · + 1)
+    match ← mask b, ← mask a with
+    | some k, _ => return s!"(mod {← natE a} {2 ^ k})"
+    | _, some k => return s!"(mod {← natE b} {2 ^ k})"
+    | _, _ => atom e "Int" true
+  | (``HOr.hOr, #[.const ``Nat _, _, _, _, a, b]) =>
+    -- `solc` writes a packed field with `or` of disjoint bit ranges: then it is a sum
+    match ← lowBits? a, ← zeroBits? b, ← lowBits? b, ← zeroBits? a with
+    | some k, some j, _, _ | _, _, some k, some j =>
+      if k ≤ j then return s!"(+ {← natE a} {← natE b})" else atom e "Int" true
+    | _, _, _, _ => atom e "Int" true
+  | (``HShiftRight.hShiftRight, #[.const ``Nat _, _, _, _, a, b]) =>
+    match ← natLit? b with
+    | some k => return s!"(div {← natE a} {2 ^ k})"
+    | none => atom e "Int" true
+  | (``HShiftLeft.hShiftLeft, #[.const ``Nat _, _, _, _, a, b]) =>
+    match ← natLit? b with
+    | some k => return s!"(* {← natE a} {2 ^ k})"
+    | none => atom e "Int" true
+  | (``Fin.val, #[n, x]) =>
+    let hi ← natLit? (← whnf n)
+    match x.consumeMData with
+    | .fvar fv => varConst fv "Int" true hi
+    | x => match x.getAppFnArgs with
+      | (``EvmYul.UInt256.val, #[u]) => wordE u
+      | _ => atom e "Int" true hi
+  | (``EvmYul.UInt256.toNat, #[u]) => wordE u
+  | (``Int.toNat, #[i]) =>
+    let i ← intE i
+    return s!"(ite (>= {i} 0) {i} 0)"
+  | (``ite, #[_, c, _, a, b]) => return s!"(ite {← propE c} {← natE a} {← natE b})"
+  | (``Bool.toNat, #[b]) => return s!"(ite {← boolE b} 1 0)"
+  | (``Ratsol.Spec.slotWord, #[σ, k]) => slotRead e σ k
+  | _ => atom e "Int" true
+
+/-- An integer. -/
+partial def intE (e : Expr) : M String := do
+  let e := e.consumeMData
+  if let some n ← getIntValue? e then return numeral n
+  if let .fvar fv := e then return ← varConst fv "Int" false none
+  match e.getAppFnArgs with
+  | (``Nat.cast, #[_, _, n]) | (``NatCast.natCast, #[_, _, n]) | (``Int.ofNat, #[n]) => natE n
+  | (``HAdd.hAdd, #[.const ``Int _, _, _, _, a, b]) => return s!"(+ {← intE a} {← intE b})"
+  | (``HSub.hSub, #[.const ``Int _, _, _, _, a, b]) => return s!"(- {← intE a} {← intE b})"
+  | (``HMul.hMul, #[.const ``Int _, _, _, _, a, b]) => return s!"(* {← intE a} {← intE b})"
+  | (``Neg.neg, #[.const ``Int _, _, a]) => return s!"(- {← intE a})"
+  | (``HDiv.hDiv, #[.const ``Int _, _, _, _, a, b]) =>
+    let a ← intE a
+    let b ← intE b
+    return s!"(ite (= {b} 0) 0 (div {a} {b}))"
+  | (``HMod.hMod, #[.const ``Int _, _, _, _, a, b]) =>
+    let a ← intE a
+    let b ← intE b
+    return s!"(ite (= {b} 0) {a} (mod {a} {b}))"
+  | (``HPow.hPow, #[.const ``Int _, .const ``Nat _, _, _, a, b]) =>
+    match ← getIntValue? a, ← natLit? b with
+    | some x, some k => return numeral (x ^ k)
+    | _, _ => atom e "Int"
+  | (``ite, #[_, c, _, a, b]) => return s!"(ite {← propE c} {← intE a} {← intE b})"
+  | (``Ratsol.Spec.cond, #[c, a, b]) => return s!"(ite {← propE c} {← intE a} {← intE b})"
+  | _ => atom e "Int"
+
+/-- A word, as the number it is (`0 ≤ x < 2^256`). -/
+partial def wordE (e : Expr) : M String := do
+  let e := e.consumeMData
+  if let .fvar fv := e then return ← varConst fv "Int" true (some two256)
+  match e.getAppFnArgs with
+  | (``EvmYul.UInt256.ofNat, #[t]) =>
+    match ← natLit? t with
+    | some n => return numeral (n % two256)
+    | none => return s!"(mod {← natE t} {two256})"
+  | (``Ratsol.Layout.mappingSlot, #[p, k]) => mappingSlotE e p k
+  | _ => atom e "Int" true (some two256)
+
+/-- `mappingSlot p k`: the constant of an application of `ms`, the uninterpreted slot function. -/
+partial def mappingSlotE (e p k : Expr) : M String := do
+  if let some c := (← get).atoms[e]? then return c
+  let p ← wordE p
+  let k ← wordE k
+  let m ← fresh "Int" true (some two256)
+  modify fun st => { st with atoms := st.atoms.insert e m, usesMs := true }
+  modify fun st => { st with slots := st.slots.push (p, k, m) }
+  assertSmt s!"(= {m} (ms {p} {k}))"
+  return m
+
+/-- `slotWord σ k`: if `σ` is the storage before the call, a read of it, the application of `sw`,
+    the uninterpreted storage, to the slot; its place is recorded if it is a literal slot or the
+    entry of a mapping at a literal slot. -/
+partial def slotRead (e σ k : Expr) : M String := do
+  let isPre := match σ.consumeMData, (← get).storage with
+    | .fvar fv, some pre => fv == pre
+    | _, _ => false
+  unless isPre do return ← atom e "Int" true (some two256)
+  if let some c := (← get).atoms[e]? then return c
+  let slot ← wordE k
+  let place? : Option Place ← match k.consumeMData.getAppFnArgs with
+    | (``EvmYul.UInt256.ofNat, #[t]) => pure ((← natLit? t).map fun n => .slot (n % two256))
+    | (``Ratsol.Layout.mappingSlot, #[p, key]) =>
+      match p.consumeMData.getAppFnArgs with
+      | (``EvmYul.UInt256.ofNat, #[t]) =>
+        match ← natLit? t with
+        | some p =>
+          let keyC ← fresh "Int" true (some two256)
+          assertSmt s!"(= {keyC} {← wordE key})"
+          pure (some (.entry (p % two256) keyC))
+        | none => pure none
+      | _ => pure none
+    | _ => pure none
+  let w ← fresh "Int" true (some two256)
+  modify fun s => { s with atoms := s.atoms.insert e w, usesSw := true }
+  assertSmt s!"(= {w} (sw {slot}))"
+  if let some place := place? then
+    modify fun s => { s with reads := s.reads.push (place, w) }
+  return w
+
+/-- An address, as the number it is. -/
+partial def finE (e : Expr) : M String := do
+  let e := e.consumeMData
+  let hi ← finBound? (← inferType e)
+  if let .fvar fv := e then return ← varConst fv "Int" true hi
+  atom e "Int" true hi
+
+/-- A `Bool`. -/
+partial def boolE (e : Expr) : M String := do
+  let e := e.consumeMData
+  if let .fvar fv := e then return ← varConst fv "Bool" false none
+  match e.getAppFnArgs with
+  | (``Bool.true, #[]) => return "true"
+  | (``Bool.false, #[]) => return "false"
+  | (``Decidable.decide, #[p, _]) => propE p
+  | (``not, #[a]) => return s!"(not {← boolE a})"
+  | (``and, #[a, b]) => return s!"(and {← boolE a} {← boolE b})"
+  | (``or, #[a, b]) => return s!"(or {← boolE a} {← boolE b})"
+  | _ => atom e "Bool"
+
+/-- An equation between two values of type `t`. -/
+partial def eqE (t a b : Expr) : M String := do
+  let t ← whnfR t
+  if isConst t ``Nat then return s!"(= {← natE a} {← natE b})"
+  if isConst t ``Int then return s!"(= {← intE a} {← intE b})"
+  if isConst t ``EvmYul.UInt256 then return s!"(= {← wordE a} {← wordE b})"
+  if isConst t ``Bool then return s!"(= {← boolE a} {← boolE b})"
+  if t.isAppOf ``Fin then return s!"(= {← finE a} {← finE b})"
+  atom (mkApp3 (.const ``Eq [← getLevel t]) t a b) "Bool"
+
+/-- An order between two numbers of type `t`: `op` is `<` or `<=`. -/
+partial def ordE (op : String) (t a b : Expr) (e : Expr) : M String := do
+  let t ← whnfR t
+  if isConst t ``Nat then return s!"({op} {← natE a} {← natE b})"
+  if isConst t ``Int then return s!"({op} {← intE a} {← intE b})"
+  atom e "Bool"
+
+/-- A proposition. -/
+partial def propE (e : Expr) : M String := do
+  let e := e.consumeMData
+  if e.isConstOf ``True then return "true"
+  if e.isConstOf ``False then return "false"
+  if let .forallE _ d b _ := e then
+    if !b.hasLooseBVars && (← isProp d) then
+      return s!"(=> {← propE d} {← propE b})"
+    return ← atom e "Bool"
+  match e.getAppFnArgs with
+  | (``And, #[a, b]) => return s!"(and {← propE a} {← propE b})"
+  | (``Or, #[a, b]) => return s!"(or {← propE a} {← propE b})"
+  | (``Not, #[a]) => return s!"(not {← propE a})"
+  | (``Iff, #[a, b]) => return s!"(= {← propE a} {← propE b})"
+  | (``Eq, #[t, a, b]) => eqE t a b
+  | (``Ne, #[t, a, b]) => return s!"(not {← eqE t a b})"
+  | (``LT.lt, #[t, _, a, b]) => ordE "<" t a b e
+  | (``LE.le, #[t, _, a, b]) => ordE "<=" t a b e
+  | (``GT.gt, #[t, _, a, b]) => ordE "<" t b a e
+  | (``GE.ge, #[t, _, a, b]) => ordE "<=" t b a e
+  | (``ite, #[_, c, _, a, b]) => return s!"(ite {← propE c} {← propE a} {← propE b})"
+  | _ => atom e "Bool"
+end
+
+/-- What `ms` satisfies under `MappingSlotsInjective n`, for the slots the goal mentions. -/
+def slotAxioms : M Unit := do
+  let s ← get
+  let some n := s.slotCount | return
+  let ok (p k : String) := s!"(and (< {p} {n}) (< {k} {two160}))"
+  for i in [0:s.slots.size] do
+    let (p, k, m) := s.slots[i]!
+    assertSmt s!"(=> {ok p k} (>= {m} {n}))"
+    for j in [i+1:s.slots.size] do
+      let (p', k', m') := s.slots[j]!
+      assertSmt s!"(=> (and {ok p k} {ok p' k'} (= {m} {m'})) (and (= {p} {p'}) (= {k} {k'})))"
+
+/-- Is `t` the type of a value a model can give: a number, a word or an address? -/
+def isValueType (t : Expr) : MetaM Bool := do
+  let t ← whnfR t
+  return isConst t ``Nat || isConst t ``Int || isConst t ``EvmYul.UInt256 || t.isAppOf ``Fin
+
+/-- A value of a type `isValueType` accepts. -/
+def valueE (x : Expr) : M String := do
+  let t ← whnfR (← inferType x)
+  if isConst t ``Int then intE x
+  else if isConst t ``EvmYul.UInt256 then wordE x
+  else if t.isAppOf ``Fin then finE x
+  else natE x
+
+/-- The constant of a witness: a variable bound by a `forall` in the conclusion. -/
+def witnessConst (x : Expr) : M Unit := do
+  let c ← valueE x
+  modify fun s => { s with witnesses := s.witnesses.push c }
+
+/-- The parts `B`, `v` and `Q x` of the returned word of a statement,
+    `∃ res, res < B ∧ v.toByteArray = (UInt256.ofNat res).toByteArray ∧ Q res`, for the variable
+    `x`. -/
+def returnedWord? (body : Expr) (x : Expr) : MetaM (Option (Expr × Expr × Expr)) := do
+  let body := body.instantiate1 x
+  let isX (e : Expr) : Bool := e.consumeMData == x
+  -- `(UInt256.ofNat x).toByteArray`
+  let isBytesOfX (e : Expr) : Bool :=
+    match e.consumeMData.getAppFnArgs with
+    | (``EvmYul.UInt256.toByteArray, #[w]) =>
+      match w.consumeMData.getAppFnArgs with
+      | (``EvmYul.UInt256.ofNat, #[y]) => isX y
+      | _ => false
+    | _ => false
+  match body.consumeMData.getAppFnArgs with
+  | (``And, #[lt, rest]) =>
+    match lt.consumeMData.getAppFnArgs, rest.consumeMData.getAppFnArgs with
+    | (``LT.lt, #[_, _, y, bound]), (``And, #[eq, q]) =>
+      if !isX y || bound.containsFVar x.fvarId! then return none
+      match eq.consumeMData.getAppFnArgs with
+      | (``Eq, #[_, lhs, rhs]) =>
+        match lhs.consumeMData.getAppFnArgs with
+        | (``EvmYul.UInt256.toByteArray, #[v]) =>
+          if isBytesOfX rhs && !v.containsFVar x.fvarId! then return some (bound, v, q)
+          else return none
+        | _ => return none
+      | _ => return none
+    | _, _ => return none
+  | _ => return none
+
+/-- The conclusion of the goal, or a part of it, positive if `pos`. Every counterexample must stay
+    a model of the negation of the result, so the result may be stronger than the conclusion where
+    it is positive, and weaker where it is negative: a `forall` in a positive place (or an `∃` in a
+    negative one) becomes its body for a witness, a constant the solver chooses; the `∃` of a
+    returned word in a positive place becomes its body for that word, which implies it; any other
+    quantifier is unknown. -/
+partial def conclusionE (e : Expr) (pos : Bool) : M String := do
+  let e := e.consumeMData
+  match e with
+  | .forallE n d b bi =>
+    if !b.hasLooseBVars && (← isProp d) then
+      return s!"(=> {← conclusionE d (!pos)} {← conclusionE b pos})"
+    if pos && (← isValueType d) then
+      withLocalDecl n bi d fun x => do
+        witnessConst x
+        conclusionE (b.instantiate1 x) pos
+    else atom e "Bool"
+  | _ =>
+    match e.getAppFnArgs with
+    | (``And, #[a, b]) => return s!"(and {← conclusionE a pos} {← conclusionE b pos})"
+    | (``Or, #[a, b]) => return s!"(or {← conclusionE a pos} {← conclusionE b pos})"
+    | (``Not, #[a]) => return s!"(not {← conclusionE a (!pos)})"
+    | (``Exists, #[t, .lam n _ body bi]) =>
+      if !pos && (← isValueType t) then
+        withLocalDecl n bi t fun x => do
+          witnessConst x
+          conclusionE (body.instantiate1 x) pos
+      else if pos then
+        withLocalDecl n bi t fun x => do
+          match ← returnedWord? body x with
+          | some (bound, v, q) =>
+            let r := mkApp (mkConst ``EvmYul.UInt256.toNat) v
+            let q := (q.abstract #[x]).instantiate1 r
+            let bound := (bound.abstract #[x]).instantiate1 r
+            return s!"(and (< {← wordE v} {← natE bound}) {← conclusionE q pos})"
+          | none => atom e "Bool"
+      else atom e "Bool"
+    | _ => propE e
+
+/-- The SMT query for the open goal `g` of a function whose call's values have the names in
+    `roles`. -/
+def query (g : MVarId) (roles : Roles) : MetaM Query := g.withContext do
+  let run : M (Option String × Option String × List (Option String)) := do
+    -- the call's values first, so that every one of them has a constant and its bounds
+    let lctx ← getLCtx
+    let role (n : Name) : M (Option String) := do
+      let some d := lctx.findFromUserName? n | return none
+      if !(← isValueType d.type) then return none
+      some <$> valueE d.toExpr
+    if let some d := lctx.findFromUserName? roles.storage then
+      modify fun s => { s with storage := some d.fvarId }
+    let caller ← role roles.caller
+    let value ← role roles.value
+    let args ← roles.args.mapM role
+    for d in lctx do
+      if d.isImplementationDetail then continue
+      if ← isProp d.type then
+        let t ← instantiateMVars d.type
+        -- the collision freedom of keccak256, a hypothesis of the theorem: what it says of the
+        -- slots the goal mentions is asserted at the end (`slotAxioms`)
+        if let (``Ratsol.Layout.MappingSlotsInjective, #[n]) := t.consumeMData.getAppFnArgs then
+          if let some n ← natLit? n then
+            modify fun s => { s with slotCount := some n }
+            continue
+        assertSmt (← propE t)
+    assertSmt s!"(not {← conclusionE (← instantiateMVars (← g.getType)) true})"
+    slotAxioms
+    return (caller, value, args)
+  let ((caller, value, args), s) ← (run.run roles).run {}
+  let named := ([caller, value] ++ args).filterMap id ++
+    (s.reads.toList.flatMap fun (p, w) => match p with
+      | .slot _ => [w]
+      | .entry _ k => [k, w]) ++ s.witnesses.toList
+  let named := named.eraseDups
+  let header := #["(set-logic ALL)", "(set-option :produce-models true)"] ++
+    (if s.usesSw then #["(declare-fun sw (Int) Int)"] else #[]) ++
+    (if s.usesMs then #["(declare-fun ms (Int Int) Int)"] else #[])
+  let names := String.intercalate " " named
+  let footer := #["(check-sat)"] ++ (if named.isEmpty then #[] else #[s!"(get-value ({names}))"])
+  let lines := header ++ s.decls ++ s.asserts.toList.toArray ++ footer
+  let script := "\n".intercalate lines.toList ++ "\n"
+  return Query.mk script caller value args s.reads.toList s.witnesses.toList
+
+def Place.toJson : Place × String → Json
+  | (.slot n, w) => .mkObj [("slot", n), ("word", w)]
+  | (.entry p k, w) => .mkObj [("mapping", p), ("key", k), ("word", w)]
+
+def Query.toJson (q : Query) : Json :=
+  let opt : Option String → Json := fun | some c => .str c | none => .null
+  .mkObj [("script", q.script), ("caller", opt q.caller), ("value", opt q.value),
+    ("args", .arr (q.args.map opt).toArray),
+    ("storage", .arr (q.storage.map Place.toJson).toArray),
+    ("witnesses", .arr (q.witnesses.map Json.str).toArray)]
+
+/-- Logs the SMT query for the main goal, whose call's values are named `caller`, `value` and, for
+    the arguments, the given names; the goal is left as it is. -/
+syntax "smt_query" (ppSpace ident)* : tactic
+
+elab_rules : tactic
+  | `(tactic| smt_query $args*) => do
+    let q ← query (← Elab.Tactic.getMainGoal) { args := args.toList.map (·.getId) }
+    logInfo q.script
+
+end Ratsol.VC.Smt
