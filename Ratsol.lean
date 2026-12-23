@@ -35,6 +35,7 @@ import Ratsol.Spec.Statement
 import Ratsol.Spec.Lemmas
 import Ratsol.Spec.Verified
 import Ratsol.Replay.Eval
+import Ratsol.Replay.Replay
 import Ratsol.VC.Omega
 import Ratsol.VC.Bitwise
 import Ratsol.VC.Code
