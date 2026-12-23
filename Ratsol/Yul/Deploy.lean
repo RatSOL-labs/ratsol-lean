@@ -17,7 +17,14 @@ both from the execution environment (`ExecutionEnv.codeBytes` and `ExecutionEnv.
 The numbers come from `solc`, not from Lean: `creationObjects` derives them from the creation and
 runtime bytecode of the same compilation. `solc` places the runtime object at the end of the creation
 bytecode, so the creation object spans the whole creation bytecode and the runtime object is its
-suffix; this is checked, and anything else is an error.
+suffix; this is checked, and anything else is an error. `solcObjects` takes the two names from
+`solc`'s `irOptimized` output.
+
+After a deployment, the account holds the runtime bytecode the creation code returned. The calls
+that follow run the runtime contract `readRuntime` reads from the same `irOptimized` output
+(`txStateWith`) on the storage the constructor left. That the AST is the meaning of those bytes is
+not proved here: the creation code is checked to return exactly the runtime bytecode `solc`
+reported, and the runtime AST is what `solc` reported for the same compilation.
 -/
 
 namespace Ratsol.Yul
@@ -41,6 +48,13 @@ def creationObjects (creationName runtimeName : String) (creation runtime : Byte
     .error "the runtime bytecode is not at the end of the creation bytecode"
   return [ ⟨← nameWord creationName, ⟨0⟩, .ofNat creation.size⟩
          , ⟨← nameWord runtimeName, .ofNat offset, .ofNat runtime.size⟩ ]
+
+/-- The data objects of a contract `solc` compiled: `yul` is its `irOptimized` output, which names
+    the creation object and the runtime object nested in it, and `creation` and `runtime` are the
+    creation and runtime bytecode of the same compilation (see `creationObjects`). -/
+def solcObjects (yul : String) (creation runtime : ByteArray) : Except String (List DataObject) := do
+  let o ← readObject yul
+  creationObjects o.name (← o.deployed).name creation runtime
 
 /-- A deployment of the creation code `code` at `contractAddr`, whose storage starts empty: `caller`
     sends `value` wei, the code sees the bytes `bytes` (the creation bytecode followed by the
