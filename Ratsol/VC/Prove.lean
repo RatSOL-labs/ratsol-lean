@@ -38,7 +38,8 @@ elab "vc_words_ofNat" : tactic => do
     return out
   for n in names do
     let x := mkIdent n
-    let hx := mkIdent (Name.mkSimple s!"h{n}")
+    -- the bound is named after the variable even when `intros` made the variable inaccessible
+    let hx := mkIdent (Name.mkSimple s!"h{n.eraseMacroScopes}")
     evalTactic (← `(tactic| obtain ⟨$x:ident, $hx:ident, rfl⟩ := Ratsol.UInt256.exists_ofNat $x))
 
 /-- Splits the goal on each `Bool` variable of the context, so that a `bool` argument

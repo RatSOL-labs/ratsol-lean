@@ -16,6 +16,13 @@ example (v : EvmYul.UInt256) : (EvmYul.UInt256.ofNat v.toNat) = v := by
   have : v < 2 ^ 256 := hv
   exact Ratsol.UInt256.ofNat_toNat _
 
+-- a variable that `intros` made inaccessible gets a bound named after it
+example : ∀ x : EvmYul.UInt256, x = x := by
+  intros
+  vc_words_ofNat
+  have : _ < 2 ^ 256 := hx
+  rfl
+
 -- a `Bool` variable is split, so `f.toNat` is a number in each case
 example (f g : Bool) : f.toNat + g.toNat ≤ 2 := by
   vc_cases_bools
