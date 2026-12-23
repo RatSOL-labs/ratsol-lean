@@ -1,4 +1,5 @@
 import Ratsol.Solc.CrossCheck
+import Ratsol.VC.Unfold
 
 /-!
 # Tally example: state variables and selectors
@@ -13,10 +14,10 @@ namespace RatsolTest.Tally
 
 open Ratsol.Abi Ratsol.Layout Ratsol.Solc
 
-def selAdd : Nat := 0x1003e2d2
-def selCounts : Nat := 0x0568e65e
-def selTotal : Nat := 0x2ddbd13a
-def selCap : Nat := 0x355274ea
+@[vc_unfold] def selAdd : Nat := 0x1003e2d2
+@[vc_unfold] def selCounts : Nat := 0x0568e65e
+@[vc_unfold] def selTotal : Nat := 0x2ddbd13a
+@[vc_unfold] def selCap : Nat := 0x355274ea
 
 /-- Tally's state variables, in declaration order. -/
 def stateVars : List Decl := [⟨"counts", .mapping .address (.uint 256)⟩, ⟨"total", .uint 256⟩,
