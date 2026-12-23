@@ -12,7 +12,8 @@ on Range's complete runtime Yul, with symbolic storage `σ`, caller and flag `f`
   `setFrozenKeepsOtherSlots`: every other slot is unchanged.
 - `setFrozenFields`: read back as fields, `frozen` holds `f` and `keeper` keeps its value. It follows
   from `setFrozenByKeeper` and the packed field lemmas alone.
-- `setFrozenNotKeeperReverts`: anyone else reverts with `Error("not keeper")`.
+- `setFrozenNotKeeperReverts`: anyone else reverts with `Error("not keeper")`. It is proved by
+  symbolic execution alone (`vc_prove`), once for each value of `f`.
 - `setFrozenDirtyBoolReverts`: an argument word other than 0 or 1 is not a `bool`, and the call
   reverts. `setFrozenValueReverts`: `setFrozen` is not payable.
 -/
@@ -85,31 +86,13 @@ theorem setFrozenFields (σ : Storage) (caller : AccountAddress) (f : Bool)
 
 #assert_proved setFrozenFields
 
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 4000000 in
 /-- Called by anyone but the keeper, `setFrozen(f)` reverts with `Error("not keeper")`. -/
 theorem setFrozenNotKeeperReverts (σ : Storage) (caller : AccountAddress) (f : Bool)
     (hk : caller.val ≠ keeperField.get (word σ 1)) :
     revertData (callDispatcher 100 .none
       (txStateWith rangeCode σ caller ⟨0⟩ (calldataOf selSetFrozen [f.toNat])))
       = some (errorData (utf8 "not keeper")) := by
-  have h1 := getD_find?_eq_word σ 1
-  have hw1 := word_lt σ 1
-  simp only [keeperField, Field.get, Nat.reduceMul] at hk
-  generalize word σ 1 = w1 at *
-  have hcv := addr_lt caller
-  have hk' : (caller.val = bits w1 0 160) = False := eq_false hk
-  simp only [revertData, callDispatcher, txStateWith, rangeCode, selSetFrozen]
-  cases f <;> yul_exec [h1, mod_word hw1, mod_word (show caller.val < 2 ^ 256 by omega), hk', and_keeper,
-    bits_mod_160] <;>
-  -- The selector word `shl(229, 4594637)`, as `yul_exec` leaves it; memory holds only the free
-  -- memory pointer.
-  rw [show (3963877391197344453575983046348115674221700746820753546331534351508065746944 : Nat)
-      = errorSelector * 2 ^ 224 from rfl,
-    error_H_return_at_free_pointer _ (.ofNat 0) (.ofNat 0) 128 10 _ (by norm_num)
-      (by rw [mstore_memory_eq]; exact write_empty_64 _)
-      (by simp only [mstore_activeWords, toNat_ofNat, Nat.reducePow, Nat.reduceMod, MachineState.M]; rfl)] <;>
-  decide
+  vc_prove
 
 #assert_proved setFrozenNotKeeperReverts
 

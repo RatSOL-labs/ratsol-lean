@@ -1,4 +1,5 @@
 import Ratsol.Solc.CrossCheck
+import Ratsol.VC.Unfold
 
 /-!
 # Range example: state variables and selectors
@@ -13,12 +14,12 @@ namespace RatsolTest.Range
 
 open Ratsol.Abi Ratsol.Layout Ratsol.Solc
 
-def selInclude : Nat := 0x84a63757
-def selSetFrozen : Nat := 0x7e932d32
-def selLow : Nat := 0xc40de79a
-def selHigh : Nat := 0x713658f3
-def selKeeper : Nat := 0xaced1661
-def selFrozen : Nat := 0x054f7d9c
+@[vc_unfold] def selInclude : Nat := 0x84a63757
+@[vc_unfold] def selSetFrozen : Nat := 0x7e932d32
+@[vc_unfold] def selLow : Nat := 0xc40de79a
+@[vc_unfold] def selHigh : Nat := 0x713658f3
+@[vc_unfold] def selKeeper : Nat := 0xaced1661
+@[vc_unfold] def selFrozen : Nat := 0x054f7d9c
 
 /-- Range's state variables, in declaration order. -/
 def stateVars : List Decl :=

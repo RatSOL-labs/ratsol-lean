@@ -34,6 +34,9 @@ Calls that revert before any write: `includeFrozenReverts` (`frozen` set, `Error
 `includeValueReverts` (`include` is not payable) and `includeDirtyReverts` (an argument word that is
 not a `uint128`).
 
+The two theorems that state revert data, `includeBrokenRangePanics` and `includeFrozenReverts`, are
+proved by symbolic execution alone (`vc_prove`).
+
 Control: `mutantIncludeSetsHigh` proves that `RangeBuggy`, whose `else` branch does not compare `x`
 with `high`, writes any `x ≥ low` to `high`; `mutantIncludeInsideShrinks`: for `low ≤ x < high` it
 lowers `high`, where `includeInside` keeps the storage. So `includeInside` depends on the nested `if`.
@@ -273,8 +276,6 @@ theorem includeWidens (σ : Storage) (caller : AccountAddress) (x : Nat) (hx : x
 
 /-! ## Calls that revert -/
 
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 4000000 in
 /-- A stored range with `high < x < low` breaks the invariant: `include` writes `low := x`, which is
 still above `high`, and the `assert` reverts with `Panic(0x01)`. -/
 theorem includeBrokenRangePanics (σ : Storage) (caller : AccountAddress) (x : Nat) (hx : x < 2 ^ 128)
@@ -283,57 +284,17 @@ theorem includeBrokenRangePanics (σ : Storage) (caller : AccountAddress) (x : N
     revertData (callDispatcher 100 .none
       (txStateWith rangeCode σ caller ⟨0⟩ (calldataOf selInclude [x])))
       = some (panicData panicAssert) := by
-  have h0 := getD_find?_eq_word σ 0
-  have h1 := getD_find?_eq_word σ 1
-  have hw0 := word_lt σ 0
-  have hw1 := word_lt σ 1
-  simp only [lowField, highField, frozenField, Field.get, Nat.reduceMul] at hnf hlo hhi
-  generalize word σ 0 = w0 at *
-  generalize word σ 1 = w1 at *
-  have hS := setBits_lt w0 0 128 x 256 hw0 (by decide)
-  have hx128 : x % 2 ^ 128 = x := Nat.mod_eq_of_lt hx
-  have hxb : bits x 0 128 = x := by unfold bits; rw [Nat.pow_zero, Nat.div_one]; exact hx128
-  have hle : (bits w0 0 128 ≤ x) = False := eq_false (by omega)
-  have hgt : (bits w0 128 128 < x) = True := eq_true hhi
-  simp only [Nat.reducePow] at hx128
-  simp only [revertData, callDispatcher, txStateWith, rangeCode, selInclude]
-  yul_exec [h0, h1, mod_word (show x < 2 ^ 256 by omega), hx128, hxb, mod_word hw0, mod_word hw1,
-    mod_word hS, shr_mod_word hw1, and_mod_word hw0, hle, hgt, hnf, and_low, bits_mod_128,
-    bits_mod_8, shr_and_frozen, shr_high hS, write_low hw0 hx, bits_setBits_self,
-    bits_setBits_of_disjoint, Account.getD_find?_updateStorage]
-  -- The selector word `shl(224, 0x4e487b71)`, as `yul_exec` leaves it.
-  rw [show (35408467139433450592217433187231851964531694900788300625387963629091585785856 : Nat)
-      = panicSelector * 2 ^ 224 from rfl]
-  exact panic_H_return _ panicAssert
+  vc_prove
 
 #assert_proved includeBrokenRangePanics
 
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 4000000 in
 /-- With `frozen` set (any non-zero byte), `include` reverts with `Error("frozen")`. -/
 theorem includeFrozenReverts (σ : Storage) (caller : AccountAddress) (x : Nat) (hx : x < 2 ^ 128)
     (hf : frozenField.get (word σ 1) ≠ 0) :
     revertData (callDispatcher 100 .none
       (txStateWith rangeCode σ caller ⟨0⟩ (calldataOf selInclude [x])))
       = some (errorData (utf8 "frozen")) := by
-  have h1 := getD_find?_eq_word σ 1
-  have hw1 := word_lt σ 1
-  simp only [frozenField, Field.get, Nat.reduceMul] at hf
-  generalize word σ 1 = w1 at *
-  have hx128 : x % 2 ^ 128 = x := Nat.mod_eq_of_lt hx
-  have hxb : bits x 0 128 = x := by unfold bits; rw [Nat.pow_zero, Nat.div_one]; exact hx128
-  have hf' : (bits w1 160 8 = 0) = False := eq_false hf
-  simp only [revertData, callDispatcher, txStateWith, rangeCode, selInclude]
-  yul_exec [h1, mod_word (show x < 2 ^ 256 by omega), hxb, mod_word hw1, shr_mod_word hw1, hf', and_low,
-    bits_mod_128, bits_mod_8, shr_and_frozen]
-  -- The selector word `shl(229, 4594637)`, as `yul_exec` leaves it; memory holds only the free
-  -- memory pointer.
-  rw [show (3963877391197344453575983046348115674221700746820753546331534351508065746944 : Nat)
-      = errorSelector * 2 ^ 224 from rfl,
-    error_H_return_at_free_pointer _ (.ofNat 0) (.ofNat 0) 128 6 _ (by norm_num)
-      (by rw [mstore_memory_eq]; exact write_empty_64 _)
-      (by simp only [mstore_activeWords, toNat_ofNat, Nat.reducePow, Nat.reduceMod, MachineState.M]; rfl)]
-  decide
+  vc_prove
 
 #assert_proved includeFrozenReverts
 
