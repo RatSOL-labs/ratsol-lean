@@ -24,6 +24,7 @@ import RatsolTest.Tally.Functions
 import RatsolTest.Tally.Add
 import RatsolTest.Tally.Calldata
 import RatsolTest.Tally.Getters
+import RatsolTest.Tally.Constructor
 import RatsolTest.Token.Code
 import RatsolTest.Token.Transfer
 import RatsolTest.Token.Getters
