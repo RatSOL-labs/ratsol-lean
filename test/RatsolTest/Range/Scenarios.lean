@@ -54,7 +54,7 @@ def runRange (code : YulContract) (low high keeper : Nat) (frozen : Bool) (calle
 def main : IO UInt32 := do
   let failures ← IO.mkRef 0
   let check := check failures
-  let range ← loadCompiled "test/RatsolTest/Range/Range.json" "Range" rangeYul
+  let range : Compiled := ⟨rangeYul, rangeCreationBytes, rangeRuntimeBytes⟩
   -- 1. a value below the range lowers low and keeps high
   check "include lowers low" (runRange rangeCode 5 9 0 false alice 0 (calldataOf selInclude [3]))
     "Halt low=3 high=9 keeper=0 frozen=0 returndata=0"

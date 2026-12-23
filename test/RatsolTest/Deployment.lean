@@ -1,41 +1,26 @@
 import Ratsol.Yul.Deploy
-import Ratsol.Solc.Artifacts
 import RatsolTest.Outcome
 
 /-!
 # Deployments in the concrete scenarios
 
 A scenario deploys an example the way the EVM does: the creation code (`readCreation` of the
-`irOptimized` snapshot) runs on the creation bytecode from the `solc` output snapshot next to it,
-followed by the ABI-encoded constructor arguments. The deployment succeeds only if the creation code
-returns exactly the runtime bytecode of the same snapshot. The calls after it run the runtime contract
-on the storage the constructor left.
+`irOptimized` snapshot) runs on the creation bytecode from the `solc` output snapshot next to it
+(`solc_bytecode%`), followed by the ABI-encoded constructor arguments. The deployment succeeds only
+if the creation code returns exactly the runtime bytecode of the same snapshot. The calls after it
+run the runtime contract on the storage the constructor left.
 -/
 
 namespace RatsolTest
 
-open Lean EvmYul EvmYul.Yul EvmYul.Yul.Ast Ratsol.Yul
+open EvmYul EvmYul.Yul EvmYul.Yul.Ast Ratsol.Yul
 
-/-- What `solc` compiled for one contract: its `irOptimized` output and its bytecode. -/
+/-- What `solc` compiled for one contract: its `irOptimized` output and its creation and runtime
+    bytecode (from the output snapshot, with `solc_bytecode%`). -/
 structure Compiled where
   yul : String
   creation : ByteArray
   runtime : ByteArray
-
-/-- The bytecode of contract `name` in the `solc` output snapshot at `path`, with its `irOptimized`
-    output `yul`. -/
-def loadCompiled (path name yul : String) : IO Compiled := do
-  let text ← IO.FS.readFile path
-  let entry : Except String Json := do
-    let sources ← (← (← Json.parse text).getObjVal? "contracts").getObj?
-    match sources.toList.findSome? fun (_, cs) => (cs.getObjVal? name).toOption with
-    | some c => pure c
-    | none => .error s!"no contract {name}"
-  match entry >>= fun c => do
-      return { yul, creation := ← Ratsol.Solc.readBytecode c "bytecode",
-               runtime := ← Ratsol.Solc.readBytecode c "deployedBytecode" } with
-  | .ok c => pure c
-  | .error e => throw (IO.userError s!"{path}: {e}")
 
 /-- One deployment of `c` by `caller` with `value` wei and the constructor arguments `args`: the
     storage the constructor left, or the outcome as the scenarios print it (`Revert` with its data,

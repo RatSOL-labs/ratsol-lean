@@ -32,7 +32,7 @@ def runOn (code : YulContract) (σ : Storage) (caller value : Nat) (calldata : B
 def main : IO UInt32 := do
   let failures ← IO.mkRef 0
   let check := check failures
-  let owner ← loadCompiled "test/RatsolTest/Owner/Owner.json" "Owner" ownerYul
+  let owner : Compiled := ⟨ownerYul, ownerCreationBytes, ownerRuntimeBytes⟩
   -- 1. owner (alice) changes owner to bob: succeeds, slot0 = bob
   check "owner sets owner" (run ownerCode alice alice 0 (calldataOf selSetOwner [bob]))
     s!"Halt slot0={bob} returndata=0"

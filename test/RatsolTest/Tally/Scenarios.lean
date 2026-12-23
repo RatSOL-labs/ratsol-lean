@@ -55,7 +55,7 @@ def runTally (code : YulContract) (aliceCount bobCount total caller value : Nat)
 def main : IO UInt32 := do
   let failures ← IO.mkRef 0
   let check := check failures
-  let tally ← loadCompiled "test/RatsolTest/Tally/Tally.json" "Tally" tallyYul
+  let tally : Compiled := ⟨tallyYul, tallyCreationBytes, tallyRuntimeBytes⟩
   -- 1. an addition below the cap is credited in full
   check "add below cap" (runTally tallyCode 2 0 5 alice 0 (calldataOf selAdd [3]))
     "Halt alice=5 bob=0 total=8 returndata=0"

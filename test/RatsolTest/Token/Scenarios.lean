@@ -59,7 +59,7 @@ def runToken (code : YulContract) (aliceBal bobBal carolBal supply caller value 
 def main : IO UInt32 := do
   let failures ← IO.mkRef 0
   let check := check failures
-  let token ← loadCompiled "test/RatsolTest/Token/Token.json" "Token" tokenYul
+  let token : Compiled := ⟨tokenYul, tokenCreationBytes, tokenRuntimeBytes⟩
   -- 1. a transfer moves the amount and returns true
   check "transfer" (runToken tokenCode 10 3 0 0 alice 0 (calldataOf selTransfer [bob, 4]))
     "Halt alice=6 bob=7 carol=0 supply=0 returndata=1"
