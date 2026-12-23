@@ -1,5 +1,6 @@
 import EvmYul.Yul.Interpreter
 import Ratsol.Yul.Elab
+import Ratsol.Solc.Bytecode
 import Ratsol.Tactic.KernelRfl
 import Ratsol.Abi.Calldata
 import Ratsol.Yul.Harness
@@ -40,6 +41,18 @@ theorem ownerCode_read : readRuntime ownerYul = .ok ownerCode := by kernel_rfl
 def ownerCreation : YulContract := yul_creation% ownerYul
 
 theorem ownerCreation_read : readCreation ownerYul = .ok ownerCreation := by kernel_rfl
+
+/-- `solc`'s standard JSON output for the same compilation, with its creation and runtime bytecode. -/
+def ownerJson : String := include_str "Owner.json"
+
+/-- The creation bytecode `solc` gave `Owner`. -/
+def ownerCreationBytes : ByteArray := solc_bytecode% ownerJson "Owner" "bytecode"
+
+/-- The runtime bytecode `solc` gave `Owner`. -/
+def ownerRuntimeBytes : ByteArray := solc_bytecode% ownerJson "Owner" "deployedBytecode"
+
+#guard (Ratsol.Solc.solcBytecode ownerJson "Owner" "bytecode").toOption == some ownerCreationBytes
+#guard (Ratsol.Solc.solcBytecode ownerJson "Owner" "deployedBytecode").toOption == some ownerRuntimeBytes
 
 /-- `solc`'s `irOptimized` output for `src/mutants/OwnerBuggy.sol` in ratsol-examples. -/
 def ownerBuggyYul : String := include_str "OwnerBuggy.yul"

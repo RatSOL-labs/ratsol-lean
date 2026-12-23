@@ -1,4 +1,5 @@
 import Ratsol.Yul.Elab
+import Ratsol.Solc.Bytecode
 import Ratsol.Tactic.KernelRfl
 import Ratsol.Yul.Harness
 import RatsolTest.Addresses
@@ -39,6 +40,18 @@ theorem tallyCode_read : Ratsol.Yul.readRuntime tallyYul = .ok tallyCode := by k
 def tallyCreation : YulContract := yul_creation% tallyYul
 
 theorem tallyCreation_read : Ratsol.Yul.readCreation tallyYul = .ok tallyCreation := by kernel_rfl
+
+/-- `solc`'s standard JSON output for the same compilation, with its creation and runtime bytecode. -/
+def tallyJson : String := include_str "Tally.json"
+
+/-- The creation bytecode `solc` gave `Tally`. -/
+def tallyCreationBytes : ByteArray := solc_bytecode% tallyJson "Tally" "bytecode"
+
+/-- The runtime bytecode `solc` gave `Tally`. -/
+def tallyRuntimeBytes : ByteArray := solc_bytecode% tallyJson "Tally" "deployedBytecode"
+
+#guard (Ratsol.Solc.solcBytecode tallyJson "Tally" "bytecode").toOption == some tallyCreationBytes
+#guard (Ratsol.Solc.solcBytecode tallyJson "Tally" "deployedBytecode").toOption == some tallyRuntimeBytes
 
 /-- `solc`'s `irOptimized` output for `src/mutants/TallyBuggy.sol` in ratsol-examples. -/
 def tallyBuggyYul : String := include_str "TallyBuggy.yul"

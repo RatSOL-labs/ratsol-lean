@@ -1,4 +1,5 @@
 import Ratsol.Yul.Elab
+import Ratsol.Solc.Bytecode
 import Ratsol.Tactic.KernelRfl
 import Ratsol.Yul.Harness
 import RatsolTest.Addresses
@@ -39,6 +40,18 @@ theorem tokenCode_read : Ratsol.Yul.readRuntime tokenYul = .ok tokenCode := by k
 def tokenCreation : YulContract := yul_creation% tokenYul
 
 theorem tokenCreation_read : Ratsol.Yul.readCreation tokenYul = .ok tokenCreation := by kernel_rfl
+
+/-- `solc`'s standard JSON output for the same compilation, with its creation and runtime bytecode. -/
+def tokenJson : String := include_str "Token.json"
+
+/-- The creation bytecode `solc` gave `Token`. -/
+def tokenCreationBytes : ByteArray := solc_bytecode% tokenJson "Token" "bytecode"
+
+/-- The runtime bytecode `solc` gave `Token`. -/
+def tokenRuntimeBytes : ByteArray := solc_bytecode% tokenJson "Token" "deployedBytecode"
+
+#guard (Ratsol.Solc.solcBytecode tokenJson "Token" "bytecode").toOption == some tokenCreationBytes
+#guard (Ratsol.Solc.solcBytecode tokenJson "Token" "deployedBytecode").toOption == some tokenRuntimeBytes
 
 /-- `solc`'s `irOptimized` output for `src/mutants/TokenBuggy.sol` in ratsol-examples. -/
 def tokenBuggyYul : String := include_str "TokenBuggy.yul"
