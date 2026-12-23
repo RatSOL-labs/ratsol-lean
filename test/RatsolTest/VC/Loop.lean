@@ -5,7 +5,8 @@ import Ratsol.VC.Loop
 
 An `if` on an outcome whose condition the context does not decide is split on; one the context
 decides is not; other goals are left as they were. `vc_leaf` takes a returned word as the witness of
-the statement's `∃ res`, splits on the `if`s in the hypotheses, and decides a goal with no variable.
+the statement's `∃ res`, compares addresses by their numbers, splits on the `if`s in the hypotheses,
+and decides a goal with no variable.
 `leaves_goal` is used here to check that a proof ends without error and leaves a goal open.
 -/
 
@@ -131,6 +132,20 @@ example (w : Nat) :
     (EvmYul.UInt256.ofNat (w % 2 ^ 160)).toByteArray = (EvmYul.UInt256.ofNat
       (EvmYul.AccountAddress.ofUInt256 (.ofNat (w % 2 ^ 160))).val).toByteArray := by
   vc_loop
+
+-- addresses are compared by their numbers: a caller other than the owner stored in a word is not
+-- that word's low 160 bits
+example (c : EvmYul.AccountAddress) (w : Nat) (hw : w < 2 ^ 256)
+    (h : c ≠ EvmYul.AccountAddress.ofUInt256 ((EvmYul.UInt256.ofNat w).land
+      (EvmYul.UInt256.ofNat 0xffffffffffffffffffffffffffffffffffffffff)))
+    (vc_0 : c.val = w % 2 ^ 160) : False := by
+  vc_leaf
+
+-- and an owner written over the upper bits of a word is the address written
+example (h n : Nat) (hn : n < 2 ^ 160) :
+    EvmYul.AccountAddress.ofUInt256 (.ofNat ((h * 2 ^ 160) % 2 ^ 256 ||| n))
+      = EvmYul.AccountAddress.ofUInt256 (.ofNat n) := by
+  vc_leaf
 
 -- a goal with no variable left, such as revert data compared with the bytes a statement expects,
 -- is decided
