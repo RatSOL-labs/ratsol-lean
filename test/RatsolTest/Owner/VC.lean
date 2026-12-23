@@ -107,4 +107,26 @@ vc_0 : value = 0
 example : Meets interface ownerBuggyCode ownerSpec := by
   vc_meets
 
+-- the same results as JSON, one object per function, for `lean --json`
+/--
+info: {"error":null,"open":[],"ratsol":"function","signature":"setOwner(address)","status":"proved"}
+---
+info: {"error":null,"open":[],"ratsol":"function","signature":"owner()","status":"proved"}
+-/
+#guard_msgs in
+set_option ratsol.vc.jsonReport true in
+example : Meets interface ownerCode ownerSpec := by
+  vc_meets
+
+-- (the error is the report above)
+/--
+info: {"error":null,"open":[{"goals":["σ : Storage\ncaller : AccountAddress\nvalue : ℕ\nhvalue : value < 2 ^ 256\nnewOwner : ℕ\nhnewOwner : newOwner < 2 ^ 160\nhreverts_if : ¬↑value = 0 ∨ ¬↑↑caller = ↑(slotWord σ (UInt256.ofNat 0) % 2 ^ 160)\nvc_0 : value = 0\n⊢ False"],"requirement":"when reverts_if holds, the call must revert"}],"ratsol":"function","signature":"setOwner(address)","status":"open"}
+---
+info: {"error":null,"open":[],"ratsol":"function","signature":"owner()","status":"proved"}
+-/
+#guard_msgs (info, drop error) in
+set_option ratsol.vc.jsonReport true in
+example : Meets interface ownerBuggyCode ownerSpec := by
+  vc_meets
+
 end RatsolTest.Owner

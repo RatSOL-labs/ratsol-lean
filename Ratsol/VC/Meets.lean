@@ -33,7 +33,18 @@ proved, the half that is not (`when reverts_if holds, the call must revert`, or 
 and each open goal, one per path through the code, made easier to read (`vc_tidy`): without the
 code, with words of known size simplified and bounds written as powers of two. On a mutant, such a
 goal is usually `False` under the branch conditions that lead to the wrong behaviour.
+
+With the option `ratsol.vc.jsonReport` set, `vc_meets` also logs, as information, one JSON object
+per function of the specification, for a program that reads Lean's messages (`lean --json`):
+`{"ratsol": "function", "signature": …, "status": …, "open": […], "error": …}`, where the status is
+`proved`, `open` (goals left open, listed under `open` by half of the statement, or an error) or
+`notTried` (not attempted for lack of heartbeats).
 -/
+
+register_option ratsol.vc.jsonReport : Bool := {
+  defValue := false
+  descr := "vc_meets also logs the result of each function of the specification as a JSON object"
+}
 
 namespace Ratsol.VC
 
@@ -289,6 +300,22 @@ def openReport (code : Expr) (c : Checked) (fails : Array (FunSpec × Failure))
       {", ".intercalate (skipped.map (·.signature))}."
   return msg
 
+/-- The result of the proof of `f`, for `ratsol.vc.jsonReport`: `proved` if `failure` is `none`,
+    `notTried` if `skipped`, `open` otherwise. Goals are printed in their own context, so this must
+    run before the state they live in is restored. -/
+def functionJson (f : FunSpec) (failure : Option Failure) (skipped : Bool) : MetaM Json := do
+  let (status, opens, error) ← match skipped, failure with
+    | true, _ => pure ("notTried", [], Json.null)
+    | false, none => pure ("proved", [], Json.null)
+    | false, some (.error e) => pure ("open", [], Json.str (← e.toString))
+    | false, some (.goals halves) => do
+      let opens ← (halves.filter (!·.2.isEmpty)).mapM fun (h, gs) => do
+        let goals ← gs.mapM fun g => return Json.str (toString (← ppGoal g))
+        return Json.mkObj [("requirement", h.describe f), ("goals", Json.arr goals.toArray)]
+      pure ("open", opens, Json.null)
+  return Json.mkObj [("ratsol", "function"), ("signature", f.signature), ("status", status),
+    ("open", Json.arr opens.toArray), ("error", error)]
+
 /-- Proves `Meets interface code text` by symbolic execution: `meets_goals`, then each function's
     statement by `vc_loop`, half by half. If goals are left open, fails with a report that names,
     for each function, the half that is not proved and the paths through the code on which it is
@@ -317,9 +344,17 @@ elab "vc_meets" : tactic => do
     match r with
     | .goals halves => if halves.any (!·.2.isEmpty) then fails := fails.push (f, r)
     | .error _ => fails := fails.push (f, r)
+  -- printing the goals takes heartbeats, of which a proof that timed out has none left
+  let results ← if ratsol.vc.jsonReport.get (← getOptions) then
+      withCurrHeartbeats <| goals.mapM fun (f, _) =>
+        functionJson f ((fails.find? (·.1.signature == f.signature)).map (·.2))
+          (skipped.any (·.signature == f.signature))
+    else pure []
   unless fails.isEmpty do
     let msg := openReport code c fails skipped
-    unless outOfTime do throwError msg
+    unless outOfTime do
+      results.forM (logInfo ·.compress)
+      throwError msg
     -- Out of heartbeats, an error thrown here would be lost: the elaboration that follows the
     -- tactic runs out too, and its timeout is reported instead. So the report is logged as an
     -- error, which fails the declaration all the same, and the goal is admitted as it was before
@@ -328,8 +363,12 @@ elab "vc_meets" : tactic => do
       { currNamespace := ← getCurrNamespace, openDecls := ← getOpenDecls } msg
     let text ← withCurrHeartbeats do (← addMessageContext named).toString
     s.restore
+    results.forM (logInfo ·.compress)
     logError text
     withCurrHeartbeats g.admit
+    setGoals rest
+    return
+  results.forM (logInfo ·.compress)
   setGoals rest
 
 end Ratsol.VC
