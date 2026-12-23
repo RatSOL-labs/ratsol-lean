@@ -116,10 +116,12 @@ A result counts as `PROVED` only if the theorem depends on Lean's standard axiom
 | `test/RatsolTest/Abi/`, `test/RatsolTest/Layout/` | Tests of type names, signatures and the layout rule, checked by the kernel |
 | `test/RatsolTest/Addresses.lean` | `alice`, `bob` and `carol`, the addresses in the concrete scenarios (the same addresses as the Foundry tests) |
 | `test/RatsolTest/Outcome.lean` | How the concrete scenarios print a revert: with its revert data, as the Foundry tests check it |
+| `test/RatsolTest/Deployment.lean` | How the concrete scenarios deploy an example: its creation code runs on the creation bytecode from the `solc` output snapshot, followed by the constructor arguments, and must return exactly the snapshot's runtime bytecode; the calls after it run on the storage the constructor left |
+| `test/RatsolTest/Semantics/Deploy.lean` | Tests of the data objects a deployment gets from the creation and runtime bytecode |
 | `test/RatsolTest/Semantics/Switch.lean` | Regression proofs for the `switch` fix |
 | `test/RatsolTest/Semantics/Jumps.lean` | Regression proofs: a block stops after `break`, `continue` and `leave`, and a `switch` without `default` that matches nothing falls through |
-| `test/RatsolTest/Owner/Code.lean` | Owner's runtime Yul (and a mutant without the access check), read from snapshots of `solc`'s output (`Owner.yul`, `OwnerBuggy.yul`), and a concrete version of the transaction harness |
-| `test/RatsolTest/Owner/Scenarios.lean` | Seven concrete scenarios, the same as the Foundry tests in `ratsol-examples` |
+| `test/RatsolTest/Owner/Code.lean` | Owner's runtime Yul (and a mutant without the access check) and its creation code, read from snapshots of `solc`'s output (`Owner.yul`, `OwnerBuggy.yul`), and a concrete version of the transaction harness |
+| `test/RatsolTest/Owner/Scenarios.lean` | Nine concrete scenarios (two of them deploy the contract), the same as the Foundry tests in `ratsol-examples` |
 | `test/RatsolTest/Owner/AccessCheck.lean`, `AccessCheckAny.lean` | Proofs about the access-check fragment alone |
 | `test/RatsolTest/Owner/Dispatcher.lean` | Proofs about the whole runtime dispatcher (see below) |
 | `test/RatsolTest/Owner/VC.lean` | `owner_meets` by `vc_meets`, `owner_verified` (the Yul text meets the specification), `owner_meets_without_ensures` (the specification without its `ensures`), both statements of `Spec.lean` proved by `vc_prove`, and the report on the mutant, also as JSON (see below) |
@@ -127,11 +129,11 @@ A result counts as `PROVED` only if the theorem depends on Lean's standard axiom
 | `test/RatsolTest/Vault/Code.lean`, `Scenarios.lean` | Runtime Yul of the Vault example and its two mutants, and ten concrete scenarios, the same as the Foundry tests in `ratsol-examples` |
 | `test/RatsolTest/Vault/Withdraw.lean`, `Deposit.lean`, `Getter.lean`, `Calldata.lean` | Proofs about Vault's whole runtime dispatcher (see below) |
 | `test/RatsolTest/Vault/VC.lean`, `Tally/VC.lean`, `Token/VC.lean`, `Range/VC.lean` | `vault_meets`, `tally_meets`, `token_meets` and `range_meets` by `vc_meets`, and the reports on the mutants (see below) |
-| `test/RatsolTest/Tally/Code.lean`, `Scenarios.lean` | Runtime Yul of the Tally example (with Yul functions) and its mutant, and nine concrete scenarios, the same as the Foundry tests in `ratsol-examples` |
+| `test/RatsolTest/Tally/Code.lean`, `Scenarios.lean` | Runtime Yul of the Tally example (with Yul functions) and its mutant, its creation code, and twelve concrete scenarios (three of them deploy the contract), the same as the Foundry tests in `ratsol-examples` |
 | `test/RatsolTest/Tally/Functions.lean`, `Add.lean`, `Calldata.lean`, `Getters.lean` | Proofs about Tally's Yul functions, called directly, and about its whole runtime dispatcher (see below) |
-| `test/RatsolTest/Token/Code.lean`, `Scenarios.lean` | Runtime Yul of the Token example and its mutant, and eleven concrete scenarios, the same as the Foundry tests in `ratsol-examples` |
+| `test/RatsolTest/Token/Code.lean`, `Scenarios.lean` | Runtime Yul of the Token example and its mutant, its creation code, and twelve concrete scenarios (two of them deploy the contract), the same as the Foundry tests in `ratsol-examples` |
 | `test/RatsolTest/Token/Transfer.lean`, `Getters.lean`, `Calldata.lean` | Proofs about Token's whole runtime dispatcher (see below) |
-| `test/RatsolTest/Range/Code.lean`, `Scenarios.lean` | Runtime Yul of the Range example (packed storage) and its mutant, and twelve concrete scenarios, the same as the Foundry tests in `ratsol-examples` |
+| `test/RatsolTest/Range/Code.lean`, `Scenarios.lean` | Runtime Yul of the Range example (packed storage) and its mutant, its creation code, and thirteen concrete scenarios (one of them deploys the contract), the same as the Foundry tests in `ratsol-examples` |
 | `test/RatsolTest/Range/Fields.lean` | Range's four packed fields, proved equal to what `layout` gives its declarations (`fields_layout`), and `word`, a slot's word as a number |
 | `test/RatsolTest/Range/Include.lean`, `SetFrozen.lean`, `Getters.lean`, `Calldata.lean` | Proofs about Range's whole runtime dispatcher (see below) |
 | `test/RatsolTest/*/Spec.lean` | Each example's specification (a snapshot, `<Example>.spec`), its translation checked by the kernel against statements written out in the file, and the proof that each mutant does not meet it (the proof that the contract does is in `VC.lean`) (see "Specifications") |
@@ -143,7 +145,7 @@ A result counts as `PROVED` only if the theorem depends on Lean's standard axiom
 | `test/RatsolTest/Parser/` | Tests of each stage of the parser, and the check that it agrees with EVMYulLean's notation on the 49 differential test programs |
 | `scripts/check_yul.py` | Checks that the snapshots of `solc`'s output (`test/RatsolTest/*/*.yul`) are current, byte for byte, against `forge inspect` in `ratsol-examples`; `--update` rewrites them |
 | `scripts/check_specs.py` | Checks that the specification snapshots (`test/RatsolTest/*/*.spec`) are the files in `ratsol-examples/spec/`, byte for byte, and that the hash Lean computes for each is the SHA-256 that Python computes; `--update` rewrites them |
-| `scripts/check_solc_json.py` | The same for the snapshots of `solc`'s standard JSON output (`test/RatsolTest/*/*.json`: AST, `storageLayout`, `methodIdentifiers`), compiled with the input `forge inspect ... standardJson` gives; it also checks that the `irOptimized` of the same compilation is the Yul snapshot, byte for byte |
+| `scripts/check_solc_json.py` | The same for the snapshots of `solc`'s standard JSON output (`test/RatsolTest/*/*.json`: AST, `storageLayout`, `methodIdentifiers`, creation and runtime bytecode), compiled with the input `forge inspect ... standardJson` gives; it also checks that the `irOptimized` of the same compilation is the Yul snapshot, byte for byte |
 
 ### Owner: proofs about the whole dispatcher
 
@@ -409,6 +411,19 @@ theorem ownerCode_read : readRuntime ownerYul = .ok ownerCode := by kernel_rfl
 The theorem is checked by the kernel evaluating the parser on the snapshot, so neither the `yul_runtime%` elaborator nor compiled code is trusted for it. Kernel time grows faster than the text: 1–2 s for each example (2–4 KB), 5 s for a 10 KB `irOptimized` output, and 66 s for a 35 KB unoptimized output with 110 functions. What stays trusted is the parser and the lowering themselves, as definitions. They are cross-checked in two ways: the round trip above covers the parser, and the lowering is compared with EVMYulLean's notation, an independent translation from text to AST, on the six example contracts (their old hand-pasted code, removed now, was equal to the parser's result) and on all 49 differential test programs, which cover loops, `break`, `continue`, `leave` and functions with several return values (`test/RatsolTest/Parser/DiffPrograms.lean`).
 
 Snapshots (`test/RatsolTest/*/*.yul`) are compared with `solc`'s current output by `scripts/check_yul.py`, which is not part of `lake build`. Lake does not see files read with `include_str`, so `lakefile.lean` declares the snapshots as an input of the test library: changing one rebuilds the tests.
+
+## Creation code and deployment
+
+`solc`'s `irOptimized` output holds the creation code too: the code of the outer object, which runs the constructor and returns the runtime bytecode. `Ratsol.Yul.readCreation` reads it as `readRuntime` reads the runtime object, and `yul_creation%` defines it while elaborating; Owner, Tally, Token and Range have it, with a theorem checked by the kernel as for the runtime code.
+
+Creation code reads its own bytes. `codesize()` is the length of the creation bytecode plus the constructor arguments, which `codecopy` reads from the end of the code; `datasize("C_deployed")` and `dataoffset("C_deployed")` locate the runtime object in the creation bytecode, and `datacopy` copies it to memory for `return`. The Yul AST has no bytes, so since `ratsol-v0.6` the fork's Yul semantics takes them from the execution environment (`ExecutionEnv.codeBytes`, `ExecutionEnv.dataObjects`), and `Ratsol.Yul.deployStateWith` fills them in (`Ratsol/Yul/Deploy.lean`):
+
+- the code's bytes are `solc`'s creation bytecode (`evm.bytecode.object`) followed by the ABI-encoded arguments;
+- the data objects come from `solc`'s creation and runtime bytecode (`evm.deployedBytecode.object`) of the same compilation: the creation object is the whole creation bytecode and the runtime object its suffix. `solc` places the runtime object at the end of the creation bytecode; this is checked (`creationObjects`), and anything else is an error.
+
+A deployment succeeds when the creation code returns exactly `solc`'s runtime bytecode. The calls after it run the runtime AST that `readRuntime` reads from the same `irOptimized` output, on the storage the constructor left. Trusted here: that this AST is the meaning of those bytes (`solc` compiled both from one source in one compilation), and the numbers `datasize` and `dataoffset` give, which come from `solc`'s bytecode and not from Lean.
+
+The concrete scenarios deploy the examples with constructors this way (`test/RatsolTest/Deployment.lean`): Owner sets the deployer as owner and rejects a value, Tally stores its cap and rejects a constructor argument shorter than a word, Token mints the supply to the deployer, and Range starts at `[start, start]` with the deployer as keeper. The Foundry tests in `ratsol-examples` deploy them the same way on the EVM and check the same outcomes, and the differential test compares creation code with the EVM on small objects (see below).
 
 ## Testing the semantics
 
