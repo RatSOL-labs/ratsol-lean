@@ -82,6 +82,12 @@ lean_exe specCheck where
   root := `RatsolTest.Spec.Main
   srcDir := "test"
 
+-- Counterexamples replayed on the semantics: each mutant violates its specification on a call written
+-- by hand, and the correct contract does not.
+lean_exe counterexampleReplays where
+  root := `RatsolTest.Replay.Main
+  srcDir := "test"
+
 -- The Lean side of `ratsol verify` (ratsol-cli): reads solc's output and a specification, asks Lean
 -- to check the theorem that the contract's Yul meets it, and writes the result as JSON.
 lean_exe «ratsol-core» where

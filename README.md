@@ -43,6 +43,7 @@ python3 scripts/check_solc_json.py ../ratsol-examples  # checks the solc JSON sn
 lake exe crossCheck         # compares Lean's storage layout and selectors with the solc JSON snapshots
 lake exe specCheck          # checks each example's specification and prints its SHA-256
 python3 scripts/check_specs.py ../ratsol-examples  # checks the specification snapshots and their hashes
+lake exe counterexampleReplays  # replays a counterexample for each mutant (see "Counterexamples")
 lake exe ratsol-core verify ...  # verifies a contract (see "Verifying a contract"; ratsol-cli runs it)
 ```
 
@@ -97,6 +98,8 @@ A result counts as `PROVED` only if the theorem depends on Lean's standard axiom
 | `Ratsol/Spec/Resolve.lean` | Names and types: state variables through the layout rule, functions through their selectors; anything outside the language is an error |
 | `Ratsol/Spec/Statement.lean` | `translate`: one theorem statement per specified function; `Meets` (irreducible: proofs unfold it explicitly); `specHash` |
 | `Ratsol/Spec/Verified.lean` | `Verified interface yul spec`: the runtime code the parser reads from the Yul text meets the specification text, the statement `ratsol-core` proves |
+| `Ratsol/Replay/Eval.lean` | `Term.value?` and `Formula.truth?`: a specification expression computed on one concrete call, with `forall` decided by candidate values (exactly over at most 256 values) and unknown truths spread as in three-valued logic; proved to agree with `Term.eval` and `Formula.holds` |
+| `Ratsol/Replay/Replay.lean` | `Counterexample` (a caller, a value, arguments and the storage words, by slot or mapping entry) and `replay`: runs the call as a function's statement does and judges it against the specification; `replay_violated`: a `violated` verdict refutes the statement |
 | `Ratsol/Verify/Result.lean` | The result of a verification (status, reason, contract, compiler, hashes, theorem and axioms, each function, what is trusted) and its JSON form |
 | `Ratsol/Verify/Input.lean` | `prepare`: checks `solc`'s output and the specification and stops with `ERROR` or `UNSUPPORTED`, or returns the Yul, the interface and the hashes |
 | `Ratsol/Verify/Source.lean` | The Lean file that states and proves `Verified` for the contract |
@@ -130,6 +133,7 @@ A result counts as `PROVED` only if the theorem depends on Lean's standard axiom
 | `test/RatsolTest/*/Spec.lean` | Each example's specification (a snapshot, `<Example>.spec`), its translation checked by the kernel against statements written out in the file, and the proof that each mutant does not meet it (the proof that the contract does is in `VC.lean`) (see "Specifications") |
 | `test/RatsolTest/Spec/` | Tests of the specification language, from SHA-256 to translation, and `lake exe specCheck` (`Main.lean`) |
 | `test/RatsolTest/Verify/` | Tests of `ratsol-core`'s steps: the JSON of a result, the stops of `prepare` before hashing, the interface as printed in the generated file, and the status from Lean's messages |
+| `test/RatsolTest/Replay/` | Tests of the evaluation of a specification and of `replay`, and `lake exe counterexampleReplays` (`Main.lean`): a counterexample for each mutant |
 | `test/RatsolTest/Diff/` | The EVMYulLean side of the differential test: Yul programs with their source text (`<yul ... >`), and `lake exe yulDiff` |
 | `difftest/` | The EVM side of the differential test (see below) |
 | `test/RatsolTest/Parser/` | Tests of each stage of the parser, and the check that it agrees with EVMYulLean's notation on the 49 differential test programs |
@@ -435,6 +439,20 @@ lake exe ratsol-core verify --solc-output out.json --contract Owner --spec Owner
 4. Runs `lean --json` on that file, with the Lean and the `LEAN_PATH` that `lake exe` provides. The result is `PROVED` only if Lean exits with 0 and reports no error, every function is reported proved, and the theorem depends on the standard axioms only. Otherwise it is `UNKNOWN`, with the open goals of each function. If the files cannot be written or Lean cannot be started, the result is `ERROR`.
 
 The result is written to `result.json` in the form of `schema/verify-result.v0.schema.json`. `schema/README.md` describes every field. Owner takes about 9 seconds and up to 2.3 GB of memory.
+
+## Counterexamples
+
+A function's theorem (`Ratsol/Spec/Statement.lean`) is about every call: every storage, caller, value and well-encoded arguments. A counterexample is one call on which it fails, and `replay` (`Ratsol/Replay/Replay.lean`) decides whether a call is one:
+
+1. It builds the storage from the words the counterexample gives, by slot or by mapping entry, whose slot is computed with keccak256 as the semantics computes it. Every other slot holds 0.
+2. It runs the call on the semantics exactly as the statement does (`Ratsol.Spec.call`).
+3. It evaluates the specification on the call (`Ratsol/Replay/Eval.lean`): `requires`, then `reverts_if` before the call, and after a call that did not revert, the returned value and `ensures`.
+
+The verdict is `violated` when the call breaks the statement: `reverts_if` holds and the call did not revert, or it does not hold and the call reverted, failed in another way, returned no value of the function's type, or ended with `ensures` false. `replay_violated` proves that such a verdict refutes the statement, so a counterexample needs no trust in how it was found. The verdict is `holds` when the call meets the statement, `not a call` when an argument is not a value of its type or `requires` does not hold, and `unknown` when a clause cannot be evaluated on the call. That happens with `forall` over a large type such as `address`: it is decided false when one of its candidates (the caller, the arguments, the mapping keys of the storage, and any witness the counterexample gives) falsifies it, and is otherwise unknown. So on a correct contract, a specification with such a `forall` in `ensures` gives `unknown`, never `holds`.
+
+`replay` runs as compiled code, with keccak256 from the semantics' FFI, not in the kernel: what is trusted for a `violated` verdict is that this code computes `replay` correctly. For a contract with a mapping, the theorem assumes collision freedom of keccak256 on the mapping's slots (`MappingSlotsInjective`); a counterexample refutes the function's statement itself, and so the theorem as long as keccak256 has no collision there.
+
+`lake exe counterexampleReplays` replays one counterexample, written by hand, for each mutant in `ratsol-examples` that has a specification (OwnerBuggy, VaultBuggy, VaultUncheckedDeposit, TallyBuggy, TokenBuggy, RangeBuggy): each is `violated` in the way the mutant is built to be, and the same call on the correct contract is not.
 
 ## Related repositories
 
