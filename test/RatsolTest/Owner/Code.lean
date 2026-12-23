@@ -3,6 +3,7 @@ import Ratsol.Yul.Elab
 import Ratsol.Tactic.KernelRfl
 import Ratsol.Abi.Calldata
 import Ratsol.Yul.Harness
+import Ratsol.VC.Unfold
 import RatsolTest.Addresses
 import RatsolTest.Outcome
 import RatsolTest.Owner.Interface
@@ -44,6 +45,7 @@ def ownerBuggyCode : YulContract := yul_runtime% ownerBuggyYul
 theorem ownerBuggyCode_read : readRuntime ownerBuggyYul = .ok ownerBuggyCode := by kernel_rfl
 
 /-- `txStateWith` with only storage slot 0 set (to `slot0`); caller and value are numbers. -/
+@[vc_unfold]
 def txState (code : YulContract) (slot0 caller value : Nat) (calldata : ByteArray) : State :=
   txStateWith code ((∅ : Storage).insert (.ofNat 0) (.ofNat slot0))
     (AccountAddress.ofUInt256 (.ofNat caller)) (.ofNat value) calldata
