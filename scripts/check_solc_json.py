@@ -4,9 +4,11 @@
 Usage: python3 scripts/check_solc_json.py <path-to-ratsol-examples> [--update]
 
 Next to each Yul snapshot (`X.yul`, see check_yul.py) is `X.json`: the output of
-`solc --standard-json` for the example's source, with the AST, `storageLayout` and
-`evm.methodIdentifiers`. `lake exe crossCheck` reads these snapshots and compares the storage
-layout and selectors Lean computes from the AST with the ones solc reported.
+`solc --standard-json` for the example's source, with the AST, `storageLayout`,
+`evm.methodIdentifiers` and the creation and runtime bytecode (`evm.bytecode.object`,
+`evm.deployedBytecode.object`). `lake exe crossCheck` reads these snapshots and compares the storage
+layout and selectors Lean computes from the AST with the ones solc reported; the deployment
+scenarios run the creation code on the bytecode.
 
 This script rebuilds each snapshot and compares it with the file byte for byte. The compiler input
 is `forge inspect <contract> standardJson` in ratsol-examples, so the sources and settings (version,
@@ -26,7 +28,9 @@ import sys
 
 from check_yul import CASES, ROOT
 
-OUTPUTS = {"*": {"": ["ast"], "*": ["storageLayout", "evm.methodIdentifiers"]}}
+OUTPUTS = {"*": {"": ["ast"], "*": [
+    "storageLayout", "evm.methodIdentifiers", "evm.bytecode.object", "evm.deployedBytecode.object",
+]}}
 
 
 def pinned_version(examples: pathlib.Path) -> str:
