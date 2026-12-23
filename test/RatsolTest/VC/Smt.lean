@@ -177,4 +177,11 @@ example (σ : Storage) (caller : AccountAddress) (value : Nat) (x : Nat) (hx : x
   smt_query x
   sorry
 
+-- a query reads back from its JSON
+open Ratsol.VC.Smt in
+#guard
+  let q : Query := Query.mk "(check-sat)\n" "v0" none [some "v1", none]
+    [(.slot 2, "v2"), (.entry 0 "v3", "v4")] ["v5"]
+  Query.fromJson? q.toJson == .ok q
+
 end RatsolTest.VC.Smt

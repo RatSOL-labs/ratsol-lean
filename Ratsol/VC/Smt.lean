@@ -47,7 +47,7 @@ inductive Place where
   | slot (n : Nat)
   /-- The entry of the mapping at slot `p` whose key is the constant `key`. -/
   | entry (p : Nat) (key : String)
-  deriving Repr, BEq
+  deriving Repr, DecidableEq
 
 /-- An SMT query for one open goal, and what the constants of its models stand for. -/
 structure Query where
@@ -63,7 +63,7 @@ structure Query where
   storage : List (Place × String)
   /-- Constants for the variables of a `forall` in the conclusion. -/
   witnesses : List String
-  deriving Repr
+  deriving Repr, DecidableEq
 
 /-- The roles of the call's values in a goal of `vc_meets`, by the names it gives them. -/
 structure Roles where
@@ -540,6 +540,28 @@ def Query.toJson (q : Query) : Json :=
     ("args", .arr (q.args.map opt).toArray),
     ("storage", .arr (q.storage.map Place.toJson).toArray),
     ("witnesses", .arr (q.witnesses.map Json.str).toArray)]
+
+def Place.fromJson? (j : Json) : Except String (Place × String) := do
+  let word ← j.getObjValAs? String "word"
+  match j.getObjValAs? Nat "slot" with
+  | .ok n => return (.slot n, word)
+  | .error _ =>
+    return (.entry (← j.getObjValAs? Nat "mapping") (← j.getObjValAs? String "key"), word)
+
+/-- The query `Query.toJson` wrote. -/
+def Query.fromJson? (j : Json) : Except String Query := do
+  let opt : Json → Except String (Option String)
+    | .null => pure none
+    | c => some <$> c.getStr?
+  let arr (k : String) : Except String (List Json) :=
+    return (← j.getObjVal? k >>= (·.getArr?)).toList
+  let script ← j.getObjValAs? String "script"
+  let caller ← opt (← j.getObjVal? "caller")
+  let value ← opt (← j.getObjVal? "value")
+  let args ← (← arr "args").mapM opt
+  let storage ← (← arr "storage").mapM Place.fromJson?
+  let witnesses ← (← arr "witnesses").mapM (·.getStr?)
+  return Query.mk script caller value args storage witnesses
 
 /-- Logs the SMT query for the main goal, whose call's values are named `caller`, `value` and, for
     the arguments, the given names; the goal is left as it is. -/
