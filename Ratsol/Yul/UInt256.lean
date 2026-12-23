@@ -166,16 +166,6 @@ theorem sub_mod (b n : Nat) (h : n ≤ b) (hb : b < 2 ^ 256) : (b + (2 ^ 256 - n
   by_cases ha : c ≤ x <;> by_cases hb : c ≤ y <;> by_cases hxy : x < y <;>
     simp [ha, hb, hxy]
 
-theorem land_val (w m : UInt256) : (UInt256.land w m).val.val = w.val.val &&& m.val.val := by
-  simp only [UInt256.land, Fin.land, Fin.val_mk]
-  exact Nat.mod_eq_of_lt (lt_of_le_of_lt Nat.and_le_left w.val.isLt)
-
-theorem lor_val (w m : UInt256) : (UInt256.lor w m).val.val = w.val.val ||| m.val.val := by
-  simp only [UInt256.lor, Fin.lor, Fin.val_mk]
-  have hw : w.val.val < 2 ^ 256 := w.val.isLt
-  have hm : m.val.val < 2 ^ 256 := m.val.isLt
-  exact Nat.mod_eq_of_lt (Nat.or_lt_two_pow hw hm)
-
 /-! Sanity checks: the lemmas evaluate typical `solc` constants. -/
 
 example : ((UInt256.ofNat 36).lt (UInt256.ofNat 4)).isZero = UInt256.ofNat 1 := by simp
