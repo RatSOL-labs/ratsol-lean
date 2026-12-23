@@ -20,7 +20,7 @@ to this literal. -/
 abbrev addrMask : UInt256 := UInt256.ofNat 0xffffffffffffffffffffffffffffffffffffffff
 
 /-- The owner stored in slot 0 of `σ`: its low 160 bits. -/
-def storedOwner (σ : Storage) : AccountAddress :=
+@[vc_unfold] def storedOwner (σ : Storage) : AccountAddress :=
   AccountAddress.ofUInt256 (UInt256.land ((σ.find? (UInt256.ofNat 0)).getD (UInt256.ofNat 0)) addrMask)
 
 /-- `iszero(eq(caller, owner))` is non-zero when the caller is not the owner, for any owner word `w`. -/

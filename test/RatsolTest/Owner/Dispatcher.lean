@@ -25,7 +25,8 @@ calldata is read through the general lemmas of `Ratsol.Abi.Calldata`. The fuel i
   by `n`, so the upper bits are kept.
 - `dispatcherOwnerGetter`: `owner()` with `msg.value = 0` returns exactly the 32-byte encoding of the
   stored owner, for any caller, and leaves the storage as it was (`dispatcherOwnerGetterKeeps`).
-  `dispatcherGetterValueReverts`: with any other value it reverts.
+  `dispatcherGetterValueReverts`: with any other value it reverts. `dispatcherOwnerGetter` is proved
+  by symbolic execution alone (`vc_prove`).
 
 Control: `mutantDispatcherAnyoneSets` proves that in `OwnerBuggy` (the check removed) any caller
 sets the owner to any clean `n`, so `dispatcherNonOwnerReverts` depends on the check in the code.
@@ -83,19 +84,6 @@ def slot0After : Except EvmYul.Yul.Exception (EvmYul.Yul.State × List EvmYul.Li
       (s.toSharedState.accountMap.find? contractAddr).map
         (fun acc => (acc.storage.find? (UInt256.ofNat 0)).getD (UInt256.ofNat 0))
   | _ => none
-
-/-- `mstore(64, 0x80)`, `mstore(0x80, v)`, `return(0x80, 32)` from empty memory returns exactly the
-32 bytes of `v`. -/
-theorem return_after_mstores (ms : MachineState) (hm : ms.memory.size = 0) (v : UInt256) :
-    (((ms.mstore (UInt256.ofNat 64) (UInt256.ofNat 128)).mstore (UInt256.ofNat 128) v).evmReturn
-        (UInt256.ofNat 128) (UInt256.ofNat 32)).H_return = v.toByteArray := by
-  have h1 : (ms.mstore (UInt256.ofNat 64) (UInt256.ofNat 128)).memory.size = 96 := by
-    rw [mstore_memory _ _ _ (by simp [hm])]
-    simp [hm, ByteArray.size_append, size_zeroesNat, size_toByteArray]
-  rw [evmReturn_H_return, mstore_memory _ _ _ (by rw [h1]; simp)]
-  simp only [toNat_ofNat, Nat.reducePow, Nat.reduceMod]
-  exact readWithPadding_append _ _ 128 (by simp [h1, ByteArray.size_append, size_zeroesNat])
-    (size_toByteArray _)
 
 /-! ## Theorems -/
 
@@ -228,8 +216,6 @@ theorem dispatcherUnknownSelectorReverts (σ : Storage) (caller : AccountAddress
 
 #assert_proved dispatcherUnknownSelectorReverts
 
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 4000000 in
 /-- The getter `owner()` with `msg.value = 0` returns exactly one 32-byte word, the stored owner
 (ABI-encoded: zero-padded on the left), for any caller. `size_toByteArray` gives the 32 bytes and
 `uInt256OfByteArray_toByteArray` reads them back as the owner. -/
@@ -237,12 +223,7 @@ theorem dispatcherOwnerGetter (σ : Storage) (caller : AccountAddress) :
     returnData (callDispatcher 100 .none
       (txStateWith ownerCode σ caller ⟨0⟩ (calldataOf selOwner [])))
       = some (UInt256.ofNat (storedOwner σ).val).toByteArray := by
-  have hsel : selectorOf (calldataOf selOwner []) = selOwner % 2 ^ 32 := selectorOf_calldataOf _ _
-  simp only [selOwner, Nat.reducePow, Nat.reduceMod] at hsel
-  simp only [returnData, callDispatcher, txStateWith, ownerCode, storedOwner]
-  yul_exec [selector_eq (calldataOf selOwner []) (by rw [size_calldataOf_nil]), hsel]
-  rw [masked_roundtrip]
-  exact return_after_mstores _ rfl _
+  vc_prove
 
 #assert_proved dispatcherOwnerGetter
 
