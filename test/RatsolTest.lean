@@ -7,6 +7,7 @@ import RatsolTest.Solc.StandardJson
 import RatsolTest.Solc.CrossCheck
 import RatsolTest.Solc.Artifacts
 import RatsolTest.Owner.Code
+import RatsolTest.Owner.Constructor
 import RatsolTest.Owner.AccessCheck
 import RatsolTest.Owner.AccessCheckAny
 import RatsolTest.Semantics.Switch
@@ -24,9 +25,11 @@ import RatsolTest.Tally.Functions
 import RatsolTest.Tally.Add
 import RatsolTest.Tally.Calldata
 import RatsolTest.Tally.Getters
+import RatsolTest.Tally.Constructor
 import RatsolTest.Token.Code
 import RatsolTest.Token.Transfer
 import RatsolTest.Token.Getters
+import RatsolTest.Token.Constructor
 import RatsolTest.Token.Calldata
 import RatsolTest.Range.Code
 import RatsolTest.Range.Fields

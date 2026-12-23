@@ -81,6 +81,8 @@ A result counts as `PROVED` only if the theorem depends on Lean's standard axiom
 | `Ratsol/Yul/Lower.lean` | From the tree to EVMYulLean's AST; `readRuntime` goes from `irOptimized` text to the runtime `YulContract`, `readCreation` to the creation code |
 | `Ratsol/Yul/Elab.lean` | `yul_runtime%` and `yul_creation%`: define the runtime contract or the creation code from `solc`'s output while elaborating |
 | `Ratsol/Yul/Deploy.lean` | Running creation code as a deployment: `deployStateWith` (the creation bytecode and constructor arguments as the code's bytes, the data objects, empty storage), `creationObjects` (where `datasize` and `dataoffset` point, taken from the creation and runtime bytecode `solc` assembled; the runtime bytecode must be the end of the creation bytecode), and `deployedCode` |
+| `Ratsol/Yul/CodeCopy.lean` | Memory lemmas for creation code: bytes copied from the code past the end of memory (`write_slice_past_end`) are the part of the creation bytecode or of the arguments they come from, reads inside or after a prefix of memory read the prefix or the rest, and `mstore` into memory split into words |
+| `Ratsol/Yul/DeployExec.lean` | `deploy_exec [extra lemmas]`: `yul_exec` that also unfolds `datasize`, `dataoffset` and the copies from the code's bytes |
 | `Ratsol/Tactic/KernelRfl.lean` | `kernel_rfl`: an equality checked by the kernel alone, for claims such as "the parser reads this text as this contract" |
 | `Ratsol/VC/Omega.lean` | `vc_omega`: `omega` with the bounds of the words (`< 2^256`), addresses (`< 2^160`), storage slots and other `Fin n` values in the goal and the hypotheses, also as the discharger of a `simp` rewrite; `proveByOmega?` for simprocs. A building block of `vc_meets` |
 | `Ratsol/VC/Bitwise.lean` | `andMask` and `orSep`, simprocs that turn `solc`'s packed-storage masks into arithmetic `omega` reads: `x &&& mask` (mask on either side) for a run of ones or a hole as `/`, `%`, `*`, `+`, and `a ||| b` as `a + b` when their bits are apart. They run only when named in `simp only [...]` |
@@ -119,6 +121,7 @@ A result counts as `PROVED` only if the theorem depends on Lean's standard axiom
 | `test/RatsolTest/Outcome.lean` | How the concrete scenarios print a revert: with its revert data, as the Foundry tests check it |
 | `test/RatsolTest/Deployment.lean` | How the concrete scenarios deploy an example: its creation code runs on the creation bytecode from the `solc` output snapshot, followed by the constructor arguments, and must return exactly the snapshot's runtime bytecode; the calls after it run on the storage the constructor left |
 | `test/RatsolTest/Semantics/Deploy.lean` | Tests of the data objects a deployment gets from the creation and runtime bytecode |
+| `test/RatsolTest/*/Constructor.lean` | What the constructors of Owner, Tally and Token do, for any caller and any constructor argument: the deployed code and the storage they leave (see "Creation code and deployment") |
 | `test/RatsolTest/Semantics/Switch.lean` | Regression proofs for the `switch` fix |
 | `test/RatsolTest/Semantics/Jumps.lean` | Regression proofs: a block stops after `break`, `continue` and `leave`, and a `switch` without `default` that matches nothing falls through |
 | `test/RatsolTest/Owner/Code.lean` | Owner's runtime Yul (and a mutant without the access check) and its creation code, read from snapshots of `solc`'s output (`Owner.yul`, `OwnerBuggy.yul`), and a concrete version of the transaction harness |
@@ -233,7 +236,7 @@ By symbolic execution (`test/RatsolTest/Tally/VC.lean`), `tally_meets` is `by vc
 
 By symbolic execution (`test/RatsolTest/Token/VC.lean`), `token_meets` is `by vc_meets`. The receiver's balance is read after the caller's is written; with `MappingSlotsInjective 2`, `vc_meets` turns the comparison of their slots into a comparison of the addresses and splits on whether the receiver is the caller. As for Tally, the proof needs `maxHeartbeats` 4000000. Every theorem above that runs the code is proved by `vc_prove` alone; `transferMovesBetween`, `transferKeepsOtherBalances` and `transferKeepsTotalSupply` follow from them. The five that run the whole transfer (`transferMoves`, `transferToSelfKeeps`, `transferKeepsOtherSlots`, `transferToSelfKeepsOtherSlots` and `mutantSelfTransferMints`) also need `maxHeartbeats` 4000000. On `TokenBuggy`, `vc_meets` fails on `transfer(address,uint256)`, on paths of a transfer to oneself, and `vc_prove` leaves goals open for `transferToSelfKeeps`'s statement about storage.
 
-Revert data is part of a call's outcome because the fork's Yul `revert` keeps it since `ratsol-v0.5`; before, a reverted call's outcome was only `Revert`. Limits: as for Vault (fixed fuel, well-formed calldata, Yul from a snapshot of one pinned `solc` version). The constructor, which mints the supply to the deployer, is not covered: the proofs run the runtime code.
+Revert data is part of a call's outcome because the fork's Yul `revert` keeps it since `ratsol-v0.5`; before, a reverted call's outcome was only `Revert`. Limits: as for Vault (fixed fuel, well-formed calldata, Yul from a snapshot of one pinned `solc` version). The constructor, which mints the supply to the deployer, is proved separately (see [Creation code and deployment](#creation-code-and-deployment)).
 
 ### Range: packed storage, `if/else` and `assert`
 
@@ -425,6 +428,15 @@ Creation code reads its own bytes. `codesize()` is the length of the creation by
 A deployment succeeds when the creation code returns exactly `solc`'s runtime bytecode. The calls after it run the runtime AST that `readRuntime` reads from the same `irOptimized` output, on the storage the constructor left. Trusted here: that this AST is the meaning of those bytes (`solc` compiled both from one source in one compilation), and the numbers `datasize` and `dataoffset` give, which come from `solc`'s bytecode and not from Lean.
 
 The concrete scenarios deploy the examples with constructors this way (`test/RatsolTest/Deployment.lean`): Owner sets the deployer as owner and rejects a value, Tally stores its cap and rejects a constructor argument shorter than a word, Token mints the supply to the deployer, and Range starts at `[start, start]` with the deployer as keeper. The Foundry tests in `ratsol-examples` deploy them the same way on the EVM and check the same outcomes, and the differential test compares creation code with the EVM on small objects (see below).
+
+The constructors of Owner, Tally and Token are also proved for any caller and any constructor argument (`test/RatsolTest/*/Constructor.lean`). `deploy_exec` runs the creation code symbolically on `deployStateWith`, with the creation bytecode from the snapshot followed by a symbolic argument word, and the memory lemmas of `Ratsol/Yul/CodeCopy.lean` take apart the memory it leaves, built from concrete bytes of the code and the symbolic argument. Each data object the proofs use is checked by the kernel against `creationObjects` on the snapshot's bytecode (`ownerObjects_read`, ...). Without value:
+
+- `ownerDeployCode`, `tallyDeployCode`, `tokenDeployCode`: the creation code returns exactly `solc`'s runtime bytecode, so the code the account holds is the one the runtime theorems are about, up to the trusted link between those bytes and the runtime AST above.
+- `ownerDeployStorage`: slot 0 holds the caller (the owner is the deployer), and every other slot is 0.
+- `tallyDeployStorage`: slot 2 holds the constructor argument `cap`, and every other slot is 0: every count and the total start at 0.
+- `tokenDeployStorage`: `totalSupply` and the deployer's balance (`mappingSlot 0 caller`) hold the constructor argument, and every other slot is 0. This needs no assumption about keccak256.
+
+With any value, each deployment reverts (`ownerDeployValueReverts`, ...): the constructors are not payable. Limits: the constructor arguments of Tally and Token are exactly one word, as `solc`'s ABI encoder writes them (that a shorter one reverts is checked for Tally by the scenarios and the Foundry tests; extra bytes are not covered), and Range's constructor is covered by the scenarios only.
 
 ## Testing the semantics
 
