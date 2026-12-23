@@ -29,6 +29,7 @@ import RatsolTest.Tally.Constructor
 import RatsolTest.Token.Code
 import RatsolTest.Token.Transfer
 import RatsolTest.Token.Getters
+import RatsolTest.Token.Constructor
 import RatsolTest.Token.Calldata
 import RatsolTest.Range.Code
 import RatsolTest.Range.Fields
