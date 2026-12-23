@@ -54,4 +54,14 @@ open EvmYul EvmYul.Operation
     | .error e => .error e
     | .ok (s, v) => .error (Yul.Exception.YulHalt s (v.getD ⟨1⟩)) := rfl
 
+/-! Creation code: the builtins that read the bytes of the code being run. -/
+
+@[simp] theorem step_CODESIZE : step (τ := .Yul) CODESIZE none =
+    Yul.executionEnvOp (.ofNat ∘ ByteArray.size ∘ ExecutionEnv.codeBytes) := rfl
+@[simp] theorem step_CODECOPY : step (τ := .Yul) CODECOPY none = Yul.ternaryCopyOp .yulCodeCopy := rfl
+@[simp] theorem step_DATASIZE : step (τ := .Yul) DATASIZE none = Yul.dataObjectOp DataObject.size := rfl
+@[simp] theorem step_DATAOFFSET : step (τ := .Yul) DATAOFFSET none =
+    Yul.dataObjectOp DataObject.offset := rfl
+@[simp] theorem step_DATACOPY : step (τ := .Yul) DATACOPY none = Yul.ternaryCopyOp .yulCodeCopy := rfl
+
 end Ratsol.Yul
