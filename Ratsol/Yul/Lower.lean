@@ -18,7 +18,7 @@ What lowering does, and nothing more:
   them alike); a `switch` without `default` gets an empty one.
 - Builtins are resolved with the table of EVMYulLean's own Yul notation
   (`EvmYul.Yul.Notation.parseFunction`). Any other called name must be a function defined in the
-  code; builtins the notation does not name (`create`, `datasize`, ...) are rejected.
+  code; builtins the semantics cannot run (`create`, `extcodehash`, ...) are rejected.
 - `memoryguard(n)`, which `solc` uses to mark the start of free memory, becomes the literal `n`: it
   returns its argument.
 - Literals become words: numbers by value (at most 2^256 - 1), `true` and `false` as 1 and 0,
@@ -108,11 +108,12 @@ def literal (l : Cst.Literal) : Except String Ast.Literal := UInt256.ofNat <$> l
 
 /-! ## Code -/
 
-/-- Yul builtins of `solc`'s EVM dialect that EVMYulLean's notation does not name, so the semantics
-    has no operation to run them with. -/
+/-- Yul builtins of `solc`'s EVM dialect that the semantics cannot run: EVMYulLean's notation does
+    not name them, or (`extcodecopy`, `extcodehash`) it names them but has no Yul meaning for them,
+    and the interpreter would go on with a default state instead of failing. -/
 def unsupportedBuiltins : List String :=
   ["pc", "difficulty", "clz", "create", "create2", "datasize", "dataoffset", "datacopy",
-    "setimmutable", "loadimmutable", "linkersymbol"]
+    "setimmutable", "loadimmutable", "linkersymbol", "extcodecopy", "extcodehash"]
 
 /-- The first element that occurs twice, if any. -/
 def firstDuplicate {α : Type} [DecidableEq α] : List α → Option α
