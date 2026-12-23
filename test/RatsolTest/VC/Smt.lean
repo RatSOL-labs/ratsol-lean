@@ -234,4 +234,9 @@ open Ratsol.VC.Smt in
     [(.slot 2, "v2"), (.entry 0 ["v3"], "v4"), (.entry 1 ["v6", "v7"], "v8")] ["v5"]
   Query.fromJson? q.toJson == .ok q
 
+-- a mapping entry has a key
+open Ratsol.VC.Smt in
+#guard (Place.fromJson? (Lean.Json.mkObj [("mapping", 0), ("keys", Lean.Json.arr #[]),
+  ("word", "v0")])).toOption.isNone
+
 end RatsolTest.VC.Smt

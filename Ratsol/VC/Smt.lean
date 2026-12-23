@@ -559,6 +559,7 @@ def Place.fromJson? (j : Json) : Except String (Place × String) := do
   | .ok n => return (.slot n, word)
   | .error _ =>
     let keys ← (← j.getObjVal? "keys" >>= (·.getArr?)).toList.mapM (·.getStr?)
+    if keys.isEmpty then throw "a mapping entry with no key"
     return (.entry (← j.getObjValAs? Nat "mapping") keys, word)
 
 /-- The query `Query.toJson` wrote. -/
