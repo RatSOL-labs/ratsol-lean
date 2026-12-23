@@ -37,6 +37,19 @@ example : ({ contract := "Vault",
              selectors := [("deposit()", 3504541104), ("balances(address)", 669136355)] } :
     Interface) = sample := rfl
 
+-- a nested mapping, whose type `repr` would break over lines, stays on one line
+def nested : Interface :=
+  ⟨"N", [⟨"allowance", .mapping .address (.mapping .address (.uint 256))⟩], []⟩
+
+#guard interfaceTerm nested ==
+  "{ contract := \"N\", vars := [{ name := \"allowance\", type := Ratsol.Abi.SolType.mapping \
+  (Ratsol.Abi.SolType.address) (Ratsol.Abi.SolType.mapping (Ratsol.Abi.SolType.address) \
+  (Ratsol.Abi.SolType.uint 256)) }], selectors := [] }"
+
+-- the printed text, pasted back exactly, on its one line
+example : ({ contract := "N", vars := [{ name := "allowance", type := Ratsol.Abi.SolType.mapping (Ratsol.Abi.SolType.address) (Ratsol.Abi.SolType.mapping (Ratsol.Abi.SolType.address) (Ratsol.Abi.SolType.uint 256)) }], selectors := [] } :
+    Interface) = nested := rfl
+
 -- names that need escaping stay one string literal
 #guard interfaceTerm ⟨"C\"x", [], [("f\\()", 1)]⟩ ==
   "{ contract := \"C\\\"x\", vars := [], selectors := [(\"f\\\\()\", 1)] }"
