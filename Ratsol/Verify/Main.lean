@@ -17,6 +17,9 @@ contract, `irOptimized`, `storageLayout`, `evm.methodIdentifiers`, `evm.bytecode
 reads are written there. The result is written to `<result.json>` as JSON, in the form of
 `schema/verify-result.v0.schema.json`.
 
+`--max-heartbeats` is the limit for the proof by `vc_meets` (Lean's `maxHeartbeats`, in thousands;
+0 means no limit), 4000000 by default.
+
 Exits with 0 when it wrote a result, whatever its status, and with 2 on a usage error.
 -/
 
