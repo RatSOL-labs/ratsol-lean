@@ -18,7 +18,7 @@ theorems are proved by symbolic execution alone (`vc_prove`), which follows memo
 of `Ratsol.VC.Memory`.
 
 Each getter also leaves the storage as it was (`dispatcherCountsGetterKeeps`, ...) and reverts for
-any `msg.value ≠ 0` (`dispatcherCountsGetterValueReverts`, ...).
+any `msg.value ≠ 0` (`dispatcherCountsGetterValueReverts`, ...), all proved by `vc_prove` too.
 -/
 
 namespace RatsolTest.Tally
@@ -54,76 +54,54 @@ theorem dispatcherCapGetter (σ : Storage) (caller : AccountAddress) :
 
 /-! ## The getters change nothing and are not payable -/
 
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 4000000 in
 /-- `counts(n)` with `msg.value = 0` leaves the storage as it was. -/
 theorem dispatcherCountsGetterKeeps (σ : Storage) (caller : AccountAddress) (n : Nat) (hn : n < 2 ^ 160) :
     storageAfter (callDispatcher 100 .none
       (txStateWith tallyCode σ caller ⟨0⟩ (calldataOf selCounts [n]))) = some σ := by
-  have h256 : n % 2 ^ 256 = n := Nat.mod_eq_of_lt (by omega)
-  have h160 : n % 2 ^ 160 = n := Nat.mod_eq_of_lt hn
-  have hm := and_addr_mod
-  simp only [Nat.reducePow] at h256 h160 hm
-  simp only [storageAfter, callDispatcher, txStateWith, tallyCode, selCounts]
-  mapping_exec [h256, h160, hm, and_addr_of_lt n hn]
+  vc_prove
 
 #assert_proved dispatcherCountsGetterKeeps
 
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 4000000 in
 /-- `counts(n)` is not payable: any `msg.value ≠ 0` reverts, whatever the argument. -/
 theorem dispatcherCountsGetterValueReverts (σ : Storage) (caller : AccountAddress) (value : UInt256) (n : Nat)
     (hv : value ≠ UInt256.ofNat 0) :
     callReverted (callDispatcher 100 .none
       (txStateWith tallyCode σ caller value (calldataOf selCounts [n]))) = true := by
-  simp only [callReverted, callDispatcher, txStateWith, tallyCode, selCounts]
-  yul_exec [hv]
+  vc_prove
 
 #assert_proved dispatcherCountsGetterValueReverts
 
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 4000000 in
 /-- `total()` with `msg.value = 0` leaves the storage as it was. -/
 theorem dispatcherTotalGetterKeeps (σ : Storage) (caller : AccountAddress) :
     storageAfter (callDispatcher 100 .none
       (txStateWith tallyCode σ caller ⟨0⟩ (calldataOf selTotal []))) = some σ := by
-  simp only [storageAfter, callDispatcher, txStateWith, tallyCode, selTotal]
-  yul_exec
+  vc_prove
 
 #assert_proved dispatcherTotalGetterKeeps
 
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 4000000 in
 /-- `total()` is not payable: any `msg.value ≠ 0` reverts. -/
 theorem dispatcherTotalGetterValueReverts (σ : Storage) (caller : AccountAddress) (value : UInt256)
     (hv : value ≠ UInt256.ofNat 0) :
     callReverted (callDispatcher 100 .none
       (txStateWith tallyCode σ caller value (calldataOf selTotal []))) = true := by
-  simp only [callReverted, callDispatcher, txStateWith, tallyCode, selTotal]
-  yul_exec [hv]
+  vc_prove
 
 #assert_proved dispatcherTotalGetterValueReverts
 
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 4000000 in
 /-- `cap()` with `msg.value = 0` leaves the storage as it was. -/
 theorem dispatcherCapGetterKeeps (σ : Storage) (caller : AccountAddress) :
     storageAfter (callDispatcher 100 .none
       (txStateWith tallyCode σ caller ⟨0⟩ (calldataOf selCap []))) = some σ := by
-  simp only [storageAfter, callDispatcher, txStateWith, tallyCode, selCap]
-  yul_exec
+  vc_prove
 
 #assert_proved dispatcherCapGetterKeeps
 
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 4000000 in
 /-- `cap()` is not payable: any `msg.value ≠ 0` reverts. -/
 theorem dispatcherCapGetterValueReverts (σ : Storage) (caller : AccountAddress) (value : UInt256)
     (hv : value ≠ UInt256.ofNat 0) :
     callReverted (callDispatcher 100 .none
       (txStateWith tallyCode σ caller value (calldataOf selCap []))) = true := by
-  simp only [callReverted, callDispatcher, txStateWith, tallyCode, selCap]
-  yul_exec [hv]
+  vc_prove
 
 #assert_proved dispatcherCapGetterValueReverts
 

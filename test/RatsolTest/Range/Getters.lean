@@ -18,7 +18,7 @@ read with `mload(64)`; `frozen()` writes at `128` directly. The four theorems ar
 execution alone (`vc_prove`).
 
 Each getter also leaves the storage as it was (`dispatcherLowGetterKeeps`, ...) and reverts for any
-`msg.value ≠ 0` (`dispatcherLowGetterValueReverts`, ...).
+`msg.value ≠ 0` (`dispatcherLowGetterValueReverts`, ...), all proved by `vc_prove` too.
 -/
 
 namespace RatsolTest.Range
@@ -63,95 +63,71 @@ theorem dispatcherFrozenGetter (σ : Storage) (caller : AccountAddress) :
 
 /-! ## The getters change nothing and are not payable -/
 
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 4000000 in
 /-- `low()` with `msg.value = 0` leaves the storage as it was. -/
 theorem dispatcherLowGetterKeeps (σ : Storage) (caller : AccountAddress) :
     storageAfter (callDispatcher 100 .none
       (txStateWith rangeCode σ caller ⟨0⟩ (calldataOf selLow []))) = some σ := by
-  simp only [storageAfter, callDispatcher, txStateWith, rangeCode, selLow]
-  yul_exec
+  vc_prove
 
 #assert_proved dispatcherLowGetterKeeps
 
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 4000000 in
 /-- `low()` is not payable: any `msg.value ≠ 0` reverts. -/
 theorem dispatcherLowGetterValueReverts (σ : Storage) (caller : AccountAddress) (value : UInt256)
     (hv : value ≠ UInt256.ofNat 0) :
     callReverted (callDispatcher 100 .none
       (txStateWith rangeCode σ caller value (calldataOf selLow []))) = true := by
-  simp only [callReverted, callDispatcher, txStateWith, rangeCode, selLow]
-  yul_exec [hv]
+  vc_prove
 
 #assert_proved dispatcherLowGetterValueReverts
 
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 4000000 in
 /-- `high()` with `msg.value = 0` leaves the storage as it was. -/
 theorem dispatcherHighGetterKeeps (σ : Storage) (caller : AccountAddress) :
     storageAfter (callDispatcher 100 .none
       (txStateWith rangeCode σ caller ⟨0⟩ (calldataOf selHigh []))) = some σ := by
-  simp only [storageAfter, callDispatcher, txStateWith, rangeCode, selHigh]
-  yul_exec
+  vc_prove
 
 #assert_proved dispatcherHighGetterKeeps
 
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 4000000 in
 /-- `high()` is not payable: any `msg.value ≠ 0` reverts. -/
 theorem dispatcherHighGetterValueReverts (σ : Storage) (caller : AccountAddress) (value : UInt256)
     (hv : value ≠ UInt256.ofNat 0) :
     callReverted (callDispatcher 100 .none
       (txStateWith rangeCode σ caller value (calldataOf selHigh []))) = true := by
-  simp only [callReverted, callDispatcher, txStateWith, rangeCode, selHigh]
-  yul_exec [hv]
+  vc_prove
 
 #assert_proved dispatcherHighGetterValueReverts
 
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 4000000 in
 /-- `keeper()` with `msg.value = 0` leaves the storage as it was. -/
 theorem dispatcherKeeperGetterKeeps (σ : Storage) (caller : AccountAddress) :
     storageAfter (callDispatcher 100 .none
       (txStateWith rangeCode σ caller ⟨0⟩ (calldataOf selKeeper []))) = some σ := by
-  simp only [storageAfter, callDispatcher, txStateWith, rangeCode, selKeeper]
-  yul_exec
+  vc_prove
 
 #assert_proved dispatcherKeeperGetterKeeps
 
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 4000000 in
 /-- `keeper()` is not payable: any `msg.value ≠ 0` reverts. -/
 theorem dispatcherKeeperGetterValueReverts (σ : Storage) (caller : AccountAddress) (value : UInt256)
     (hv : value ≠ UInt256.ofNat 0) :
     callReverted (callDispatcher 100 .none
       (txStateWith rangeCode σ caller value (calldataOf selKeeper []))) = true := by
-  simp only [callReverted, callDispatcher, txStateWith, rangeCode, selKeeper]
-  yul_exec [hv]
+  vc_prove
 
 #assert_proved dispatcherKeeperGetterValueReverts
 
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 4000000 in
 /-- `frozen()` with `msg.value = 0` leaves the storage as it was. -/
 theorem dispatcherFrozenGetterKeeps (σ : Storage) (caller : AccountAddress) :
     storageAfter (callDispatcher 100 .none
       (txStateWith rangeCode σ caller ⟨0⟩ (calldataOf selFrozen []))) = some σ := by
-  simp only [storageAfter, callDispatcher, txStateWith, rangeCode, selFrozen]
-  yul_exec
+  vc_prove
 
 #assert_proved dispatcherFrozenGetterKeeps
 
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 4000000 in
 /-- `frozen()` is not payable: any `msg.value ≠ 0` reverts. -/
 theorem dispatcherFrozenGetterValueReverts (σ : Storage) (caller : AccountAddress) (value : UInt256)
     (hv : value ≠ UInt256.ofNat 0) :
     callReverted (callDispatcher 100 .none
       (txStateWith rangeCode σ caller value (calldataOf selFrozen []))) = true := by
-  simp only [callReverted, callDispatcher, txStateWith, rangeCode, selFrozen]
-  yul_exec [hv]
+  vc_prove
 
 #assert_proved dispatcherFrozenGetterValueReverts
 
