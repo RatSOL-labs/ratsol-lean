@@ -36,7 +36,7 @@ open EvmYul EvmYul.Yul EvmYul.Yul.Ast Ratsol.UInt256 Ratsol.Abi Ratsol.Yul Ratso
 /-! ## Balances and outcomes -/
 
 /-- The balance of `a` in storage `σ`: the word at `balances[a]`'s slot (0 if absent). -/
-def balanceOf (σ : Storage) (a : AccountAddress) : UInt256 :=
+@[vc_unfold] def balanceOf (σ : Storage) (a : AccountAddress) : UInt256 :=
   (σ.find? (mappingSlot (.ofNat 0) (.ofNat a.val))).getD (.ofNat 0)
 
 /-- The balance of `a` after the call; `none` if the call failed. -/
