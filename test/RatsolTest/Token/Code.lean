@@ -35,6 +35,11 @@ def tokenCode : YulContract := yul_runtime% tokenYul
 
 theorem tokenCode_read : Ratsol.Yul.readRuntime tokenYul = .ok tokenCode := by kernel_rfl
 
+/-- Creation code of object `Token_61`: the constructor, then the runtime object returned. -/
+def tokenCreation : YulContract := yul_creation% tokenYul
+
+theorem tokenCreation_read : Ratsol.Yul.readCreation tokenYul = .ok tokenCreation := by kernel_rfl
+
 /-- `solc`'s `irOptimized` output for `src/mutants/TokenBuggy.sol` in ratsol-examples. -/
 def tokenBuggyYul : String := include_str "TokenBuggy.yul"
 

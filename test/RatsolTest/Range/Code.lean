@@ -37,6 +37,11 @@ def rangeCode : YulContract := yul_runtime% rangeYul
 
 theorem rangeCode_read : Ratsol.Yul.readRuntime rangeYul = .ok rangeCode := by kernel_rfl
 
+/-- Creation code of object `Range_84`: the constructor, then the runtime object returned. -/
+def rangeCreation : YulContract := yul_creation% rangeYul
+
+theorem rangeCreation_read : Ratsol.Yul.readCreation rangeYul = .ok rangeCreation := by kernel_rfl
+
 /-- `solc`'s `irOptimized` output for `src/mutants/RangeBuggy.sol` in ratsol-examples. -/
 def rangeBuggyYul : String := include_str "RangeBuggy.yul"
 

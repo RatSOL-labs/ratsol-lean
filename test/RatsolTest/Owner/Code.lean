@@ -36,6 +36,11 @@ def ownerCode : YulContract := yul_runtime% ownerYul
 
 theorem ownerCode_read : readRuntime ownerYul = .ok ownerCode := by kernel_rfl
 
+/-- Creation code of object `Owner_30`: the constructor, then the runtime object returned. -/
+def ownerCreation : YulContract := yul_creation% ownerYul
+
+theorem ownerCreation_read : readCreation ownerYul = .ok ownerCreation := by kernel_rfl
+
 /-- `solc`'s `irOptimized` output for `src/mutants/OwnerBuggy.sol` in ratsol-examples. -/
 def ownerBuggyYul : String := include_str "OwnerBuggy.yul"
 

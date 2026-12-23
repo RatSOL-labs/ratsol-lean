@@ -35,6 +35,11 @@ def tallyCode : YulContract := yul_runtime% tallyYul
 
 theorem tallyCode_read : Ratsol.Yul.readRuntime tallyYul = .ok tallyCode := by kernel_rfl
 
+/-- Creation code of object `Tally_72`: the constructor, then the runtime object returned. -/
+def tallyCreation : YulContract := yul_creation% tallyYul
+
+theorem tallyCreation_read : Ratsol.Yul.readCreation tallyYul = .ok tallyCreation := by kernel_rfl
+
 /-- `solc`'s `irOptimized` output for `src/mutants/TallyBuggy.sol` in ratsol-examples. -/
 def tallyBuggyYul : String := include_str "TallyBuggy.yul"
 
