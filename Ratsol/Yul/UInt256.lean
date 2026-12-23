@@ -138,10 +138,6 @@ set_option linter.unusedSimpArgs false in
   show ((UInt256.size - (UInt256.ofNat b).val.val) + (UInt256.ofNat a).val.val) % UInt256.size = _
   rw [val_ofNat, val_ofNat, val_ofNat, size_eq, Nat.add_comm, Nat.mod_mod]
 
-/-- `sub(b, n)` for `n ≤ b`, as `sub_ofNat` leaves it. -/
-theorem sub_mod (b n : Nat) (h : n ≤ b) (hb : b < 2 ^ 256) : (b + (2 ^ 256 - n)) % 2 ^ 256 = b - n := by
-  omega
-
 /-- `iszero` of a comparison result: push it into both branches, where `isZero_ofNat` evaluates it. -/
 @[simp] theorem isZero_ite (p : Prop) [Decidable p] (a b : UInt256) :
     (if p then a else b).isZero = if p then a.isZero else b.isZero := by
