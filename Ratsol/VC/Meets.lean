@@ -1,5 +1,6 @@
 import Ratsol.Spec.Lemmas
 import Ratsol.VC.Loop
+import Ratsol.VC.Smt
 
 /-!
 # `Meets` as one goal per function
@@ -38,7 +39,9 @@ With the option `ratsol.vc.jsonReport` set, `vc_meets` also logs, as information
 per function of the specification, for a program that reads Lean's messages (`lean --json`):
 `{"ratsol": "function", "signature": …, "status": …, "open": […], "error": …}`, where the status is
 `proved`, `open` (goals left open, listed under `open` by half of the statement, or an error) or
-`notTried` (not attempted for lack of heartbeats).
+`notTried` (not attempted for lack of heartbeats). With each half's `goals` come its `queries`, one
+per goal: the goal as an SMT-LIB query whose models are candidate counterexamples
+(`Ratsol.VC.Smt.query`), or `null` if it could not be written.
 -/
 
 register_option ratsol.vc.jsonReport : Bool := {
@@ -309,9 +312,14 @@ def functionJson (f : FunSpec) (failure : Option Failure) (skipped : Bool) : Met
     | false, none => pure ("proved", [], Json.null)
     | false, some (.error e) => pure ("open", [], Json.str (← e.toString))
     | false, some (.goals halves) => do
+      let roles : Smt.Roles := { args := (argNames f).map (·.1) }
       let opens ← (halves.filter (!·.2.isEmpty)).mapM fun (h, gs) => do
         let goals ← gs.mapM fun g => return Json.str (toString (← ppGoal g))
-        return Json.mkObj [("requirement", h.describe f), ("goals", Json.arr goals.toArray)]
+        -- a goal that cannot be written, even for lack of heartbeats, has no query
+        let queries ← gs.mapM fun g =>
+          tryCatchRuntimeEx (return (← Smt.query g roles).toJson) fun _ => return Json.null
+        return Json.mkObj [("requirement", h.describe f), ("goals", Json.arr goals.toArray),
+          ("queries", Json.arr queries.toArray)]
       pure ("open", opens, Json.null)
   return Json.mkObj [("ratsol", "function"), ("signature", f.signature), ("status", status),
     ("open", Json.arr opens.toArray), ("error", error)]
