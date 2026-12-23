@@ -34,7 +34,7 @@ def fnReport (sig status : String) : String :=
     ("status", status), ("open", Json.arr #[]), ("error", Json.null)]).compress
 
 def axioms (names : List String) : String :=
-  message "information" (Json.mkObj [("ratsol", "axioms"), ("theorem", "T"),
+  message "information" (Json.mkObj [("ratsol", "axioms"), ("theorem", theoremName),
     ("axioms", Json.arr (names.map Json.str).toArray)]).compress
 
 def standard : List String := ["propext", "Classical.choice", "Quot.sound"]
@@ -73,20 +73,26 @@ def outcome (code : UInt32) (lines : List String) (stderr := "") : String × Opt
 -- every function proved, but Lean failed or reported an error elsewhere
 #guard outcome 1 [fnReport "setOwner(address)" "proved", fnReport "owner()" "proved",
     axioms standard, message "error" "boom"] ==
-  ("UNKNOWN", some "Lean exited with code 1:\nboom\n")
+  ("UNKNOWN", some "Lean exited with code 1:\nboom")
 #guard (outcome 0 [fnReport "setOwner(address)" "proved", fnReport "owner()" "proved",
     axioms standard, message "error" "boom"]).1 == "UNKNOWN"
 
 -- Lean stopped before the proof
 #guard outcome 1 [message "error" "unknown module prefix 'Ratsol'"] ==
   ("UNKNOWN", some "Lean did not report every function of the specification:\n\
-    unknown module prefix 'Ratsol'\n")
+    unknown module prefix 'Ratsol'")
 #guard outcome 134 [] (stderr := "Stack overflow detected. Aborting.") ==
   ("UNKNOWN", some "Lean did not report every function of the specification:\n\
     Stack overflow detected. Aborting.")
 
 -- every function proved, but no axioms reported
 #guard (outcome 0 [fnReport "setOwner(address)" "proved", fnReport "owner()" "proved"]).2.map
+  (·.startsWith "Lean did not report the axioms") == some true
+
+-- the axioms of another theorem are not the theorem's
+#guard (outcome 0 [fnReport "setOwner(address)" "proved", fnReport "owner()" "proved",
+    message "information" (Json.mkObj [("ratsol", "axioms"), ("theorem", "Other.thm"),
+      ("axioms", Json.arr #[])]).compress]).2.map
   (·.startsWith "Lean did not report the axioms") == some true
 
 end RatsolTest.Verify.Run

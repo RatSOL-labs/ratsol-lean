@@ -14,7 +14,8 @@ The result is `PROVED` only if all of these hold, and `UNKNOWN` otherwise:
 
 - Lean exits with code 0 and reports no error;
 - every function of the specification is reported proved, in the order written;
-- `#report_axioms` reports the axioms of the theorem, and they are among `Ratsol.allowedAxioms`.
+- `#report_axioms` reports the axioms of the theorem, by its name, and they are among
+  `Ratsol.allowedAxioms`.
 -/
 
 namespace Ratsol.Verify
@@ -60,14 +61,20 @@ def firstLines (text : String) (n : Nat := 40) : String :=
   if lines.length ≤ n then text
   else "\n".intercalate (lines.take n) ++ s!"\n… ({lines.length - n} more lines)"
 
+/-- Lean's errors and other output, for a reason. -/
+def LeanRun.details (run : LeanRun) : String :=
+  firstLines ("\n".intercalate ((run.errors ++ [run.other]).filter (!·.isEmpty)))
+
 /-- The result for prepared input `p`, from what Lean said. -/
 def interpret (p : Prepared) (run : LeanRun) : Result :=
   let base : Result :=
     { status := .unknown, reason := none, contract := some (p.source, p.name),
       compiler := some p.compiler, hashes := p.hashes }
   let functions := (run.ofKind "function").filterMap fun j => (FunctionResult.fromJson? j).toOption
-  let axioms? : Option (List String) := (run.ofKind "axioms").head?.bind fun j =>
-    (j.getObjValAs? (List String) "axioms").toOption
+  let axioms? : Option (List String) := (run.ofKind "axioms").findSome? fun j =>
+    if (j.getObjValAs? String "theorem").toOption == some theoremName then
+      (j.getObjValAs? (List String) "axioms").toOption
+    else none
   let theoremResult := axioms?.map fun axioms =>
     ({ name := theoremName, statement := theoremStatement, axioms } : TheoremResult)
   let base := { base with functions, theoremResult }
@@ -80,15 +87,15 @@ def interpret (p : Prepared) (run : LeanRun) : Result :=
       some s!"{unproved.length} of {p.functions.length} functions not proved: {names}"
     else if functions.map (·.signature) != p.functions then
       some s!"Lean did not report every function of the specification:\n\
-        {firstLines ("\n".intercalate (run.errors ++ [run.other]))}"
+        {run.details}"
     else if axioms?.isNone then
       some s!"Lean did not report the axioms of the theorem:\n\
-        {firstLines ("\n".intercalate (run.errors ++ [run.other]))}"
+        {run.details}"
     else if !disallowed.isEmpty then
       some s!"the proof depends on axioms outside the policy: {disallowed}"
     else if run.exitCode != 0 || !run.errors.isEmpty then
       some s!"Lean exited with code {run.exitCode}:\n\
-        {firstLines ("\n".intercalate (run.errors ++ [run.other]))}"
+        {run.details}"
     else none
   match reason with
   | none => { base with status := .proved }
