@@ -11,6 +11,7 @@ import RatsolTest.Owner.AccessCheck
 import RatsolTest.Owner.AccessCheckAny
 import RatsolTest.Semantics.Switch
 import RatsolTest.Semantics.Jumps
+import RatsolTest.Semantics.Deploy
 import RatsolTest.Owner.Dispatcher
 import RatsolTest.Vault.Code
 import RatsolTest.Vault.Withdraw
