@@ -15,7 +15,7 @@ lake exe ratsol-core verify --solc-output <out.json> --contract <Name> --spec <f
 contract, `irOptimized`, `storageLayout`, `evm.methodIdentifiers`, `evm.bytecode.object`,
 `evm.deployedBytecode.object` and `metadata`. `<dir>` must exist; the Lean file and the texts it
 reads are written there. The result is written to `<result.json>` as JSON, in the form of
-`schema/verify-result.v0.schema.json`.
+`schema/verify-result.v1.schema.json`.
 
 `--max-heartbeats` is the limit for the proof by `vc_meets` (Lean's `maxHeartbeats`, in thousands;
 0 means no limit), 4000000 by default.

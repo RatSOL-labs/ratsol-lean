@@ -8,24 +8,26 @@ The data contract between ratsol-lean and [`ratsol-cli`](https://github.com/RatS
 - the specification file, unchanged;
 - the name of the contract.
 
-Everything that decides what is proved happens in Lean: reading the output, checking the specification, stating the theorem, proving it, and computing the hashes. `ratsol-core` writes the result as JSON. `ratsol-cli` prints it as is (`--json`) or renders it for a person, and never changes it.
+Everything that decides what is proved happens in Lean: reading the output, checking the specification, stating the theorem, proving it, replaying a counterexample, and computing the hashes. When the proof leaves goals open, `ratsol-core` also asks a solver, `cvc5`, for a counterexample, if `ratsol-cli` gives it one. `ratsol-core` writes the result as JSON. `ratsol-cli` prints it as is (`--json`) or renders it for a person, and never changes it.
 
 | File | What it describes |
 |---|---|
-| [`verify-result.v0.schema.json`](verify-result.v0.schema.json) | The result of verifying one contract against one specification ([JSON Schema](https://json-schema.org/) 2020-12) |
+| [`verify-result.v1.schema.json`](verify-result.v1.schema.json) | The result of verifying one contract against one specification ([JSON Schema](https://json-schema.org/) 2020-12), the version `ratsol-core` writes |
+| [`verify-result.v0.schema.json`](verify-result.v0.schema.json) | Version 0 of the result, kept for results written before version 1 (ratsol-cli reads version 1 only) |
 
 ## Versions
 
-`schemaVersion` names the version of the schema a result follows. Version 0 is the first one, and it may still change before a stable release. A new field can be added without a new version. Removing a field, renaming one or changing its meaning needs a new version.
+`schemaVersion` names the version of the schema a result follows. Version 1 adds the status `DISPROVED` and a counterexample to each function; version 0 is the first one. Both may still change before a stable release. A new field can be added without a new version. Removing a field, renaming one or changing its meaning needs a new version.
 
-## The verification result, version 0
+## The verification result, version 1
 
 ### `status`
 
 | Status | Meaning |
 |---|---|
 | `PROVED` | The Lean kernel accepted the theorem below, its proof depends on the standard axioms only (`propext`, `Classical.choice`, `Quot.sound`), Lean exited with code 0, and every function of the specification was proved. |
-| `UNKNOWN` | The theorem was not proved: goals were left open, the proof ran out of heartbeats, or Lean failed. This says nothing either way about whether the contract meets its specification. |
+| `DISPROVED` | The theorem was not proved, and a function of the specification has a counterexample: a call that `ratsol-core` replayed on the semantics and found to break the function's statement (see [Counterexamples](#counterexamples)). |
+| `UNKNOWN` | The theorem was neither proved nor disproved: goals were left open and no counterexample was found, the proof ran out of heartbeats, or Lean failed. This says nothing either way about whether the contract meets its specification. |
 | `UNSUPPORTED` | The contract or its Yul is outside the supported subset, for example a base contract, a type the subset does not have, a library, or a Yul builtin the parser does not read. |
 | `ERROR` | The input cannot be verified as given: `solc` reported errors, the contract was compiled with another compiler version or settings, the specification does not check against the contract, Lean's storage layout or selectors differ from `solc`'s, or a file cannot be read. |
 
@@ -56,8 +58,25 @@ The Yul and the bytecode come from one `solc` run. That is what ties the proof t
 
 There is one entry per function of the specification, in the order written. `status` is `proved`, `open` or `notTried`. `notTried` means the function was not attempted because an earlier function ran out of heartbeats.
 
-For an `open` function, `open` lists each half of its statement that is not proved, under `requirement`, with the goals Lean left open on it, one per path through the code. A goal whose conclusion is `False` describes a call on which the contract does not do what the specification asks, if all its hypotheses can hold. `error` gives the error the function's proof stopped with, if it stopped with one.
+For an `open` function, `open` lists each half of its statement that is not proved, under `requirement`, with the goals Lean left open on it, one per path through the code. A goal whose conclusion is `False` describes a call on which the contract does not do what the specification asks, if all its hypotheses can hold. `error` gives the error the function's proof stopped with, if it stopped with one. `counterexample` is a call that breaks the function's statement, or `null`.
+
+### Counterexamples
+
+For each open goal, `vc_meets` writes an SMT-LIB query whose models are calls that may break the statement. `ratsol-core` gives each query to `cvc5`, reads the call from the model and replays it: it runs the call on the semantics from the storage the model gives, and evaluates the specification on it. Only a call the replay finds in violation is reported, and Lean proves that such a call refutes the function's statement (`Ratsol.Replay.replay_violated`). The solver is not trusted: a wrong model is a call the replay does not confirm.
+
+A counterexample gives:
+
+- `requirement`: the half of the statement the call breaks, as in `open`;
+- `violation`: how, such as `reverts_if holds, but the call did not revert`;
+- `caller`, `value` and `args`: the call, each argument with its name, type and value (an address in hexadecimal, a `bool` as `true` or `false`, an integer in decimal);
+- `storage`: the words of the storage before the call, by `slot`, or by `mapping` slot and `key` for a mapping entry (the word is in the slot keccak256 gives for them); every other slot holds 0. Numbers that may not fit in a JSON number are decimal strings;
+- `witnesses`: the other values a `forall` over a large type was tried on, as decimal strings;
+- `revertData`: the revert data, if the call reverted.
+
+A `forall` over a large type, such as every address, is checked on the values the call mentions (its caller, its arguments, the keys of its storage, including those whose word is 0) and on the witnesses the solver gives; `witnesses` lists those the rest of the counterexample does not show: a call on which it fails for one of them is a counterexample, and a call on which it cannot be decided is none.
 
 ### `trusted`
 
 `trusted` lists what a `PROVED` result relies on without proof: the specification itself, the pinned semantics, the parser and the translation of specifications, the ABI and storage layout rules, `ratsol-core` itself, the Lean kernel, the keccak256 hypothesis, the absence of gas, `solc`'s translation of Yul into bytecode, and that the Yul and the bytecode come from one `solc` run.
+
+For a `DISPROVED` result it lists what the counterexample relies on instead: the same, except that the Lean kernel checks no theorem about the contract (it checked `Ratsol.Replay.replay_violated` when ratsol-lean was built), and `ratsol-core` is trusted to compute the replay, keccak256 included, as Lean defines it. The solver is not trusted.
