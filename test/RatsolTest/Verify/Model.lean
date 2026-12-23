@@ -41,10 +41,14 @@ def ownerQuery : Query := Query.mk "" "v0" "v1" [some "v2"] [(.slot 0, "v3")] []
 
 -- a mapping entry: its key is the value of the key's constant
 #guard
-  let cx := counterexample (Query.mk "" "v0" "v1" [] [(.entry 0 "v2", "v3")] [])
+  let cx := counterexample (Query.mk "" "v0" "v1" [] [(.entry 0 ["v2"], "v3")] [])
     [("v2", 5), ("v3", 9)]
   match cx.storage with
   | [(.entry 0 5, 9)] => true
   | _ => false
+
+-- no key: the mapping's own slot (an entry of a mapping inside a mapping needs keccak256, which
+-- runs compiled only: `lake exe counterexampleReplays` checks it)
+#guard innerSlot 3 [] == 3
 
 end RatsolTest.Verify.Model

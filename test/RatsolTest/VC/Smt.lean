@@ -177,11 +177,66 @@ example (σ : Storage) (caller : AccountAddress) (value : Nat) (x : Nat) (hx : x
   smt_query x
   sorry
 
+-- an entry of a mapping inside a mapping: the read has both keys (`v5`, `v6`) and its word (`v7`)
+/--
+info: (set-logic ALL)
+(set-option :produce-models true)
+(declare-fun sw (Int) Int)
+(declare-fun ms (Int Int) Int)
+(declare-const v0 Int)
+(assert (>= v0 0))
+(assert (< v0 1461501637330902918203684832716283019655932542976))
+(declare-const v1 Int)
+(assert (>= v1 0))
+(declare-const v2 Int)
+(assert (>= v2 0))
+(declare-const v3 Int)
+(assert (>= v3 0))
+(assert (< v3 115792089237316195423570985008687907853269984665640564039457584007913129639936))
+(declare-const v4 Int)
+(assert (>= v4 0))
+(assert (< v4 115792089237316195423570985008687907853269984665640564039457584007913129639936))
+(declare-const v5 Int)
+(assert (>= v5 0))
+(assert (< v5 115792089237316195423570985008687907853269984665640564039457584007913129639936))
+(declare-const v6 Int)
+(assert (>= v6 0))
+(assert (< v6 115792089237316195423570985008687907853269984665640564039457584007913129639936))
+(declare-const v7 Int)
+(assert (>= v7 0))
+(assert (< v7 115792089237316195423570985008687907853269984665640564039457584007913129639936))
+(assert (< v2 1461501637330902918203684832716283019655932542976))
+(assert (= v3 (ms 0 (mod v2 115792089237316195423570985008687907853269984665640564039457584007913129639936))))
+(assert (= v4 (ms v3 (mod v0 115792089237316195423570985008687907853269984665640564039457584007913129639936))))
+(assert (= v5 (mod v2 115792089237316195423570985008687907853269984665640564039457584007913129639936)))
+(assert (= v6 (mod v0 115792089237316195423570985008687907853269984665640564039457584007913129639936)))
+(assert (= v7 (sw v4)))
+(assert (not (= v7 0)))
+(assert (not false))
+(assert (=> (and (< 0 1) (< (mod v2 115792089237316195423570985008687907853269984665640564039457584007913129639936) 1461501637330902918203684832716283019655932542976)) (>= v3 1)))
+(assert (=> (and (and (< 0 1) (< (mod v2 115792089237316195423570985008687907853269984665640564039457584007913129639936) 1461501637330902918203684832716283019655932542976)) (and (< v3 1) (< (mod v0 115792089237316195423570985008687907853269984665640564039457584007913129639936) 1461501637330902918203684832716283019655932542976)) (= v3 v4)) (and (= 0 v3) (= (mod v2 115792089237316195423570985008687907853269984665640564039457584007913129639936) (mod v0 115792089237316195423570985008687907853269984665640564039457584007913129639936)))))
+(assert (=> (and (< v3 1) (< (mod v0 115792089237316195423570985008687907853269984665640564039457584007913129639936) 1461501637330902918203684832716283019655932542976)) (>= v4 1)))
+(check-sat)
+(get-value (v0 v1 v2 v5 v6 v7))
+-/
+#guard_msgs (info, drop warning) in
+example (hinj : MappingSlotsInjective 1) (σ : Storage) (caller : AccountAddress) (value : Nat)
+    (o : Nat) (ho : o < 2 ^ 160)
+    (h : ¬slotWord σ (mappingSlot (mappingSlot (.ofNat 0) (.ofNat o)) (.ofNat caller.val)) = 0) :
+    False := by
+  smt_query o
+  sorry
+
 -- a query reads back from its JSON
 open Ratsol.VC.Smt in
 #guard
   let q : Query := Query.mk "(check-sat)\n" "v0" none [some "v1", none]
-    [(.slot 2, "v2"), (.entry 0 "v3", "v4")] ["v5"]
+    [(.slot 2, "v2"), (.entry 0 ["v3"], "v4"), (.entry 1 ["v6", "v7"], "v8")] ["v5"]
   Query.fromJson? q.toJson == .ok q
+
+-- a mapping entry has a key
+open Ratsol.VC.Smt in
+#guard (Place.fromJson? (Lean.Json.mkObj [("mapping", 0), ("keys", Lean.Json.arr #[]),
+  ("word", "v0")])).toOption.isNone
 
 end RatsolTest.VC.Smt

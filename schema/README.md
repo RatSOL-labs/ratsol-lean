@@ -69,7 +69,7 @@ A counterexample gives:
 - `requirement`: the half of the statement the call breaks, as in `open`;
 - `violation`: how, such as `reverts_if holds, but the call did not revert`;
 - `caller`, `value` and `args`: the call, each argument with its name, type and value (an address in hexadecimal, a `bool` as `true` or `false`, an integer in decimal);
-- `storage`: the words of the storage before the call, by `slot`, or by `mapping` slot and `key` for a mapping entry (the word is in the slot keccak256 gives for them); every other slot holds 0. Numbers that may not fit in a JSON number are decimal strings;
+- `storage`: the words of the storage before the call, by `slot`, or by `mapping` slot and `key` for a mapping entry (the word is in the slot keccak256 gives for them); every other slot holds 0. For an entry of a mapping inside a mapping, `mapping` is the slot of the inner mapping, which keccak256 gives for the outer key; the outer key is in `witnesses`, unless the counterexample shows it otherwise, as the caller or an argument, say. Numbers that may not fit in a JSON number are decimal strings;
 - `witnesses`: the other values a `forall` over a large type was tried on, as decimal strings;
 - `revertData`: the revert data, if the call reverted.
 

@@ -75,18 +75,30 @@ def answer (out : String) : Except String (Option (List (String × Int))) := do
     return some (← values e)
   | _ => return none
 
+/-- The slot of the mapping at slot `p` inside a mapping, reached through the keys `keys`, the
+    outermost first: `p` itself for no key, the slot keccak256 gives for the entry otherwise. -/
+def innerSlot (p : Nat) (keys : List Nat) : Nat :=
+  keys.foldl (fun s k => (Ratsol.Layout.mappingSlot (.ofNat s) (.ofNat k)).toNat) p
+
 /-- The call a model describes. A constant the model does not give is 0. The caller is taken
     modulo `2^160` and the value modulo `2^256`, which the query's bounds already ensure; arguments
-    and words are as given, which the query's bounds keep within their types too. -/
+    and words are as given, which the query's bounds keep within their types too. An entry of a
+    mapping inside a mapping is the entry, for its last key, of the inner mapping, whose slot
+    keccak256 gives (`innerSlot`); the other keys become witnesses, so that `forall` tries them. -/
 def counterexample (q : VC.Smt.Query) (model : List (String × Int)) : Counterexample :=
   let val (c : String) : Nat := ((model.lookup c).getD 0).toNat
   let opt (c : Option String) : Nat := (c.map val).getD 0
+  let entry (p : Nat) (keys : List Nat) : Replay.Place :=
+    .entry (innerSlot p keys.dropLast) (keys.getLastD 0)
+  let outerKeys := q.storage.flatMap fun
+    | (.entry _ keys, _) => (keys.map val).dropLast
+    | _ => []
   { caller := ⟨opt q.caller % AccountAddress.size, Nat.mod_lt _ (by decide)⟩
     value := .ofNat (opt q.value)
     args := q.args.map opt
     storage := q.storage.map fun (p, w) => match p with
       | .slot n => (.slot n, val w)
-      | .entry p k => (.entry p (val k), val w)
-    witnesses := q.witnesses.map val }
+      | .entry p keys => (entry p (keys.map val), val w)
+    witnesses := q.witnesses.map val ++ outerKeys }
 
 end Ratsol.Verify

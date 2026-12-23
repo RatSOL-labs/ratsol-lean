@@ -260,7 +260,7 @@
                 "additionalProperties": false,
                 "properties": {
                   "mapping": {
-                    "description": "The slot of the mapping; the word is in the slot keccak256 gives for the key and this slot.",
+                    "description": "The slot of the mapping (for a mapping inside a mapping, of the inner one, which keccak256 gives for the outer key); the word is in the slot keccak256 gives for the key and this slot.",
                     "$ref": "#/$defs/decimal"
                   },
                   "key": { "$ref": "#/$defs/decimal" },
