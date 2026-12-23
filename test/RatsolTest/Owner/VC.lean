@@ -1,13 +1,15 @@
 import RatsolTest.Owner.Spec
 import Ratsol.VC.Meets
 import Ratsol.Axioms
+import Ratsol.Spec.Verified
 
 /-!
 # Owner example: the specification by symbolic execution
 
 `ownerCode` meets `Owner.spec` by `vc_meets` alone (`owner_meets`): the tactic states the theorem of
 each function from the specification and proves it by symbolic execution, with nothing written for
-Owner.
+Owner. With `ownerCode_read`, it gives `owner_verified`: the Yul text `solc` produced, rather than
+the code read from it, meets the specification (`Verified`), the statement `ratsol verify` proves.
 
 The statements written out in `Spec.lean` are proved by symbolic execution too, in each direction of
 each statement (`setOwnerAuto`, `ownerGetterAuto`), by `vc_prove` alone.
@@ -77,6 +79,12 @@ theorem owner_meets : Meets interface ownerCode ownerSpec := by
   vc_meets
 
 #assert_proved owner_meets
+
+/-- The Yul text `ownerYul` meets `Owner.spec`: the statement `ratsol verify` proves. -/
+theorem owner_verified : Verified interface ownerYul ownerSpec :=
+  verified_of_meets ownerCode_read owner_meets
+
+#assert_proved owner_verified
 
 -- the mutant: the report names the function, the half of its statement that fails and the path
 /--
