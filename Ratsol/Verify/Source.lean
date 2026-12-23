@@ -42,8 +42,10 @@ def theoremName : String := generatedNamespace ++ ".contractVerified"
 /-- The statement of that theorem, for the report. -/
 def theoremStatement : String := "Ratsol.Spec.Verified contractInterface contractYul contractSpec"
 
-/-- A state variable as a Lean term. -/
-def declTerm (d : Ratsol.Layout.Decl) : String := reprStr d
+/-- A state variable as a Lean term, on one line: a field of a structure instance that went on
+    to the next line left of the first field would not parse, as `repr` may print a nested
+    mapping's type. -/
+def declTerm (d : Ratsol.Layout.Decl) : String := (repr d).pretty (width := 1000000)
 
 /-- The interface as a Lean term. -/
 def interfaceTerm (i : Interface) : String :=
