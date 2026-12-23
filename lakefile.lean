@@ -81,3 +81,8 @@ lean_exe crossCheck where
 lean_exe specCheck where
   root := `RatsolTest.Spec.Main
   srcDir := "test"
+
+-- The Lean side of `ratsol verify` (ratsol-cli): reads solc's output and a specification, asks Lean
+-- to check the theorem that the contract's Yul meets it, and writes the result as JSON.
+lean_exe «ratsol-core» where
+  root := `Ratsol.Verify.Main
