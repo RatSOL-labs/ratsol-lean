@@ -2,12 +2,17 @@ import RatsolTest.Token.Code
 import Ratsol.Layout.Mapping
 import Ratsol.Abi.Calldata
 import RatsolTest.Outcome
+import RatsolTest.Deployment
 
 /-!
 # Token example: concrete scenarios
 
-The same ten scenarios as `test/Token.t.sol` in ratsol-examples, which runs them on the real EVM.
+The same twelve scenarios as `test/Token.t.sol` in ratsol-examples, which runs them on the real EVM.
 Run with `lake exe tokenScenarios`; it exits with a non-zero code if any scenario fails.
+
+Scenarios 1 to 10 start from storage they set; 11 and 12 deploy the contract with its creation code
+(`RatsolTest.deploy`), with the supply as the constructor argument, and call the runtime code on the
+storage the constructor left.
 
 `balanceOf[a]` is set and read at `Ratsol.Layout.mappingSlot 0 a`, and `totalSupply` at slot 1. A
 reverted call shows its revert data, which the Foundry tests also check
@@ -24,12 +29,9 @@ def check (failures : IO.Ref Nat) (name got expected : String) : IO Unit := do
 
 def slotOf (a : Nat) : UInt256 := mappingSlot (.ofNat 0) (.ofNat a)
 
-/-- Outcome of one call from `caller` with the given balances of alice, bob and carol and the given
-total supply: the three balances and the total supply afterwards, and the return data. -/
-def runToken (code : YulContract) (aliceBal bobBal carolBal supply caller value : Nat)
-    (calldata : ByteArray) : String :=
-  let σ : Storage := ((((∅ : Storage).insert (slotOf alice) (.ofNat aliceBal)).insert (slotOf bob)
-    (.ofNat bobBal)).insert (slotOf carol) (.ofNat carolBal)).insert (.ofNat 1) (.ofNat supply)
+/-- Outcome of one call from `caller` on the storage `σ`, summarised as `runToken` does. -/
+def runTokenOn (code : YulContract) (σ : Storage) (caller value : Nat) (calldata : ByteArray) :
+    String :=
   let summary (s : Yul.State) : String :=
     match s.toSharedState.accountMap.find? contractAddr with
     | none => "no account"
@@ -45,9 +47,19 @@ def runToken (code : YulContract) (aliceBal bobBal carolBal supply caller value 
   | .error e => s!"error {repr e}"
   | .ok (s, _) => s!"Ok {summary s}"
 
+/-- Outcome of one call from `caller` with the given balances of alice, bob and carol and the given
+total supply: the three balances and the total supply afterwards, and the return data. -/
+def runToken (code : YulContract) (aliceBal bobBal carolBal supply caller value : Nat)
+    (calldata : ByteArray) : String :=
+  runTokenOn code
+    (((((∅ : Storage).insert (slotOf alice) (.ofNat aliceBal)).insert (slotOf bob)
+      (.ofNat bobBal)).insert (slotOf carol) (.ofNat carolBal)).insert (.ofNat 1) (.ofNat supply))
+    caller value calldata
+
 def main : IO UInt32 := do
   let failures ← IO.mkRef 0
   let check := check failures
+  let token : Compiled := ⟨tokenYul, tokenCreationBytes, tokenRuntimeBytes⟩
   -- 1. a transfer moves the amount and returns true
   check "transfer" (runToken tokenCode 10 3 0 0 alice 0 (calldataOf selTransfer [bob, 4]))
     "Halt alice=6 bob=7 carol=0 supply=0 returndata=1"
@@ -83,6 +95,16 @@ def main : IO UInt32 := do
   check "mutant: transfer to self mints"
     (runToken tokenBuggyCode 10 0 0 0 alice 0 (calldataOf selTransfer [alice, 4]))
     "Halt alice=14 bob=0 carol=0 supply=0 returndata=1"
+  -- 11. alice deploys: the constructor mints the supply to her
+  check "constructor mints"
+    (deployThen token tokenCreation alice 0 (abiWords [100])
+      (runTokenOn tokenCode · bob 0 (calldataOf selBalanceOf [alice])))
+    "Halt alice=100 bob=0 carol=0 supply=100 returndata=100"
+  -- 12. after the deployment, alice transfers part of the supply
+  check "transfer after deployment"
+    (deployThen token tokenCreation alice 0 (abiWords [100])
+      (runTokenOn tokenCode · alice 0 (calldataOf selTransfer [bob, 30])))
+    "Halt alice=70 bob=30 carol=0 supply=100 returndata=1"
   let n ← failures.get
-  IO.println s!"{11 - n}/11 checks passed (10 scenarios)"
+  IO.println s!"{13 - n}/13 checks passed (12 scenarios)"
   return (if n = 0 then 0 else 1)

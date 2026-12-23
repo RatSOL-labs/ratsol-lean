@@ -1,4 +1,5 @@
 import Ratsol.Yul.Elab
+import Ratsol.Solc.Bytecode
 import Ratsol.Tactic.KernelRfl
 import Ratsol.Yul.Harness
 import RatsolTest.Addresses
@@ -36,6 +37,23 @@ def rangeYul : String := include_str "Range.yul"
 def rangeCode : YulContract := yul_runtime% rangeYul
 
 theorem rangeCode_read : Ratsol.Yul.readRuntime rangeYul = .ok rangeCode := by kernel_rfl
+
+/-- Creation code of object `Range_84`: the constructor, then the runtime object returned. -/
+def rangeCreation : YulContract := yul_creation% rangeYul
+
+theorem rangeCreation_read : Ratsol.Yul.readCreation rangeYul = .ok rangeCreation := by kernel_rfl
+
+/-- `solc`'s standard JSON output for the same compilation, with its creation and runtime bytecode. -/
+def rangeJson : String := include_str "Range.json"
+
+/-- The creation bytecode `solc` gave `Range`. -/
+def rangeCreationBytes : ByteArray := solc_bytecode% rangeJson "Range" "bytecode"
+
+/-- The runtime bytecode `solc` gave `Range`. -/
+def rangeRuntimeBytes : ByteArray := solc_bytecode% rangeJson "Range" "deployedBytecode"
+
+#guard (Ratsol.Solc.solcBytecode rangeJson "Range" "bytecode").toOption == some rangeCreationBytes
+#guard (Ratsol.Solc.solcBytecode rangeJson "Range" "deployedBytecode").toOption == some rangeRuntimeBytes
 
 /-- `solc`'s `irOptimized` output for `src/mutants/RangeBuggy.sol` in ratsol-examples. -/
 def rangeBuggyYul : String := include_str "RangeBuggy.yul"

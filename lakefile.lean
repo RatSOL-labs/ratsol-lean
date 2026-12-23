@@ -24,6 +24,12 @@ input_dir yulSnapshots where
   text := true
   filter := .extension "yul"
 
+-- Snapshots of `solc`'s standard JSON output, read the same way for the bytecode.
+input_dir jsonSnapshots where
+  path := "test/RatsolTest"
+  text := true
+  filter := .extension "json"
+
 -- Snapshots of the specifications in ratsol-examples, read the same way.
 input_dir specSnapshots where
   path := "test/RatsolTest"
@@ -34,7 +40,7 @@ input_dir specSnapshots where
 @[default_target]
 lean_lib RatsolTest where
   srcDir := "test"
-  needs := #[yulSnapshots, specSnapshots]
+  needs := #[yulSnapshots, jsonSnapshots, specSnapshots]
 
 -- Concrete scenarios for the Owner example, compared with the EVM in ratsol-examples.
 lean_exe ownerScenarios where
