@@ -100,8 +100,13 @@ def translate (i : Interface) (code : Ast.YulContract) (text : String) :
   (checkText i text).map (·.theorems code)
 
 /-- `code` meets the specification written in `text`: it is a valid specification for the interface
-`i`, and every theorem it asks for holds. -/
-def Meets (i : Interface) (code : Ast.YulContract) (text : String) : Prop :=
+`i`, and every theorem it asks for holds.
+
+Irreducible: unfolding it means evaluating `translate` on the text, which the elaborator cannot do
+(it reaches its recursion limit as soon as it tries, for instance when a theorem of this type is used
+as a term). Proofs unfold it explicitly (`unfold Meets`, `Ratsol.Spec.meets_of_checkText`); the
+kernel is not affected. -/
+@[irreducible] def Meets (i : Interface) (code : Ast.YulContract) (text : String) : Prop :=
   match translate i code text with
   | .ok ts => ∀ t ∈ ts, t.2
   | .error _ => False
