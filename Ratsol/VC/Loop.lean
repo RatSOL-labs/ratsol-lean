@@ -158,8 +158,8 @@ macro_rules | `(tactic| vc_leaf) => `(tactic| first
   | (clear_code_eqns
      first
      | (simp (config := { implicitDefEqProofs := false }) (disch := vc_hyp_disch) only
-         [Ratsol.VC.exists_returned_word, Ratsol.VC.exists_returned_word_only, ne_eq, Ratsol.VC.addr_eq_iff, Ratsol.UInt256.land_ofNat,
-         Ratsol.VC.ofUInt256_ofNat_val,
+         [Ratsol.VC.exists_returned_word, Ratsol.VC.exists_returned_word_only, ne_eq,
+         Ratsol.VC.addr_eq_iff, Ratsol.UInt256.land_ofNat, Ratsol.VC.ofUInt256_ofNat_val,
          Ratsol.UInt256.toNat_ofNat, Nat.mod_eq_of_lt, Ratsol.VC.orSep,
          Ratsol.VC.andMask, Nat.reducePow, Nat.reduceMul, Nat.pow_zero, Nat.div_one, Nat.mul_zero,
          Nat.mul_one, Nat.zero_mul, Ratsol.UInt256.ofNat_eq_ofNat, Option.some.injEq,
