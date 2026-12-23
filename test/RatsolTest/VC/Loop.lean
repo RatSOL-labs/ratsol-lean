@@ -98,6 +98,15 @@ example (f : Nat) (hf : f < 2)
     False := by
   vc_leaf
 
+-- the same check, passed, for an argument above 1: the case of the split where it passes compares
+-- two different word literals
+example (f : Nat) (hf : 2 ≤ f) (hf' : f < 2 ^ 256)
+    (h : ¬¬(if f = 0 then (if f = 0 then EvmYul.UInt256.ofNat 0 else EvmYul.UInt256.ofNat 1)
+      else if f = 1 then EvmYul.UInt256.ofNat 0 else EvmYul.UInt256.ofNat 1)
+        = EvmYul.UInt256.ofNat 0) :
+    False := by
+  vc_leaf
+
 -- a branch condition is not rewritten with a side condition that only follows from itself: here
 -- `vc_0` says that `a + b` does not overflow, which contradicts `hreverts_if`
 example (a b : Nat) (ha : a < 2 ^ 256) (hb : b < 2 ^ 256) (vc_0 : ¬(a + b) % 2 ^ 256 < a)

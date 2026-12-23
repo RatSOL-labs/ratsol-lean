@@ -92,7 +92,9 @@ partial def findIteCond (e : Expr) : Option Expr :=
     equations), and simplifies the hypothesis in each case, until no such `if` is left or `fuel`
     splits are made. A specification's conditional expression (`c ? a : b`) becomes such an `if`, and
     `vc_omega` does not see inside one. A case whose hypothesis becomes `¬True`, such as
-    `¬(if f = 0 then w else v) = w` when `f = 0`, is closed. -/
+    `¬(if f = 0 then w else v) = w` when `f = 0`, is closed, and so is one where it compares two
+    different word literals, such as `ofNat 1 = ofNat 0` from `solc`'s check that a `bool` argument
+    is clean. -/
 partial def splitHypIfs (fuel : Nat) : TacticM Unit := do
   if fuel = 0 then return
   let g ← getMainGoal
@@ -113,7 +115,9 @@ partial def splitHypIfs (fuel : Nat) : TacticM Unit := do
   for (g, thm) in [(a.mvarId, ``ite_eq_left), (b.mvarId, ``ite_eq_right)] do
     setGoals [g]
     let pf ← `(($(mkIdent thm) $(mkIdent `vc_if)))
-    evalTactic (← `(tactic| simp only [$pf:term, not_true_eq_false] at $(mkIdent h):ident))
+    evalTactic (← `(tactic| simp only [$pf:term, not_true_eq_false, not_false_eq_true,
+      Ratsol.UInt256.ofNat_eq_ofNat, Nat.reducePow, Nat.reduceMod, Nat.reduceEqDiff]
+      at $(mkIdent h):ident))
     if (← getGoals).isEmpty then continue
     splitHypIfs (fuel - 1)
     rest := rest ++ (← getGoals)
