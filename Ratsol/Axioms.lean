@@ -11,6 +11,9 @@ older Lean versions used `Lean.ofReduceBool`. Since only the axioms below are al
 rejected.
 
 `#assert_proved foo` fails elaboration, and therefore `lake build`, unless `foo` satisfies this policy.
+
+`#report_axioms foo` only reports the axioms, as JSON, for a program that reads Lean's messages
+(`lean --json`) and applies the policy itself.
 -/
 
 namespace Ratsol
@@ -29,5 +32,14 @@ elab "#assert_proved " id:ident : command => do
     logInfo m!"{name}: PROVED (axioms: {axioms.toList})"
   else
     throwError m!"{name}: not PROVED, depends on disallowed axioms {disallowed.toList}"
+
+/-- `#report_axioms foo` logs, as information, the JSON object
+    `{"ratsol": "axioms", "theorem": "foo", "axioms": [...]}` with the axioms `foo` depends on. It
+    does not check them against the policy. -/
+elab "#report_axioms " id:ident : command => do
+  let name ← liftCoreM <| realizeGlobalConstNoOverloadWithInfo id
+  let axioms ← liftCoreM <| collectAxioms name
+  logInfo (Json.mkObj [("ratsol", "axioms"), ("theorem", toString name),
+    ("axioms", toJson (axioms.toList.map toString))]).compress
 
 end Ratsol

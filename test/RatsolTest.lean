@@ -5,6 +5,7 @@ import RatsolTest.Abi.Selector
 import RatsolTest.Layout.Storage
 import RatsolTest.Solc.StandardJson
 import RatsolTest.Solc.CrossCheck
+import RatsolTest.Solc.Artifacts
 import RatsolTest.Owner.Code
 import RatsolTest.Owner.AccessCheck
 import RatsolTest.Owner.AccessCheckAny
@@ -63,3 +64,7 @@ import RatsolTest.Tally.VC
 import RatsolTest.Token.VC
 import RatsolTest.Range.VC
 import RatsolTest.VC.Meets
+import RatsolTest.Verify.Result
+import RatsolTest.Verify.Input
+import RatsolTest.Verify.Source
+import RatsolTest.Verify.Run

@@ -1,13 +1,15 @@
 import RatsolTest.Owner.Spec
 import Ratsol.VC.Meets
 import Ratsol.Axioms
+import Ratsol.Spec.Verified
 
 /-!
 # Owner example: the specification by symbolic execution
 
 `ownerCode` meets `Owner.spec` by `vc_meets` alone (`owner_meets`): the tactic states the theorem of
 each function from the specification and proves it by symbolic execution, with nothing written for
-Owner.
+Owner. With `ownerCode_read`, it gives `owner_verified`: the Yul text `solc` produced, rather than
+the code read from it, meets the specification (`Verified`), the statement `ratsol verify` proves.
 
 The statements written out in `Spec.lean` are proved by symbolic execution too, in each direction of
 each statement (`setOwnerAuto`, `ownerGetterAuto`), by `vc_prove` alone.
@@ -78,6 +80,12 @@ theorem owner_meets : Meets interface ownerCode ownerSpec := by
 
 #assert_proved owner_meets
 
+/-- The Yul text `ownerYul` meets `Owner.spec`: the statement `ratsol verify` proves. -/
+theorem owner_verified : Verified interface ownerYul ownerSpec :=
+  verified_of_meets ownerCode_read owner_meets
+
+#assert_proved owner_verified
+
 -- the mutant: the report names the function, the half of its statement that fails and the path
 /--
 error: vc_meets: could not prove that ownerBuggyCode meets the specification of Owner.
@@ -96,6 +104,28 @@ vc_0 : value = 0
 ⊢ False
 -/
 #guard_msgs in
+example : Meets interface ownerBuggyCode ownerSpec := by
+  vc_meets
+
+-- the same results as JSON, one object per function, for `lean --json`
+/--
+info: {"error":null,"open":[],"ratsol":"function","signature":"setOwner(address)","status":"proved"}
+---
+info: {"error":null,"open":[],"ratsol":"function","signature":"owner()","status":"proved"}
+-/
+#guard_msgs in
+set_option ratsol.vc.jsonReport true in
+example : Meets interface ownerCode ownerSpec := by
+  vc_meets
+
+-- (the error is the report above)
+/--
+info: {"error":null,"open":[{"goals":["σ : Storage\ncaller : AccountAddress\nvalue : ℕ\nhvalue : value < 2 ^ 256\nnewOwner : ℕ\nhnewOwner : newOwner < 2 ^ 160\nhreverts_if : ¬↑value = 0 ∨ ¬↑↑caller = ↑(slotWord σ (UInt256.ofNat 0) % 2 ^ 160)\nvc_0 : value = 0\n⊢ False"],"requirement":"when reverts_if holds, the call must revert"}],"ratsol":"function","signature":"setOwner(address)","status":"open"}
+---
+info: {"error":null,"open":[],"ratsol":"function","signature":"owner()","status":"proved"}
+-/
+#guard_msgs (info, drop error) in
+set_option ratsol.vc.jsonReport true in
 example : Meets interface ownerBuggyCode ownerSpec := by
   vc_meets
 

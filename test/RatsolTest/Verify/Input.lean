@@ -1,0 +1,67 @@
+import Ratsol.Verify.Input
+import Lean.Data.Json.Elab
+
+/-!
+# What `prepare` stops on before hashing
+
+Hand-written outputs in the shape `solc` writes, run by `#guard`: each one stops with `ERROR`
+before the bytecode is hashed (keccak256 needs the native implementation). The later steps, and the
+other statuses, are checked end to end by `ratsol verify` in ratsol-cli's tests.
+-/
+
+namespace RatsolTest.Verify.Input
+
+open Lean (Json)
+open Ratsol.Verify
+
+/-- The status and reason `prepare` stops with, or `none` if it does not stop. -/
+def stopsWith (out : String) (name := "C") : Option (String × String) :=
+  match prepare out name "contract C {}" with
+  | .ok _ => none
+  | .error r => some (r.status.name, r.reason.getD "")
+
+/-- A contract entry with the given compiler settings in its metadata. -/
+def entry (version := "0.8.39+commit.ce47f2c8") (viaIR := true) (evm := "cancun") : Json :=
+  let metadata := json% {compiler: {version: $version},
+    settings: {viaIR: $viaIR, evmVersion: $evm, optimizer: {enabled: true, runs: 200}}}
+  json% {metadata: $(metadata.compress)}
+
+/-- An output with contracts `C` in `a.sol` and the given others. -/
+def output (c : Json) (others : List (String × String) := []) (errors : Json := json% []) :
+    String :=
+  let extra := others.map fun (s, n) => (s, Json.mkObj [(n, c)])
+  (Json.mkObj [("errors", errors),
+    ("contracts", Json.mkObj ([("a.sol", Json.mkObj [("C", c)])] ++ extra))]).compress
+
+#guard (stopsWith "{").map (·.1) == some "ERROR"
+#guard (stopsWith "{").map (·.2.startsWith "solc's output is not JSON") == some true
+
+#guard stopsWith (output (entry) (errors := json% [{severity: "error",
+    formattedMessage: "ParserError: x"}])) == some ("ERROR", "solc reported errors:\nParserError: x")
+
+-- a warning is not an error: reading goes on, here to the missing contract
+#guard stopsWith (output (entry) (errors := json% [{severity: "warning",
+    formattedMessage: "Warning: x"}])) (name := "D") ==
+  some ("ERROR", "solc's output has no contract named D (it has: a.sol:C)")
+
+#guard stopsWith (output (entry) [("b.sol", "C")]) ==
+  some ("ERROR", "several contracts are named C, in a.sol, b.sol")
+
+#guard stopsWith (output (entry (version := "0.8.26+commit.8a97fa7a"))) ==
+  some ("ERROR", "the contract was compiled by solc 0.8.26+commit.8a97fa7a; ratsol verify \
+    supports only solc 0.8.39+commit.ce47f2c8")
+
+#guard (stopsWith (output (entry (viaIR := false)))).map (·.2.startsWith
+  "the contract was not compiled via IR") == some true
+
+#guard stopsWith (output (entry (evm := "osaka"))) ==
+  some ("ERROR", "the contract was compiled for the EVM version osaka; ratsol verify supports \
+    only cancun, the version its semantics models")
+
+-- the specification's hash is known from the start, and the contract once it is found
+#guard match prepare (output (entry (evm := "osaka"))) "C" "x" with
+  | .error r => r.hashes.specification == some (Ratsol.Spec.specHash "x") &&
+    r.contract == some ("a.sol", "C") && r.compiler.isSome
+  | .ok _ => false
+
+end RatsolTest.Verify.Input

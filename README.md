@@ -4,7 +4,7 @@ The trusted core of Ratsol, written in Lean 4.
 
 Ratsol aims to give Solidity smart contracts, including contracts written by AI, a machine-checked proof that they meet their specification. It verifies the Yul IR that `solc` produces (via-IR pipeline), without a new programming language and without replacing `solc`.
 
-> **Status:** early. There is no CLI yet. What works today: the Yul semantics dependency, a Yul parser that reads `solc`'s output, a `yul_exec` tactic for symbolic execution, an axiom-policy checker, Solidity's storage layout rule and function selectors in Lean, cross-checked against `solc`'s output, and machine-checked proofs about the whole runtime dispatcher of five examples, Owner, Vault (a mapping, so storage slots computed with keccak256, and an addition checked for overflow), Tally (Yul functions, including an early return with `leave`), Token (an ERC-20-style `transfer`: `require` with a message, checked subtraction, revert data) and Range (packed storage, `if/else` and `assert`), with symbolic storage and caller, every theorem that runs the code proved by symbolic execution alone (`vc_prove`, see below), and a first version of the specification language: a specification of each of the five examples, translated into Lean statements that are proved for the contract (by `vc_meets`, symbolic execution with no reasoning specific to the contract) and disproved for its mutants (see "Specifications").
+> **Status:** early. What works today: `lake exe ratsol-core`, which verifies a contract compiled by `solc` against its specification and writes the result as JSON (the Lean side of `ratsol verify` in [`ratsol-cli`](https://github.com/RatSOL-labs/ratsol-cli), see "Verifying a contract" below), the Yul semantics dependency, a Yul parser that reads `solc`'s output, a `yul_exec` tactic for symbolic execution, an axiom-policy checker, Solidity's storage layout rule and function selectors in Lean, cross-checked against `solc`'s output, and machine-checked proofs about the whole runtime dispatcher of five examples, Owner, Vault (a mapping, so storage slots computed with keccak256, and an addition checked for overflow), Tally (Yul functions, including an early return with `leave`), Token (an ERC-20-style `transfer`: `require` with a message, checked subtraction, revert data) and Range (packed storage, `if/else` and `assert`), with symbolic storage and caller, every theorem that runs the code proved by symbolic execution alone (`vc_prove`, see below), and a first version of the specification language: a specification of each of the five examples, translated into Lean statements that are proved for the contract (by `vc_meets`, symbolic execution with no reasoning specific to the contract) and disproved for its mutants (see "Specifications").
 
 ## What lives here
 
@@ -17,10 +17,11 @@ Everything that decides *what is proved* lives in Lean, so that every `PROVED` r
 | `Ratsol/Layout/` | Solidity storage layout rules, cross-checked against `solc`'s storage layout, and per-compilation getter lemmas |
 | `Ratsol/Solc/` | Reading `solc`'s standard JSON output, and the cross-check of Lean's layout and selectors against it |
 | `Ratsol/Spec/` | Translation of the specification language into Lean theorem statements |
+| `Ratsol/Verify/` | `ratsol-core`: from `solc`'s output and a specification to a theorem Lean checks, and the result as JSON |
 | `Ratsol/Ghost/` | Ghost variables (functions of state, and per-transaction ghosts) and their lemma library |
 | `Ratsol/VC/` | Verification condition generation and proof automation, including reconstruction of solver proofs |
 | `Ratsol/Replay/` | Concrete replay of counterexamples on the executable semantics |
-| `schema/` | The data contract between the Rust CLI (`ratsol-cli`) and this core: inputs it accepts and results it returns |
+| `schema/` | The data contract between the Rust CLI (`ratsol-cli`) and this core: the inputs it accepts and the JSON schema of the result it returns (see `schema/README.md`) |
 | `test/` | Tests |
 
 ## Building
@@ -42,19 +43,20 @@ python3 scripts/check_solc_json.py ../ratsol-examples  # checks the solc JSON sn
 lake exe crossCheck         # compares Lean's storage layout and selectors with the solc JSON snapshots
 lake exe specCheck          # checks each example's specification and prints its SHA-256
 python3 scripts/check_specs.py ../ratsol-examples  # checks the specification snapshots and their hashes
+lake exe ratsol-core verify ...  # verifies a contract (see "Verifying a contract"; ratsol-cli runs it)
 ```
 
 `lake build` fails if any proof stops checking or if a theorem marked with `#assert_proved` depends on an axiom outside the policy below.
 
 ## Axiom policy
 
-A result counts as `PROVED` only if the theorem depends on Lean's standard axioms (`propext`, `Classical.choice`, `Quot.sound`) and nothing else. `sorryAx` and native evaluation (which trusts the Lean compiler) are rejected: `native_decide` and `bv_decide` record it as an auxiliary axiom added for each use (older Lean versions used `Lean.ofReduceBool`). `Ratsol/Axioms.lean` enforces this with `#assert_proved`, and `test/RatsolTest/AxiomPolicy.lean` checks that it really rejects `sorry`, `native_decide` and `bv_decide`.
+A result counts as `PROVED` only if the theorem depends on Lean's standard axioms (`propext`, `Classical.choice`, `Quot.sound`) and nothing else. `sorryAx` and native evaluation (which trusts the Lean compiler) are rejected: `native_decide` and `bv_decide` record it as an auxiliary axiom added for each use (older Lean versions used `Lean.ofReduceBool`). `Ratsol/Axioms.lean` enforces this with `#assert_proved`, and `test/RatsolTest/AxiomPolicy.lean` checks that it really rejects `sorry`, `native_decide` and `bv_decide`. `#report_axioms` only reports a theorem's axioms, as JSON, for `ratsol-core`, which applies the same policy to the result of `lean --json`.
 
 ## What exists today
 
 | File | Content |
 |---|---|
-| `Ratsol/Axioms.lean` | `#assert_proved`: fails the build unless a theorem satisfies the axiom policy |
+| `Ratsol/Axioms.lean` | `#assert_proved`: fails the build unless a theorem satisfies the axiom policy; `#report_axioms`: a theorem's axioms as JSON |
 | `Ratsol/Yul/StepLemmas.lean` | One `rfl` lemma per supported opcode, unfolding EVMYulLean's `step` |
 | `Ratsol/Yul/UInt256.lean` | `simp` lemmas that evaluate `UInt256` operations on literals (comparisons, shifts, bitwise, add, sub, signed less-than), and small facts about words (`ofNat_toNat`, `toNat_lt`, `exists_ofNat`) |
 | `Ratsol/Abi/Panic.lean` | `panicData code`, the ABI encoding of the error `Panic(uint256)` that `solc`'s checks revert with (code `0x11` for arithmetic, `0x01` for `assert`), and `panic_H_return`: after `solc`'s panic writes (`mstore(0, shl(224, 0x4e487b71))`, `mstore(4, code)`), `revert(0, 0x24)` returns exactly `panicData code`, whatever memory held before |
@@ -69,6 +71,7 @@ A result counts as `PROVED` only if the theorem depends on Lean's standard axiom
 | `Ratsol/Layout/Packed.lean` | Packed storage: `Field`, a state variable's slot, byte offset and size as `solc`'s `storageLayout` gives them; `bits` and `setBits`, which read and write a range of bits of a slot word; reading a field after writing it gives the value written (`get_set_self`), and writing a field leaves every field of the slot that does not overlap it (`get_set_of_disjoint`) |
 | `Ratsol/Layout/Storage.lean` | `layout`: Solidity's rule placing state variables in storage (declaration order, packing, a slot of its own for each mapping), and its properties: no two variables share a byte (`layout_pairwise_disjoint`), each fits in its slot (`layout_fits`), no variable shares a mapping's slot (`layout_mapping_alone`) |
 | `Ratsol/Solc/StandardJson.lean` | Reads a contract from `solc`'s standard JSON output: what the AST declares (state variables, functions, getters) and what `solc` computed (`storageLayout`, `methodIdentifiers`); anything outside the subset is an error |
+| `Ratsol/Solc/Artifacts.lean` | Reads what verification needs besides the interface from a contract's entry in the same output: `irOptimized`, the creation and runtime bytecode, and the compiler version and settings `solc` records in the metadata; `keccak256Hex` for the bytecode hashes |
 | `Ratsol/Solc/CrossCheck.lean` | `check`: Lean's layout and selectors, computed from the declarations, against `solc`'s; `checkExpected`: a development's hand-written variables and selector constants against the same output |
 | `Ratsol/Yul/Exec.lean` | `yul_exec` and `yul_exec [extra lemmas]`: one `simp` call that unfolds the interpreter and state operations, calls of Yul functions included; `yul_exec_core (config := …) (disch := …) [extra lemmas]`, `yul_exec` with another `simp` configuration and discharger |
 | `Ratsol/Yul/Cst.lean`, `Lexer.lean`, `Parser.lean` | The Yul parser: `solc`'s Yul text (code blocks and the `object` notation) to a syntax tree that keeps everything the text says (see "Reading `solc`'s Yul" below) |
@@ -84,7 +87,7 @@ A result counts as `PROVED` only if the theorem depends on Lean's standard axiom
 | `Ratsol/VC/Revert.lean` | The revert data of `solc`'s `Panic(code)` and `Error("message")` (`panic_H_return`, `error_H_return`) restated for `vc_simp`, with each offset and the shifted selector as a variable and an equation as a side condition, since `vc_simp` has made them literals by then |
 | `Ratsol/VC/Mapping.lean` | Mapping slots under `MappingSlotsInjective n`: a comparison of two mapping slots is a comparison of the keys (`slot_eq_slot`), and a mapping slot is no static slot (`slot_eq_static`); `vc_mapping_simp` rewrites with them, for keys that fit in an address |
 | `Ratsol/VC/Loop.lean` | `vc_loop`: `vc_simp` with the hypotheses (and the mapping lemmas, when the context has a collision freedom hypothesis), a case split at each `if` the context does not decide, and `vc_leaf` at the end of each path: arithmetic by `vc_omega`, with addresses compared by their numbers and a returned word as the witness of a statement's `∃ res`, the mapping lemmas, and a case split on each `if` in the hypotheses (a specification's `c ? a : b`, or `solc`'s check that a `bool` argument is clean), where a case that compares two different word literals is closed; `decide` on a goal with no variable left, such as revert data compared with the bytes a statement expects (`vc_decide`); what it cannot close stays open |
-| `Ratsol/VC/Meets.lean` | `meets_goals`: `Meets interface code text` as one goal per specified function, tagged with its signature, with the statement unfolded (the specification is evaluated by the compiled code and the result checked by the kernel). `vc_meets`: those goals proved by `vc_loop`, with nothing specific to the contract; if goals are left open it fails with a report that names each function, the half of its statement that is not proved and the open path through the code, or the error its proof stopped with (out of heartbeats, the functions not tried) |
+| `Ratsol/VC/Meets.lean` | `meets_goals`: `Meets interface code text` as one goal per specified function, tagged with its signature, with the statement unfolded (the specification is evaluated by the compiled code and the result checked by the kernel). `vc_meets`: those goals proved by `vc_loop`, with nothing specific to the contract; if goals are left open it fails with a report that names each function, the half of its statement that is not proved and the open path through the code, or the error its proof stopped with (out of heartbeats, the functions not tried). With the option `ratsol.vc.jsonReport` it also logs the result of each function as a JSON object |
 | `Ratsol/VC/Unfold.lean` | `@[vc_unfold]`, the attribute an example puts on the definitions its statements are written in (a slot, a balance read from storage, a selector, a packed field), once where each is defined |
 | `Ratsol/VC/Prove.lean` | `vc_prove`: a theorem about a call written by hand, proved by symbolic execution with nothing written for the theorem. It introduces the statement's binders, turns word variables into numbers with their bound, splits on `Bool` variables, unfolds the outcomes of a call, the call itself, packed fields and the `@[vc_unfold]` definitions, reads storage as `slotWord`, adds `b ≠ a` for each hypothesis `a ≠ b` and the selector of calldata of at least 4 bytes, adds the code equations and runs `vc_loop` |
 | `test/RatsolTest/VC/` | Tests of `vc_omega` and of the simprocs on every mask the Range example uses; of `vc_loop` on small goals (split, decided condition, other goals kept, a false goal left open, a returned word or bool, an `if` in a hypothesis, a no-overflow branch condition, `solc`'s check that a `bool` argument is clean, addresses compared by their numbers), and `leaves_goal`, which checks that a proof ends without error and leaves a goal open; of the mapping lemmas and `vc_mapping_simp`; of `vc_simp` on the three ways the examples return a word and on `solc`'s `Panic` and `Error` reverts; of the steps of `vc_prove` that prepare a theorem (the selector of symbolic calldata, a packed field write as arithmetic); of `meets_goals` (the goals on Owner, a specification that does not check, a goal that is not `Meets`) and of `vc_meets`'s report when a proof runs out of heartbeats |
@@ -92,11 +95,17 @@ A result counts as `PROVED` only if the theorem depends on Lean's standard axiom
 | `Ratsol/Spec/Syntax.lean`, `Lexer.lean`, `Parser.lean` | The specification language: its syntax tree, and the parser from `.spec` text to it, with line and column in errors |
 | `Ratsol/Spec/Term.lean` | What an expression means: a number (`Term`) or a proposition (`Formula`) about the storage before and after a call, the caller, `msg.value`, the arguments and the result |
 | `Ratsol/Spec/Resolve.lean` | Names and types: state variables through the layout rule, functions through their selectors; anything outside the language is an error |
-| `Ratsol/Spec/Statement.lean` | `translate`: one theorem statement per specified function; `Meets`; `specHash` |
+| `Ratsol/Spec/Statement.lean` | `translate`: one theorem statement per specified function; `Meets` (irreducible: proofs unfold it explicitly); `specHash` |
+| `Ratsol/Spec/Verified.lean` | `Verified interface yul spec`: the runtime code the parser reads from the Yul text meets the specification text, the statement `ratsol-core` proves |
+| `Ratsol/Verify/Result.lean` | The result of a verification (status, reason, contract, compiler, hashes, theorem and axioms, each function, what is trusted) and its JSON form |
+| `Ratsol/Verify/Input.lean` | `prepare`: checks `solc`'s output and the specification and stops with `ERROR` or `UNSUPPORTED`, or returns the Yul, the interface and the hashes |
+| `Ratsol/Verify/Source.lean` | The Lean file that states and proves `Verified` for the contract |
+| `Ratsol/Verify/Run.lean` | `verify`: runs `lean --json` on that file and turns its messages into a status |
+| `Ratsol/Verify/Main.lean` | `lake exe ratsol-core` |
 | `Ratsol/Spec/Lemmas.lean` | Lemmas that turn the theorems about a dispatcher (revert data, slots after a call) into the form of a translated statement; a slot word after `sstore` (`slotWord_updateStorage`) |
 | `Ratsol/Yul/Harness.lean` | `txStateWith`: the state for one call to a contract at `contractAddr`, with any storage, caller, value and calldata; `callReverted`, `revertData`, `returnData`, `storageAfter` and `slotAfter` read the outcome |
 | `test/RatsolTest/*/Interface.lean` | Each example's state variables, the layout the kernel computes from them (the slots its proofs use), and the selector constants its proofs use |
-| `test/RatsolTest/Solc/` | Tests of the JSON reader and of the storage comparison, and `lake exe crossCheck` (`Main.lean`) |
+| `test/RatsolTest/Solc/` | Tests of the JSON reader (the interface, and the Yul, bytecode and metadata) and of the storage comparison, and `lake exe crossCheck` (`Main.lean`) |
 | `test/RatsolTest/Abi/`, `test/RatsolTest/Layout/` | Tests of type names, signatures and the layout rule, checked by the kernel |
 | `test/RatsolTest/Addresses.lean` | `alice`, `bob` and `carol`, the addresses in the concrete scenarios (the same addresses as the Foundry tests) |
 | `test/RatsolTest/Outcome.lean` | How the concrete scenarios print a revert: with its revert data, as the Foundry tests check it |
@@ -106,7 +115,7 @@ A result counts as `PROVED` only if the theorem depends on Lean's standard axiom
 | `test/RatsolTest/Owner/Scenarios.lean` | Seven concrete scenarios, the same as the Foundry tests in `ratsol-examples` |
 | `test/RatsolTest/Owner/AccessCheck.lean`, `AccessCheckAny.lean` | Proofs about the access-check fragment alone |
 | `test/RatsolTest/Owner/Dispatcher.lean` | Proofs about the whole runtime dispatcher (see below) |
-| `test/RatsolTest/Owner/VC.lean` | `owner_meets` by `vc_meets`, both statements of `Spec.lean` proved by `vc_prove`, and the report on the mutant (see below) |
+| `test/RatsolTest/Owner/VC.lean` | `owner_meets` by `vc_meets`, `owner_verified` (the Yul text meets the specification), both statements of `Spec.lean` proved by `vc_prove`, and the report on the mutant, also as JSON (see below) |
 | `test/RatsolTest/Receiver/Code.lean`, `Scenarios.lean` | Runtime Yul of the Receiver example (`receive` and `fallback`) and its mutant, and eight concrete scenarios, the same as the Foundry tests in `ratsol-examples` |
 | `test/RatsolTest/Vault/Code.lean`, `Scenarios.lean` | Runtime Yul of the Vault example and its two mutants, and ten concrete scenarios, the same as the Foundry tests in `ratsol-examples` |
 | `test/RatsolTest/Vault/Withdraw.lean`, `Deposit.lean`, `Getter.lean`, `Calldata.lean` | Proofs about Vault's whole runtime dispatcher (see below) |
@@ -120,6 +129,7 @@ A result counts as `PROVED` only if the theorem depends on Lean's standard axiom
 | `test/RatsolTest/Range/Include.lean`, `SetFrozen.lean`, `Getters.lean`, `Calldata.lean` | Proofs about Range's whole runtime dispatcher (see below) |
 | `test/RatsolTest/*/Spec.lean` | Each example's specification (a snapshot, `<Example>.spec`), its translation checked by the kernel against statements written out in the file, and the proof that each mutant does not meet it (the proof that the contract does is in `VC.lean`) (see "Specifications") |
 | `test/RatsolTest/Spec/` | Tests of the specification language, from SHA-256 to translation, and `lake exe specCheck` (`Main.lean`) |
+| `test/RatsolTest/Verify/` | Tests of `ratsol-core`'s steps: the JSON of a result, the stops of `prepare` before hashing, the interface as printed in the generated file, and the status from Lean's messages |
 | `test/RatsolTest/Diff/` | The EVMYulLean side of the differential test: Yul programs with their source text (`<yul ... >`), and `lake exe yulDiff` |
 | `difftest/` | The EVM side of the differential test (see below) |
 | `test/RatsolTest/Parser/` | Tests of each stage of the parser, and the check that it agrees with EVMYulLean's notation on the 49 differential test programs |
@@ -408,7 +418,25 @@ On the fork at `ratsol-v0.3`, 8 of the 43 programs the test had then disagreed w
 
 **Receiver example.** `solc` places `receive` and `fallback` after the selector `switch`, which has no `default`: exactly the path of those bugs. `lake exe receiverScenarios` runs the same eight scenarios as the Foundry tests in `ratsol-examples`; on `ratsol-v0.3` only 2 of them passed.
 
+## Verifying a contract
+
+`lake exe ratsol-core` is the Lean side of `ratsol verify` in [`ratsol-cli`](https://github.com/RatSOL-labs/ratsol-cli). The CLI compiles the contract once with `solc`, then runs from this repository:
+
+```bash
+lake exe ratsol-core verify --solc-output out.json --contract Owner --spec Owner.spec \
+  --work-dir work/ --output result.json [--max-heartbeats 4000000]
+```
+
+`out.json` is `solc`'s standard JSON output, unchanged. It must hold the AST and, for the contract, `irOptimized`, `storageLayout`, `evm.methodIdentifiers`, `evm.bytecode.object`, `evm.deployedBytecode.object` and `metadata`. `ratsol-core` then:
+
+1. Checks the output and the specification (`Ratsol/Verify/Input.lean`). `solc` must report no errors. The contract must be compiled by `solc` 0.8.39 via IR for Cancun, as its metadata records. Its declarations and its Yul must be in the supported subset. Lean's storage layout and selectors must agree with `solc`'s, and the specification must check against the contract's interface. Otherwise the result is `ERROR` or `UNSUPPORTED`.
+2. Hashes the specification and the Yul (SHA-256) and the creation and runtime bytecode (keccak256).
+3. Writes the Yul and the specification into `work/`, byte for byte, together with a Lean file. That file reads them with `include_str` and proves `Verified interface yul spec` (`Ratsol/Spec/Verified.lean`): the runtime code the parser reads from the Yul text meets the specification text. It proves it with `contractCode_read` (`kernel_rfl`) and `vc_meets`. Nothing from the input is written into the Lean file except as string literals, so a source unit's name cannot change what the file says.
+4. Runs `lean --json` on that file, with the Lean and the `LEAN_PATH` that `lake exe` provides. The result is `PROVED` only if Lean exits with 0 and reports no error, every function is reported proved, and the theorem depends on the standard axioms only. Otherwise it is `UNKNOWN`, with the open goals of each function. If the files cannot be written or Lean cannot be started, the result is `ERROR`.
+
+The result is written to `result.json` in the form of `schema/verify-result.v0.schema.json`. `schema/README.md` describes every field. Owner takes about 9 seconds and up to 2.3 GB of memory.
+
 ## Related repositories
 
-- [`ratsol-cli`](https://github.com/RatSOL-labs/ratsol-cli): thin Rust layer (CLI, `solc` and solver invocation, reports).
+- [`ratsol-cli`](https://github.com/RatSOL-labs/ratsol-cli): thin Rust layer (`ratsol verify`: `solc` invocation, `ratsol-core`, reports).
 - [`ratsol-examples`](https://github.com/RatSOL-labs/ratsol-examples): example contracts, specifications, and intentionally buggy variants.
