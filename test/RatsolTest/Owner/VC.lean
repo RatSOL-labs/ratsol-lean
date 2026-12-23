@@ -9,7 +9,9 @@ import Ratsol.Spec.Verified
 `ownerCode` meets `Owner.spec` by `vc_meets` alone (`owner_meets`): the tactic states the theorem of
 each function from the specification and proves it by symbolic execution, with nothing written for
 Owner. With `ownerCode_read`, it gives `owner_verified`: the Yul text `solc` produced, rather than
-the code read from it, meets the specification (`Verified`), the statement `ratsol verify` proves.
+the code read from it, meets the specification (`Verified`), the statement `ratsol verify` proves. It
+meets the specification without its `ensures` too (`owner_meets_without_ensures`): the getter must
+still return an address.
 
 The statements written out in `Spec.lean` are proved by symbolic execution too, in each direction of
 each statement (`setOwnerAuto`, `ownerGetterAuto`), by `vc_prove` alone.
@@ -85,6 +87,24 @@ theorem owner_verified : Verified interface ownerYul ownerSpec :=
   verified_of_meets ownerCode_read owner_meets
 
 #assert_proved owner_verified
+
+/-- `Owner.spec` without its `ensures`: the getter must still return an address. -/
+def ownerSpecWithoutEnsures : String := "spec Owner {
+  function setOwner(address newOwner) {
+    reverts_if msg.value != 0 || msg.sender != owner;
+  }
+
+  function owner() returns (address) {
+    reverts_if msg.value != 0;
+  }
+}
+"
+
+/-- A function that returns a value is proved with no `ensures`, too. -/
+theorem owner_meets_without_ensures : Meets interface ownerCode ownerSpecWithoutEnsures := by
+  vc_meets
+
+#assert_proved owner_meets_without_ensures
 
 -- the mutant: the report names the function, the half of its statement that fails and the path
 /--
