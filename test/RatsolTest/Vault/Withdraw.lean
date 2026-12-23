@@ -27,6 +27,9 @@ the slot Solidity's layout gives `balances[a]`. The fuel is 100.
 Control: `mutantWithdrawTooMuchWraps` proves that in `VaultBuggy` (the balance check removed),
 withdrawing more than the balance succeeds and wraps the balance around, so
 `withdrawTooMuchReverts` depends on the check in the code.
+
+Every theorem that runs the code is proved by symbolic execution alone (`vc_prove`);
+`withdrawTooMuchReverts` and `withdrawKeepsOtherBalances` follow from them.
 -/
 
 namespace RatsolTest.Vault
@@ -40,40 +43,27 @@ open EvmYul EvmYul.Yul EvmYul.Yul.Ast Ratsol.UInt256 Ratsol.Abi Ratsol.Yul Ratso
   (σ.find? (mappingSlot (.ofNat 0) (.ofNat a.val))).getD (.ofNat 0)
 
 /-- The balance of `a` after the call; `none` if the call failed. -/
-def balanceAfter (a : AccountAddress)
+@[vc_unfold] def balanceAfter (a : AccountAddress)
     (r : Except EvmYul.Yul.Exception (EvmYul.Yul.State × List EvmYul.Literal)) : Option UInt256 :=
   slotAfter (mappingSlot (.ofNat 0) (.ofNat a.val)) r
 
 /-! ## Withdrawing too much -/
 
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 4000000 in
 /-- With `msg.value = 0`, withdrawing more than the balance reverts. -/
 theorem withdrawTooMuchRevertsClean (σ : Storage) (caller : AccountAddress) (n : Nat)
     (hn : n < 2 ^ 256) (h : (balanceOf σ caller).toNat < n) :
     callReverted (callDispatcher 100 .none
       (txStateWith vaultCode σ caller ⟨0⟩ (calldataOf selWithdraw [n]))) = true := by
-  have hb : balanceOf σ caller = .ofNat (balanceOf σ caller).toNat := (ofNat_toNat _).symm
-  generalize (balanceOf σ caller).toNat = b at hb h
-  have hb256 : b % 2 ^ 256 = b := Nat.mod_eq_of_lt (by omega)
-  have h256 : n % 2 ^ 256 = n := Nat.mod_eq_of_lt hn
-  have hlt : (b < n) = True := eq_true h
-  simp only [Nat.reducePow] at h256 hb256
-  simp only [balanceOf] at hb
-  simp only [callReverted, callDispatcher, txStateWith, vaultCode, selWithdraw]
-  mapping_exec [h256, hb256, hb, hlt]
+  vc_prove
 
 #assert_proved withdrawTooMuchRevertsClean
 
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 4000000 in
 /-- `withdraw` is not payable: any `msg.value ≠ 0` reverts, whatever the amount. -/
 theorem withdrawValueReverts (σ : Storage) (caller : AccountAddress) (value : UInt256) (n : Nat)
     (hv : value ≠ UInt256.ofNat 0) :
     callReverted (callDispatcher 100 .none
       (txStateWith vaultCode σ caller value (calldataOf selWithdraw [n]))) = true := by
-  simp only [callReverted, callDispatcher, txStateWith, vaultCode, selWithdraw]
-  yul_exec [hv]
+  vc_prove
 
 #assert_proved withdrawValueReverts
 
@@ -90,8 +80,6 @@ theorem withdrawTooMuchReverts (σ : Storage) (caller : AccountAddress) (value :
 
 /-! ## Withdrawing at most the balance -/
 
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 4000000 in
 /-- Withdrawing at most the balance succeeds, and the caller's balance goes down by `n`. When the
 whole balance is withdrawn the new word is 0 and `sstore` erases the slot, which reads as 0. -/
 theorem withdrawDebits (σ : Storage) (caller : AccountAddress) (n : Nat)
@@ -99,23 +87,10 @@ theorem withdrawDebits (σ : Storage) (caller : AccountAddress) (n : Nat)
     balanceAfter caller (callDispatcher 100 .none
       (txStateWith vaultCode σ caller ⟨0⟩ (calldataOf selWithdraw [n])))
       = some (.ofNat ((balanceOf σ caller).toNat - n)) := by
-  have hb : balanceOf σ caller = .ofNat (balanceOf σ caller).toNat := (ofNat_toNat _).symm
-  have hlt' : (balanceOf σ caller).toNat < 2 ^ 256 := (balanceOf σ caller).val.isLt
-  generalize (balanceOf σ caller).toNat = b at hb h hlt' ⊢
-  have hb256 : b % 2 ^ 256 = b := Nat.mod_eq_of_lt hlt'
-  have h256 : n % 2 ^ 256 = n := Nat.mod_eq_of_lt (by omega)
-  have hlt : (b < n) = False := eq_false (by omega)
-  have hsub := sub_mod b n h hlt'
-  simp only [Nat.reducePow] at h256 hb256 hsub
-  simp only [balanceOf] at hb
-  simp only [balanceAfter, slotAfter, storageAfter, callDispatcher, txStateWith, vaultCode, selWithdraw]
-  mapping_exec [h256, hb256, hb, hlt, hsub]
-  exact Account.getD_find?_updateStorage _ _ _
+  vc_prove
 
 #assert_proved withdrawDebits
 
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 4000000 in
 /-- Withdrawing at most the balance leaves every slot other than the caller's balance as it was. No
 assumption about keccak256 is needed. -/
 theorem withdrawKeepsOtherSlots (σ : Storage) (caller : AccountAddress) (n : Nat) (k : UInt256)
@@ -123,17 +98,7 @@ theorem withdrawKeepsOtherSlots (σ : Storage) (caller : AccountAddress) (n : Na
     slotAfter k (callDispatcher 100 .none
       (txStateWith vaultCode σ caller ⟨0⟩ (calldataOf selWithdraw [n])))
       = some ((σ.find? k).getD (.ofNat 0)) := by
-  have hb : balanceOf σ caller = .ofNat (balanceOf σ caller).toNat := (ofNat_toNat _).symm
-  have hlt' : (balanceOf σ caller).toNat < 2 ^ 256 := (balanceOf σ caller).val.isLt
-  generalize (balanceOf σ caller).toNat = b at hb h hlt'
-  have hb256 : b % 2 ^ 256 = b := Nat.mod_eq_of_lt hlt'
-  have h256 : n % 2 ^ 256 = n := Nat.mod_eq_of_lt (by omega)
-  have hlt : (b < n) = False := eq_false (by omega)
-  simp only [Nat.reducePow] at h256 hb256
-  simp only [balanceOf] at hb
-  simp only [slotAfter, storageAfter, callDispatcher, txStateWith, vaultCode, selWithdraw]
-  mapping_exec [h256, hb256, hb, hlt]
-  rw [Account.find?_updateStorage_of_ne _ _ hk]
+  vc_prove
 
 #assert_proved withdrawKeepsOtherSlots
 
@@ -156,8 +121,6 @@ example : ∃ f, SlotsInjective f 1 := slotsInjective_satisfiable 1 (by decide)
 
 /-! ## Control: the mutant -/
 
-set_option maxRecDepth 200000 in
-set_option maxHeartbeats 4000000 in
 /-- In `VaultBuggy`, withdrawing more than the balance succeeds and the balance wraps around to
 `b + 2^256 - n`. -/
 theorem mutantWithdrawTooMuchWraps (σ : Storage) (caller : AccountAddress) (n : Nat)
@@ -165,17 +128,7 @@ theorem mutantWithdrawTooMuchWraps (σ : Storage) (caller : AccountAddress) (n :
     balanceAfter caller (callDispatcher 100 .none
       (txStateWith vaultBuggyCode σ caller ⟨0⟩ (calldataOf selWithdraw [n])))
       = some (.ofNat ((balanceOf σ caller).toNat + 2 ^ 256 - n)) := by
-  have hb : balanceOf σ caller = .ofNat (balanceOf σ caller).toNat := (ofNat_toNat _).symm
-  generalize (balanceOf σ caller).toNat = b at hb h ⊢
-  have hb256 : b % 2 ^ 256 = b := Nat.mod_eq_of_lt (by omega)
-  have h256 : n % 2 ^ 256 = n := Nat.mod_eq_of_lt hn
-  have hwrap : (b + (2 ^ 256 - n)) % 2 ^ 256 = b + 2 ^ 256 - n := by omega
-  simp only [Nat.reducePow] at h256 hb256 hwrap ⊢
-  simp only [balanceOf] at hb
-  simp only [balanceAfter, slotAfter, storageAfter, callDispatcher, txStateWith, vaultBuggyCode,
-    selWithdraw]
-  mapping_exec [h256, hb256, hb, hwrap]
-  exact Account.getD_find?_updateStorage _ _ _
+  vc_prove
 
 #assert_proved mutantWithdrawTooMuchWraps
 
