@@ -107,22 +107,27 @@ structure Options where
   workDir : System.FilePath
   maxHeartbeats : Nat := 4000000
 
-/-- Verifies contract `name` of `solc`'s output `outText` against the specification `spec`. -/
+/-- Verifies contract `name` of `solc`'s output `outText` against the specification `spec`. A
+    failure to write the files or to run Lean is an `ERROR` result, with what was learned before. -/
 def verify (outText name spec : String) (o : Options) : IO Result := do
   match prepare outText name spec with
   | .error r => return r
   | .ok p =>
+    let failed (reason : String) : Result :=
+      { status := .error, reason := some reason, contract := some (p.source, p.name),
+        compiler := p.compiler, hashes := p.hashes }
     let some sysroot ← IO.getEnv "LEAN_SYSROOT"
-      | return { status := .error, contract := some (p.source, p.name), compiler := p.compiler,
-                 hashes := p.hashes,
-                 reason := "LEAN_SYSROOT is not set: run ratsol-core with `lake exe ratsol-core` \
-                   from ratsol-lean, so that it finds Lean and the Ratsol library" }
-    IO.FS.writeFile (o.workDir / yulFile) p.yul
-    IO.FS.writeFile (o.workDir / specFile) p.spec
-    let file := o.workDir / "Verify.lean"
-    IO.FS.writeFile file (source p o.maxHeartbeats)
-    let lean := System.FilePath.mk sysroot / "bin" / "lean"
-    let out ← IO.Process.output { cmd := lean.toString, args := #["--json", file.toString] }
-    return interpret p (readMessages out.exitCode out.stdout out.stderr)
+      | return failed "LEAN_SYSROOT is not set: run ratsol-core with `lake exe ratsol-core` from \
+          ratsol-lean, so that it finds Lean and the Ratsol library"
+    try
+      IO.FS.writeFile (o.workDir / yulFile) p.yul
+      IO.FS.writeFile (o.workDir / specFile) p.spec
+      let file := o.workDir / "Verify.lean"
+      IO.FS.writeFile file (source p o.maxHeartbeats)
+      let lean := System.FilePath.mk sysroot / "bin" / "lean"
+      let out ← IO.Process.output { cmd := lean.toString, args := #["--json", file.toString] }
+      return interpret p (readMessages out.exitCode out.stdout out.stderr)
+    catch e =>
+      return failed s!"cannot write the Lean file to {o.workDir} or run Lean on it: {e}"
 
 end Ratsol.Verify
