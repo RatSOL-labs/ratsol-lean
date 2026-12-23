@@ -5,7 +5,8 @@ import Ratsol.VC.Prove
 
 `vc_prove` itself is tested by the theorems of the examples it proves. These are the steps before
 `vc_loop`: a word variable becomes a number with its bound, a `Bool` variable is split into its two
-values, and a hypothesis `a ≠ b` is also given as `b ≠ a`.
+values, a hypothesis `a ≠ b` is also given as `b ≠ a`, and calldata of at least 4 bytes gets the
+selector the dispatcher reads from it.
 -/
 
 namespace RatsolTest.VC
@@ -32,5 +33,19 @@ example (f g : Bool) : f.toNat + g.toNat ≤ 2 := by
 example (a b : Nat) (h : a ≠ b) : ¬b = a := by
   vc_ne_symm
   exact h_symm
+
+-- calldata of at least 4 bytes: the selector the dispatcher reads is `selectorOf cd`
+example (cd : ByteArray) (h : 4 ≤ cd.size) : True := by
+  vc_calldata_selectors
+  have : _ = EvmYul.UInt256.ofNat (Ratsol.Abi.selectorOf cd) := cd_selector
+  trivial
+
+-- not for calldata that may be shorter
+set_option linter.unusedTactic false in
+set_option linter.unusedVariables false in
+example (cd : ByteArray) : True := by
+  vc_calldata_selectors
+  fail_if_success have := cd_selector
+  trivial
 
 end RatsolTest.VC
