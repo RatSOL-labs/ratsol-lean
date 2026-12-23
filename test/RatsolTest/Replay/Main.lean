@@ -144,23 +144,23 @@ def main : IO UInt32 := do
         [("v0", 0), ("v1", 0), ("v2", 0), ("v3", 1)],
       "violated: not reverted"⟩,
     ⟨"VaultBuggy withdraw, solver", vaultBuggyCode, vault, "withdraw(uint256)",
-      model (.mk "" "v0" "v1" [some "v2"] [(.entry 0 "v4", "v5")] [])
+      model (.mk "" "v0" "v1" [some "v2"] [(.entry 0 ["v4"], "v5")] [])
         [("v0", 0), ("v1", 0), ("v2", 1), ("v4", 0), ("v5", 0)],
       "violated: not reverted"⟩,
     ⟨"VaultUncheckedDeposit deposit, solver", vaultUncheckedDepositCode, vault, "deposit()",
-      model (.mk "" "v0" "v1" [] [(.entry 0 "v3", "v4")] [])
+      model (.mk "" "v0" "v1" [] [(.entry 0 ["v3"], "v4")] [])
         [("v0", 0), ("v1", max), ("v3", 0), ("v4", 1)],
       "violated: not reverted"⟩,
     ⟨"TallyBuggy add, solver", tallyBuggyCode, tally, "add(uint256)",
       model (.mk "" "v0" "v1" [some "v2"]
-          [(.entry 0 "v4", "v5"), (.slot 1, "v6"), (.slot 2, "v7"), (.entry 0 "v10", "v11")]
+          [(.entry 0 ["v4"], "v5"), (.slot 1, "v6"), (.slot 2, "v7"), (.entry 0 ["v10"], "v11")]
           ["v8"])
         [("v0", 0), ("v1", 0), ("v2", 1), ("v4", 0), ("v5", 0), ("v6", 0), ("v7", 0),
           ("v10", 2 ^ 160), ("v11", 0), ("v8", 2 ^ 160)],
       "violated: ensures fails"⟩,
     ⟨"TokenBuggy transfer, solver", tokenBuggyCode, token, "transfer(address,uint256)",
       model (.mk "" "v0" "v1" [some "v2", some "v3"]
-          [(.entry 0 "v5", "v6"), (.entry 0 "v8", "v9"), (.entry 0 "v12", "v13")] ["v10"])
+          [(.entry 0 ["v5"], "v6"), (.entry 0 ["v8"], "v9"), (.entry 0 ["v12"], "v13")] ["v10"])
         [("v0", 0), ("v1", 0), ("v2", 0), ("v3", 1), ("v5", 0), ("v6", 1), ("v8", 0),
           ("v9", 1), ("v12", 2 ^ 160), ("v13", 0), ("v10", 2 ^ 160)],
       "violated: ensures fails"⟩,

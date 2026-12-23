@@ -9,8 +9,8 @@ conclusion would describe a call that may be a counterexample. `query` writes th
 script for a solver, on mathematical integers with the bounds of the values written out (`x < 2^256`
 for a word, `x < 2^160` for an address), and names the constants a model must give values to: the
 caller, `msg.value`, the arguments, the words of the storage before the call that the goal reads (by
-slot, or by mapping entry with the constant of its key) and witnesses for a `forall` in the
-conclusion.
+slot, or by mapping entry with the constants of its keys: one, or more for a mapping inside a
+mapping) and witnesses for a `forall` in the conclusion.
 
 Nothing here is trusted. A model is only a candidate: the program that reads it builds the call
 from the named constants and replays it on the semantics (`Ratsol.Replay.replay`), which decides
@@ -45,8 +45,10 @@ open Lean Meta
 inductive Place where
   /-- The slot `n`. -/
   | slot (n : Nat)
-  /-- The entry of the mapping at slot `p` whose key is the constant `key`. -/
-  | entry (p : Nat) (key : String)
+  /-- An entry of the mapping at slot `p`, whose keys are the constants `keys`, the outermost
+      first: one key for an entry of the mapping itself, more for an entry of a mapping inside it
+      (`m[k₁][k₂]` has the keys `k₁` and `k₂`). -/
+  | entry (p : Nat) (keys : List String)
   deriving Repr, DecidableEq
 
 /-- An SMT query for one open goal, and what the constants of its models stand for. -/
@@ -285,6 +287,17 @@ partial def wordE (e : Expr) : M String := do
   | (``Ratsol.Layout.mappingSlot, #[p, k]) => mappingSlotE e p k
   | _ => atom e "Int" true (some two256)
 
+/-- The literal slot of the mapping and the keys, the outermost first, if `k` is the slot of an
+    entry of a mapping at a literal slot, or of a mapping inside it: `mappingSlot (ofNat p) k₁`,
+    `mappingSlot (mappingSlot (ofNat p) k₁) k₂`, and so on. -/
+partial def entryPath? (k : Expr) : MetaM (Option (Nat × List Expr)) := do
+  match k.consumeMData.getAppFnArgs with
+  | (``Ratsol.Layout.mappingSlot, #[p, key]) =>
+    match p.consumeMData.getAppFnArgs with
+    | (``EvmYul.UInt256.ofNat, #[t]) => return (← natLit? t).map fun n => (n % two256, [key])
+    | _ => return (← entryPath? p).map fun (n, keys) => (n, keys ++ [key])
+  | _ => return none
+
 /-- `mappingSlot p k`: the constant of an application of `ms`, the uninterpreted slot function. -/
 partial def mappingSlotE (e p k : Expr) : M String := do
   if let some c := (← get).atoms[e]? then return c
@@ -297,8 +310,8 @@ partial def mappingSlotE (e p k : Expr) : M String := do
   return m
 
 /-- `slotWord σ k`: if `σ` is the storage before the call, a read of it, the application of `sw`,
-    the uninterpreted storage, to the slot; its place is recorded if it is a literal slot or the
-    entry of a mapping at a literal slot. -/
+    the uninterpreted storage, to the slot; its place is recorded if it is a literal slot or an
+    entry of a mapping at a literal slot (`entryPath?`). -/
 partial def slotRead (e σ k : Expr) : M String := do
   let isPre := match σ.consumeMData, (← get).storage with
     | .fvar fv, some pre => fv == pre
@@ -308,17 +321,15 @@ partial def slotRead (e σ k : Expr) : M String := do
   let slot ← wordE k
   let place? : Option Place ← match k.consumeMData.getAppFnArgs with
     | (``EvmYul.UInt256.ofNat, #[t]) => pure ((← natLit? t).map fun n => .slot (n % two256))
-    | (``Ratsol.Layout.mappingSlot, #[p, key]) =>
-      match p.consumeMData.getAppFnArgs with
-      | (``EvmYul.UInt256.ofNat, #[t]) =>
-        match ← natLit? t with
-        | some p =>
-          let keyC ← fresh "Int" true (some two256)
-          assertSmt s!"(= {keyC} {← wordE key})"
-          pure (some (.entry (p % two256) keyC))
-        | none => pure none
-      | _ => pure none
-    | _ => pure none
+    | _ =>
+      match ← entryPath? k with
+      | some (p, keys) =>
+        let keyCs ← keys.mapM fun key => do
+          let c ← fresh "Int" true (some two256)
+          assertSmt s!"(= {c} {← wordE key})"
+          pure c
+        pure (some (.entry p keyCs))
+      | none => pure none
   let w ← fresh "Int" true (some two256)
   modify fun s => { s with atoms := s.atoms.insert e w, usesSw := true }
   assertSmt s!"(= {w} (sw {slot}))"
@@ -519,7 +530,7 @@ def query (g : MVarId) (roles : Roles) : MetaM Query := g.withContext do
   let named := ([caller, value] ++ args).filterMap id ++
     (s.reads.toList.flatMap fun (p, w) => match p with
       | .slot _ => [w]
-      | .entry _ k => [k, w]) ++ s.witnesses.toList
+      | .entry _ keys => keys ++ [w]) ++ s.witnesses.toList
   let named := named.eraseDups
   let header := #["(set-logic ALL)", "(set-option :produce-models true)"] ++
     (if s.usesSw then #["(declare-fun sw (Int) Int)"] else #[]) ++
@@ -532,7 +543,8 @@ def query (g : MVarId) (roles : Roles) : MetaM Query := g.withContext do
 
 def Place.toJson : Place × String → Json
   | (.slot n, w) => .mkObj [("slot", n), ("word", w)]
-  | (.entry p k, w) => .mkObj [("mapping", p), ("key", k), ("word", w)]
+  | (.entry p keys, w) =>
+    .mkObj [("mapping", p), ("keys", .arr (keys.map Json.str).toArray), ("word", w)]
 
 def Query.toJson (q : Query) : Json :=
   let opt : Option String → Json := fun | some c => .str c | none => .null
@@ -546,7 +558,8 @@ def Place.fromJson? (j : Json) : Except String (Place × String) := do
   match j.getObjValAs? Nat "slot" with
   | .ok n => return (.slot n, word)
   | .error _ =>
-    return (.entry (← j.getObjValAs? Nat "mapping") (← j.getObjValAs? String "key"), word)
+    let keys ← (← j.getObjVal? "keys" >>= (·.getArr?)).toList.mapM (·.getStr?)
+    return (.entry (← j.getObjValAs? Nat "mapping") keys, word)
 
 /-- The query `Query.toJson` wrote. -/
 def Query.fromJson? (j : Json) : Except String Query := do
