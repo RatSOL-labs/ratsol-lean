@@ -60,4 +60,4 @@ For an `open` function, `open` lists each half of its statement that is not prov
 
 ### `trusted`
 
-`trusted` lists what a `PROVED` result relies on without proof: the specification itself, the pinned semantics, the parser and the translation of specifications, the ABI and storage layout rules, the Lean kernel, the keccak256 hypothesis, the absence of gas, and `solc`'s translation of Yul into bytecode.
+`trusted` lists what a `PROVED` result relies on without proof: the specification itself, the pinned semantics, the parser and the translation of specifications, the ABI and storage layout rules, `ratsol-core` itself, the Lean kernel, the keccak256 hypothesis, the absence of gas, `solc`'s translation of Yul into bytecode, and that the Yul and the bytecode come from one `solc` run.
