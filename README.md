@@ -233,6 +233,21 @@ By symbolic execution (`test/RatsolTest/Range/VC.lean`), `range_meets` is `by vc
 
 Limits: as for Vault (fixed fuel, well-formed calldata, Yul from a snapshot of one pinned `solc` version). The layout of the four fields comes from the layout rule, which `lake exe crossCheck` compares with `solc`'s `storageLayout` (see below), and the getter theorems tie it to what the contract reports. The constructor is not covered.
 
+### Proof time: hand-written proofs and `vc_prove`
+
+The theorems above were first proved by hand: each proof ran `yul_exec` with the lemmas its path needed and closed the goal with its own steps. They are now proved by `vc_prove`, with nothing written for each theorem. The table compares the files that hold them (`AccessCheck*.lean` and `Dispatcher.lean` for Owner; `Withdraw.lean`, `Deposit.lean`, `Getter.lean` and `Calldata.lean` for Vault; `Functions.lean`, `Add.lean`, `Getters.lean` and `Calldata.lean` for Tally; `Transfer.lean`, `Getters.lean` and `Calldata.lean` for Token; `Include.lean`, `SetFrozen.lean`, `Fields.lean`, `Getters.lean` and `Calldata.lean` for Range) at commit `4abbe8e`, before the symbolic execution tactics of `Ratsol/VC/` were added, when every proof was written by hand, and today. Each file was checked alone with `lake env lean`, one after the other, at the lowest priority (`nice -n 19`), on a 10-core machine shared with other work: the load average was 5.2 to 10.4 for the first run and 3.3 to 6.4 for the second, so the numbers are rough.
+
+| Example | Time before | Time now | Lines before | Lines now |
+|---|---|---|---|---|
+| Owner | 10.9 s | 8.7 s | 471 | 307 |
+| Vault | 9.5 s | 15.9 s | 496 | 344 |
+| Tally | 20.1 s | 98.6 s | 636 | 373 |
+| Token | 21.1 s | 87.7 s | 568 | 329 |
+| Range | 15.2 s | 64.9 s | 947 | 562 |
+| Total | 76.8 s | 275.8 s | 3118 | 1915 |
+
+The proofs are shorter but slower to check. Most of the extra time is in three files, whose theorems follow `add`, `transfer` and `include` to their end: `Add.lean` (from 13.1 s to 90.6 s), `Transfer.lean` (17.0 s to 83.3 s) and `Include.lean` (5.1 s to 46.5 s). Where the time goes inside `vc_prove` has not been measured yet. A hand-written proof passed `yul_exec` only the lemmas its path needed and named the facts that close each goal, while `vc_prove` uses the same set of lemmas on every path and finds the closing facts itself, so it is expected to be slower.
+
 ### Assumption: keccak256
 
 The semantics computes keccak256 with a C function that is opaque to the Lean kernel, so a proof knows nothing about its values. Proofs that need different keys to have different slots state what they assume as an explicit hypothesis, `MappingSlotsInjective n` (`Ratsol/Layout/Mapping.lean`): for address keys and mappings at slots below `n`, different (slot, key) pairs give different slots, and none of them is below `n`. No axiom is added, so the axiom policy is unchanged, and every theorem that relies on the assumption says so in its statement.
