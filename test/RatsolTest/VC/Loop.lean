@@ -5,8 +5,8 @@ import Ratsol.VC.Loop
 
 An `if` on an outcome whose condition the context does not decide is split on; one the context
 decides is not; other goals are left as they were. `vc_leaf` takes a returned word as the witness of
-the statement's `∃ res`, and splits on the `if`s in the hypotheses. `leaves_goal` is used here to
-check that a proof ends without error and leaves a goal open.
+the statement's `∃ res`, splits on the `if`s in the hypotheses, and decides a goal with no variable.
+`leaves_goal` is used here to check that a proof ends without error and leaves a goal open.
 -/
 
 namespace RatsolTest.VC
@@ -123,6 +123,16 @@ example : True := by
       = (EvmYul.UInt256.ofNat res).toByteArray ∧ (res : Int) = x) by
     intro x
     first | vc_leaf | skip
+  trivial
+
+-- a goal with no variable left, such as revert data compared with the bytes a statement expects,
+-- is decided
+example : Ratsol.Abi.panicData 17 = Ratsol.Abi.panicData Ratsol.Abi.panicOverflow := by
+  vc_leaf
+
+-- `vc_decide` does not try a goal that mentions a variable
+example : True := by
+  fail_if_success have : ∀ x : Nat, x + 0 = x := fun x => by vc_decide
   trivial
 
 end RatsolTest.VC
