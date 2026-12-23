@@ -107,4 +107,17 @@ theorem mload_fst_eq (ms : MachineState) (p : UInt256) (hs : p.toNat < ms.memory
   unfold MachineState.lookupMemory
   rw [ite_eq_right (not_or.mpr ⟨by omega, hw⟩)]
 
+/-- `mstore(0, v)` on memory that starts with a word replaces it. -/
+theorem write_word_head (src b c : ByteArray) (hs : src.size = 32) (hb : b.size = 32) :
+    src.write 0 (b ++ c) 0 32 = src ++ c := by
+  have h := write_inside src .empty b c 0 hs rfl hb
+  simpa only [ByteArray.empty_append] using h
+
+/-- `mstore(32, v)` on memory that starts with two words replaces the second. -/
+theorem write_word_second (src a b c : ByteArray) (hs : src.size = 32) (ha : a.size = 32)
+    (hb : b.size = 32) :
+    src.write 0 (a ++ (b ++ c)) 32 32 = a ++ (src ++ c) := by
+  have h := write_inside src a b c 32 hs ha hb
+  simpa only [ByteArray.append_assoc] using h
+
 end Ratsol.Yul
