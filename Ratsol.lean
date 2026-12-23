@@ -49,3 +49,4 @@ import Ratsol.Verify.Result
 import Ratsol.Verify.Input
 import Ratsol.Verify.Source
 import Ratsol.Verify.Run
+import Ratsol.Verify.Model
