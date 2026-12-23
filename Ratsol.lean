@@ -42,3 +42,4 @@ import Ratsol.VC.Loop
 import Ratsol.VC.Meets
 import Ratsol.VC.Unfold
 import Ratsol.VC.Prove
+import Ratsol.Verify.Result
