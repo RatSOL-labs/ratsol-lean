@@ -21,7 +21,9 @@ violates its contract's specification on that call, in the expected way. The sam
 correct contract must not be a violation. A few more calls check the other verdicts: a call the
 statement is not about, and one on which a `forall` cannot be decided. Then, for every mutant, the
 model cvc5 gave for a query of one of its open goals (`Ratsol.VC.Smt.query`) is read into a call
-(`Ratsol.Verify.counterexample`), and the replay must confirm it too.
+(`Ratsol.Verify.counterexample`), and the replay must confirm it too. Last, a model's entry of a
+mapping inside a mapping must be read as the entry of the inner mapping at the slot keccak256 gives
+for it.
 
 Each specification is read from its snapshot, `test/RatsolTest/<Contract>/<Contract>.spec`, and
 checked against the contract's interface, so run this from the root of ratsol-lean. Exits non-zero
@@ -173,7 +175,17 @@ def main : IO UInt32 := do
   for k in cases do
     unless ← runCase k do failures := failures + 1
   IO.println s!"{cases.length - failures}/{cases.length} replays as expected"
-  return if failures == 0 then 0 else 1
+  -- `m[5][6] = 9` for the mapping `m` at slot 0: the entry for 6 of the mapping at the slot of
+  -- `m[5]`, with 5 a value for `forall` to try
+  let nested := model (.mk "" "v0" "v1" [] [(.entry 0 ["v2", "v3"], "v4")] [])
+    [("v2", 5), ("v3", 6), ("v4", 9)]
+  let inner := Ratsol.Layout.mappingSlot (.ofNat 0) (.ofNat 5)
+  let nestedOk := nested.witnesses == [5] &&
+    nested.storage.map (fun (p, w) => (p.key, w)) ==
+      [(Ratsol.Layout.mappingSlot inner (.ofNat 6), 9)] &&
+    Ratsol.Verify.innerSlot 0 [5] == inner.toNat
+  IO.println s!"{if nestedOk then "PASS" else "FAIL"} a nested mapping's entry, from a model"
+  return if failures == 0 && nestedOk then 0 else 1
 
 end RatsolTest.Replay.Main
 
