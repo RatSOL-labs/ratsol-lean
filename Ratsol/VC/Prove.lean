@@ -18,7 +18,8 @@ into that form and runs it, with nothing written for the theorem itself:
    leaves it in;
 3. adds `b ≠ a` for each hypothesis `a ≠ b` (`vc_ne_symm`), the code equations, and runs `vc_loop`.
 
-What `vc_loop` cannot close is left open, so the proof fails with it.
+What `vc_loop` cannot close is left open, without the code equations, so the proof fails with goals
+that show only the path to them: the hypotheses and the branch conditions (`vc_0`, `vc_1`, …).
 -/
 
 namespace Ratsol.VC
@@ -81,6 +82,7 @@ macro_rules | `(tactic| vc_prove) => `(tactic| (
     Bool.toNat_true] at *
   all_goals vc_ne_symm
   all_goals add_code_eqns
-  all_goals vc_loop))
+  all_goals vc_loop
+  all_goals clear_code_eqns))
 
 end Ratsol.VC
