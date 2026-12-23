@@ -14,9 +14,10 @@ into that form and runs it, with nothing written for the theorem itself:
 2. unfolds, in the goal and the hypotheses, the definitions tagged `@[vc_unfold]` (those the
    example writes its statements in), the outcomes of a call (`revertData`, `returnData`,
    `slotAfter`, `storageAfter`, `callReverted`), the call itself (`call`, `callDispatcher`,
-   `txStateWith`) and packed fields (`Field.get`, `bits`), and reads storage as `slotWord`, the form
-   `vc_simp` leaves it in;
-3. adds `b ≠ a` for each hypothesis `a ≠ b` (`vc_ne_symm`), the code equations, and runs `vc_loop`.
+   `txStateWith`) and packed fields (`Field.get`, `bits`, `Field.set`, `setBits`: arithmetic that
+   `vc_omega` reads), and reads storage as `slotWord`, the form `vc_simp` leaves it in;
+3. adds `b ≠ a` for each hypothesis `a ≠ b` (`vc_ne_symm`), the selector of symbolic calldata
+   (`vc_calldata_selectors`), the code equations, and runs `vc_loop`.
 
 What `vc_loop` cannot close is left open, without the code equations, so the proof fails with goals
 that show only the path to them: the hypotheses and the branch conditions (`vc_0`, `vc_1`, …).
@@ -69,6 +70,23 @@ elab "vc_ne_symm" : tactic => liftMetaTactic fun g => g.withContext do
     g := g'
   return [g]
 
+/-- For each calldata `cd` of the context that has at least 4 bytes (by `omega`), adds that the
+    selector the dispatcher reads is `selectorOf cd` (`selector_eq`), and `List.find?_cons`, so that
+    `vc_loop` compares that selector with each case of the switch in turn. Calldata built from a
+    selector (`calldataOf`) needs neither: `vc_simp` reads its selector as a number. -/
+elab "vc_calldata_selectors" : tactic => do
+  let names ← withMainContext do
+    let mut out := #[]
+    for d in ← getLCtx do
+      if d.isImplementationDetail then continue
+      if (← instantiateMVars d.type).isConstOf ``ByteArray then out := out.push d.userName
+    return out
+  for n in names do
+    let h := mkIdent (n.appendAfter "_selector")
+    evalTactic (← `(tactic| try (
+      have $h:ident := Ratsol.Abi.selector_eq $(mkIdent n) (by omega)
+      have hfind_cons := @List.find?_cons.{0})))
+
 /-- Proves a theorem about a call by symbolic execution (see the module docstring). -/
 syntax "vc_prove" : tactic
 macro_rules | `(tactic| vc_prove) => `(tactic| (
@@ -78,10 +96,12 @@ macro_rules | `(tactic| vc_prove) => `(tactic| (
   all_goals try simp (config := { zetaDelta := true, implicitDefEqProofs := false }) only [vc_unfold,
     Ratsol.Yul.revertData, Ratsol.Yul.returnData, Ratsol.Yul.slotAfter, Ratsol.Yul.storageAfter,
     Ratsol.Yul.callReverted, Ratsol.Spec.call, EvmYul.Yul.callDispatcher, Ratsol.Yul.txStateWith,
-    Ratsol.Layout.Field.get, Ratsol.Layout.bits, Ratsol.Spec.getD_find?_eq_slotWord,
+    Ratsol.Layout.Field.get, Ratsol.Layout.bits, Ratsol.Layout.Field.set, Ratsol.Layout.setBits,
+    Ratsol.Spec.getD_find?_eq_slotWord,
     Ratsol.UInt256.toNat_ofNat, Nat.reducePow, Ratsol.VC.slotWord_mod, Bool.toNat_false,
     Bool.toNat_true] at *
   all_goals vc_ne_symm
+  all_goals vc_calldata_selectors
   all_goals add_code_eqns
   all_goals vc_loop
   all_goals clear_code_eqns))

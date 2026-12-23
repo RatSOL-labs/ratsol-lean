@@ -6,6 +6,7 @@ import RatsolTest.Owner.AccessCheck
 Generalises `accessCheckReverts`: the storage `σ` is arbitrary, so the owner is whatever address is
 stored in the low 160 bits of slot 0 (any upper bits allowed), and the caller is any address.
 In this fragment `sload(0)` simply becomes the term `(σ.find? 0).getD 0`, which stays symbolic.
+Both theorems are proved by symbolic execution alone (`vc_prove`).
 
 The concrete theorems `accessCheckReverts` (owner = alice, any caller number) and `ownerPasses` are
 corollaries. The proofs for the whole dispatcher are in `RatsolTest.Owner.Dispatcher`.
@@ -23,63 +24,18 @@ abbrev addrMask : UInt256 := UInt256.ofNat 0xfffffffffffffffffffffffffffffffffff
 @[vc_unfold] def storedOwner (σ : Storage) : AccountAddress :=
   AccountAddress.ofUInt256 (UInt256.land ((σ.find? (UInt256.ofNat 0)).getD (UInt256.ofNat 0)) addrMask)
 
-/-- `iszero(eq(caller, owner))` is non-zero when the caller is not the owner, for any owner word `w`. -/
-theorem checkFiresAny (a : AccountAddress) (w : UInt256)
-    (h : a ≠ AccountAddress.ofUInt256 w) :
-    ¬ (((UInt256.ofNat a.val).eq w).isZero = UInt256.ofNat 0) := by
-  have hne : UInt256.ofNat a.val ≠ w := by
-    intro e; apply h; rw [← ofUInt256_val a, e]
-  simp [UInt256.eq, UInt256.isZero, hne]
-  decide
-
-set_option maxRecDepth 100000 in
 theorem accessCheckRevertsAny (σ : Storage) (caller : AccountAddress) (value : UInt256)
     (calldata : ByteArray) (hne : caller ≠ storedOwner σ) :
     reverted (exec 50 accessCheck .none (txStateWith ownerCode σ caller value calldata)) = true := by
-  simp only [reverted, accessCheck, txStateWith]
-  yul_exec
-  simp [checkFiresAny _ _ hne]
+  vc_prove
 
 #assert_proved accessCheckRevertsAny
 
 /-! ## Control: the owner passes, for any storage -/
 
-theorem addrMask_val : addrMask.val.val = 2 ^ 160 - 1 := rfl
-
-/-- A masked word fits in 160 bits. -/
-theorem masked_lt (w : UInt256) : (UInt256.land w addrMask).val.val < 2 ^ 160 := by
-  rw [Ratsol.UInt256.land_val, addrMask_val]
-  exact Nat.and_lt_two_pow _ (by omega)
-
-/-- A word below `2^160` survives the round trip through `AccountAddress`. -/
-theorem roundtrip (x : UInt256) (hx : x.val.val < 2 ^ 160) :
-    UInt256.ofNat (AccountAddress.ofUInt256 x).val = x := by
-  have hA : AccountAddress.size = 2 ^ 160 := by decide
-  cases x with
-  | mk v =>
-    simp only [AccountAddress.ofUInt256, UInt256.ofNat, Id.run, Fin.ofNat, UInt256.mk.injEq]
-    apply Fin.ext
-    simp only at hx ⊢
-    rw [hA, Nat.mod_eq_of_lt hx, Nat.mod_eq_of_lt hx]
-    exact Nat.mod_eq_of_lt v.isLt
-
-theorem masked_roundtrip (w : UInt256) :
-    UInt256.ofNat (AccountAddress.ofUInt256 (UInt256.land w addrMask)).val = UInt256.land w addrMask :=
-  roundtrip _ (masked_lt w)
-
-theorem checkPassesAny (w : UInt256) :
-    ((UInt256.ofNat (AccountAddress.ofUInt256 (UInt256.land w addrMask)).val).eq
-      (UInt256.land w addrMask)).isZero = UInt256.ofNat 0 := by
-  rw [masked_roundtrip]
-  simp [UInt256.eq, UInt256.isZero]
-  decide
-
-set_option maxRecDepth 100000 in
 theorem ownerPassesAny (σ : Storage) (value : UInt256) (calldata : ByteArray) :
     reverted (exec 50 accessCheck .none (txStateWith ownerCode σ (storedOwner σ) value calldata)) = false := by
-  simp only [reverted, accessCheck, txStateWith, storedOwner]
-  yul_exec
-  simp [checkPassesAny]
+  vc_prove
 
 #assert_proved ownerPassesAny
 

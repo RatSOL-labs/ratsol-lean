@@ -14,9 +14,6 @@ For a call with one argument, the lemmas below give what the Yul dispatcher read
 
 For any calldata of at least 4 bytes, `selector_eq` gives `shr(224, calldataload(0))` as
 `selectorOf`, its first 4 bytes.
-
-For an `address` argument, `and_addr_mod` and `and_addr_of_lt` give the result of `solc`'s cleanliness
-check, which masks the word to 160 bits.
 -/
 
 namespace Ratsol.Abi
@@ -247,24 +244,5 @@ theorem selectorOf_calldataOf (sel : Nat) (args : List Nat) :
     (uInt256OfByteArray ((calldataOf sel args).readBytes 0 32)).shiftRight (UInt256.ofNat 224)
       = UInt256.ofNat (sel % 2 ^ 32) := by
   rw [selector_eq _ (by simp [calldataOf, ByteArray.size]), selectorOf_calldataOf]
-
-/-! ## Address arguments
-
-`solc` checks that an `address` argument is clean: `_2 := and(value, sub(shl(160, 1), 1))`, then
-`if iszero(eq(value, _2)) { revert(0, 0) }`. `yul_exec` evaluates powers of two to numerals before these
-facts can be used, so proofs restate them with `simp only [Nat.reducePow] at ...`. -/
-
-/-- Masking an argument word to 160 bits. -/
-theorem and_addr_mod (n : Nat) :
-    (n &&& 0xffffffffffffffffffffffffffffffffffffffff) % 2 ^ 256 = n % 2 ^ 160 := by
-  rw [show (0xffffffffffffffffffffffffffffffffffffffff : Nat) = 2 ^ 160 - 1 by decide,
-    Nat.and_two_pow_sub_one_eq_mod]
-  exact Nat.mod_eq_of_lt (Nat.lt_of_lt_of_le (Nat.mod_lt _ (by decide)) (by decide))
-
-/-- A clean address is unchanged by the mask. -/
-theorem and_addr_of_lt (n : Nat) (hn : n < 2 ^ 160) :
-    n &&& 0xffffffffffffffffffffffffffffffffffffffff = n := by
-  rw [show (0xffffffffffffffffffffffffffffffffffffffff : Nat) = 2 ^ 160 - 1 by decide,
-    Nat.and_two_pow_sub_one_eq_mod, Nat.mod_eq_of_lt hn]
 
 end Ratsol.Abi

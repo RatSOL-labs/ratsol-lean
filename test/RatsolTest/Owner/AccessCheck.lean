@@ -12,56 +12,46 @@ if iszero(eq(caller(), and(_3, sub(shl(160, 1), 1)))) { revert(0, 0) }
 sstore(0, 7)
 ```
 
-This file defines the fragment, its mutant (the check removed) and shared helper lemmas, and proves
-the mutant control `mutantNonOwnerPasses`: without the check, a caller other than the owner does not
-revert, so the check is what causes the revert. The main theorems, with symbolic storage and caller,
-are in `RatsolTest.Owner.AccessCheckAny`.
+This file defines the fragment, its mutant (the check removed) and a lemma about concrete storage,
+and proves (`vc_prove`) the mutant control `mutantNonOwnerPasses`: without the check, a caller other
+than the owner does not revert, so the check is what causes the revert. The main theorems, with
+symbolic storage and caller, are in `RatsolTest.Owner.AccessCheckAny`.
 -/
 
 namespace RatsolTest.Owner
 
 open EvmYul EvmYul.Yul EvmYul.Yul.Ast Ratsol.Yul
 
-/-! ## Helper lemmas -/
+/-! ## Concrete storage -/
 
 /-- RBMap lookup after inserting slot 0 into empty storage, with any stored value. The tree shape does
 not depend on the value, so `rfl` works. -/
 theorem find_slot0 (v : UInt256) :
     (RBTree.RBMap.insert (∅ : Storage) (UInt256.ofNat 0) v).find? (UInt256.ofNat 0) = some v := rfl
 
-/-- An address survives the round trip through `UInt256`. -/
-theorem ofUInt256_val (a : AccountAddress) : AccountAddress.ofUInt256 (UInt256.ofNat a.val) = a := by
-  have ha := a.isLt
-  unfold AccountAddress.size at ha
-  apply Fin.ext
-  simp [AccountAddress.ofUInt256, UInt256.ofNat, Id.run, Fin.ofNat, AccountAddress.size, UInt256.size]
-  omega
-
 /-! ## The fragment and its mutant -/
 
-def accessCheck : Stmt := <s {
+@[vc_unfold] def accessCheck : Stmt := <s {
     let _3 := sload(0)
     if iszero(eq(caller(), and(_3, sub(shl(160, 1), 1)))) { revert(0, 0) }
     sstore(0, 7)
   } >
 
-def accessCheckMutant : Stmt := <s {
+@[vc_unfold] def accessCheckMutant : Stmt := <s {
     let _3 := sload(0)
     sstore(0, 7)
   } >
 
 /-- `true` iff execution ended in `Revert`. -/
-def reverted : Except Exception State → Bool
+@[vc_unfold] def reverted : Except Exception State → Bool
   | .error (.Revert _) => true
   | _ => false
 
 /-! ## Control: the mutant -/
 
-set_option maxRecDepth 100000 in
 theorem mutantNonOwnerPasses (c : Nat) :
     reverted (exec 50 accessCheckMutant .none (txState ownerCode alice c 0 ByteArray.empty)) = false := by
-  simp only [reverted, accessCheckMutant, txState, txStateWith]
-  yul_exec
+  vc_prove
 
 #assert_proved mutantNonOwnerPasses
 

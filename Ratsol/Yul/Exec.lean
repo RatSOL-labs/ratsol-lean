@@ -1,8 +1,6 @@
 import Ratsol.Yul.StepLemmas
 import Ratsol.Yul.UInt256
 import Ratsol.Yul.Storage
-import Ratsol.Yul.Memory
-import Ratsol.Layout.Mapping
 
 /-!
 # `yul_exec`: symbolic execution by unfolding
@@ -16,9 +14,6 @@ This is a single `simp` call. With the literal arithmetic of `Ratsol.Yul.UInt256
 side conditions, and the `RBMap` comparators of `Ratsol.Yul.Storage`, it runs Owner's whole
 dispatcher in a few seconds. Calls of Yul functions are unfolded too: the function is looked up in
 the contract's function table, its body runs in a fresh variable scope, and `leave` ends it.
-
-`mapping_exec` is `yul_exec` with the memory and `keccak256` lemmas of `Ratsol.Yul.Memory`, for code
-that computes mapping slots.
 -/
 
 namespace Ratsol.Yul
@@ -68,15 +63,5 @@ macro_rules
     EvmYul.Yul.State.overwrite?, EvmYul.Yul.callDispatcher, flip, EvmYul.State.calldataload,
     Finmap.lookup_insert_of_ne, Option.get!_some, RBTree.RBMap.find?_insert,
     EvmYul.State.sstore, EvmYul.Yul.State.setState, EvmYul.State.setAccount, RBTree.RBMap.find!])
-
-/-- `mapping_exec [extra lemmas]`: `yul_exec` with the memory and `keccak256` lemmas for `solc`'s
-mapping slot computation (`mstore(0, k)`, `mstore(32, p)`, `keccak256(0, 64)`), which leave
-`mappingSlot p k` (`Ratsol.Layout.mappingSlot`). -/
-syntax (name := mappingExec) "mapping_exec" " [" Lean.Parser.Tactic.simpArg,* "]" : tactic
-
-macro_rules
-  | `(tactic| mapping_exec [$extra,*]) => `(tactic|
-      yul_exec [$extra,*, mstore_memory_eq, keccak256_fst, keccak256_memory, write_empty_64,
-        write_words_0, write_words_32, read_words_64, Ratsol.Layout.mappingSlot_fold])
 
 end Ratsol.Yul

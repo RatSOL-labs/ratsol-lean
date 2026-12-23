@@ -74,6 +74,10 @@ theorem exists_returned_word (v : EvmYul.UInt256) (B : Nat) (hB : B ≤ 2 ^ 256)
   · rintro ⟨hr, hq⟩
     exact ⟨v.toNat, hr, by rw [Ratsol.UInt256.ofNat_toNat], hq⟩
 
+/-- Addresses are equal when their numbers are. A statement compares addresses (`caller ≠ owner`,
+    the owner stored after a call), and the code compares their numbers. -/
+theorem addr_eq_iff (a b : EvmYul.AccountAddress) : a = b ↔ a.val = b.val := Fin.ext_iff
+
 /-- The condition of the first `if` in `e` that does not depend on a bound variable. -/
 partial def findIteCond (e : Expr) : Option Expr :=
   if e.isAppOfArity ``ite 5 && !(e.getArg! 1).hasLooseBVars then some (e.getArg! 1)
@@ -88,7 +92,9 @@ partial def findIteCond (e : Expr) : Option Expr :=
     equations), and simplifies the hypothesis in each case, until no such `if` is left or `fuel`
     splits are made. A specification's conditional expression (`c ? a : b`) becomes such an `if`, and
     `vc_omega` does not see inside one. A case whose hypothesis becomes `¬True`, such as
-    `¬(if f = 0 then w else v) = w` when `f = 0`, is closed. -/
+    `¬(if f = 0 then w else v) = w` when `f = 0`, is closed, and so is one where it compares two
+    different word literals, such as `ofNat 1 = ofNat 0` from `solc`'s check that a `bool` argument
+    is clean. -/
 partial def splitHypIfs (fuel : Nat) : TacticM Unit := do
   if fuel = 0 then return
   let g ← getMainGoal
@@ -109,7 +115,9 @@ partial def splitHypIfs (fuel : Nat) : TacticM Unit := do
   for (g, thm) in [(a.mvarId, ``ite_eq_left), (b.mvarId, ``ite_eq_right)] do
     setGoals [g]
     let pf ← `(($(mkIdent thm) $(mkIdent `vc_if)))
-    evalTactic (← `(tactic| simp only [$pf:term, not_true_eq_false] at $(mkIdent h):ident))
+    evalTactic (← `(tactic| simp only [$pf:term, not_true_eq_false, not_false_eq_true,
+      Ratsol.UInt256.ofNat_eq_ofNat, Nat.reducePow, Nat.reduceMod, Nat.reduceEqDiff]
+      at $(mkIdent h):ident))
     if (← getGoals).isEmpty then continue
     splitHypIfs (fuel - 1)
     rest := rest ++ (← getGoals)
@@ -129,8 +137,9 @@ elab "vc_decide" : tactic => withMainContext do
   evalTactic (← `(tactic| decide))
 
 /-- Closes a goal with no execution left: the goal is already closed, is decided as a closed term
-    (`vc_decide`), or follows by arithmetic once words are numbers, masks are arithmetic, mapping
-    slots are compared by their keys and the `if`s of the hypotheses are split. The hypotheses are
+    (`vc_decide`), or follows by arithmetic once words are numbers, masks are arithmetic,
+    addresses are compared by their numbers (`addr_eq_iff`), mapping slots are compared by their
+    keys and the `if`s of the hypotheses are split. The hypotheses are
     rewritten with `vc_hyp_disch`, the goal then with `vc_disch`, which also drops the `True` and
     `False` that the rewrites leave in it (`vc_omega` does not read `¬True ↔ p`). Like `vc_simp`, its
     rewrites keep a proof step for `rfl` lemmas such as `toNat_ofNat`, so the kernel does not have to
@@ -142,7 +151,8 @@ macro_rules | `(tactic| vc_leaf) => `(tactic| first
   | (clear_code_eqns
      first
      | (simp (config := { implicitDefEqProofs := false }) (disch := vc_hyp_disch) only
-         [Ratsol.VC.exists_returned_word,
+         [Ratsol.VC.exists_returned_word, ne_eq, Ratsol.VC.addr_eq_iff, Ratsol.UInt256.land_ofNat,
+         Ratsol.VC.ofUInt256_ofNat_val,
          Ratsol.UInt256.toNat_ofNat, Nat.mod_eq_of_lt, Ratsol.VC.orSep,
          Ratsol.VC.andMask, Nat.reducePow, Nat.reduceMul, Nat.pow_zero, Nat.div_one, Nat.mul_zero,
          Nat.mul_one, Nat.zero_mul, Ratsol.UInt256.ofNat_eq_ofNat, Option.some.injEq,

@@ -138,10 +138,6 @@ set_option linter.unusedSimpArgs false in
   show ((UInt256.size - (UInt256.ofNat b).val.val) + (UInt256.ofNat a).val.val) % UInt256.size = _
   rw [val_ofNat, val_ofNat, val_ofNat, size_eq, Nat.add_comm, Nat.mod_mod]
 
-/-- `sub(b, n)` for `n ≤ b`, as `sub_ofNat` leaves it. -/
-theorem sub_mod (b n : Nat) (h : n ≤ b) (hb : b < 2 ^ 256) : (b + (2 ^ 256 - n)) % 2 ^ 256 = b - n := by
-  omega
-
 /-- `iszero` of a comparison result: push it into both branches, where `isZero_ofNat` evaluates it. -/
 @[simp] theorem isZero_ite (p : Prop) [Decidable p] (a b : UInt256) :
     (if p then a else b).isZero = if p then a.isZero else b.isZero := by
@@ -165,16 +161,6 @@ theorem sub_mod (b n : Nat) (h : n ≤ b) (hb : b < 2 ^ 256) : (b + (2 ^ 256 - n
   generalize (2 : Nat) ^ 255 = c
   by_cases ha : c ≤ x <;> by_cases hb : c ≤ y <;> by_cases hxy : x < y <;>
     simp [ha, hb, hxy]
-
-theorem land_val (w m : UInt256) : (UInt256.land w m).val.val = w.val.val &&& m.val.val := by
-  simp only [UInt256.land, Fin.land, Fin.val_mk]
-  exact Nat.mod_eq_of_lt (lt_of_le_of_lt Nat.and_le_left w.val.isLt)
-
-theorem lor_val (w m : UInt256) : (UInt256.lor w m).val.val = w.val.val ||| m.val.val := by
-  simp only [UInt256.lor, Fin.lor, Fin.val_mk]
-  have hw : w.val.val < 2 ^ 256 := w.val.isLt
-  have hm : m.val.val < 2 ^ 256 := m.val.isLt
-  exact Nat.mod_eq_of_lt (Nat.or_lt_two_pow hw hm)
 
 /-! Sanity checks: the lemmas evaluate typical `solc` constants. -/
 

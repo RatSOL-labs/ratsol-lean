@@ -124,6 +124,14 @@ theorem slotWord_mod (σ : EvmYul.Storage) (k : EvmYul.UInt256) :
     Ratsol.Spec.slotWord σ k % 115792089237316195423570985008687907853269984665640564039457584007913129639936
       = Ratsol.Spec.slotWord σ k := Nat.mod_eq_of_lt (Ratsol.Spec.slotWord_lt σ k)
 
+/-- A selector is below `2 ^ 256` (written as the literal `vc_simp` leaves). The selector of
+    symbolic calldata, which `vc_prove` gives by `selector_eq`, is read through `ofNat`, so it
+    appears modulo `2 ^ 256`. -/
+theorem selectorOf_mod (cd : ByteArray) :
+    Ratsol.Abi.selectorOf cd % 115792089237316195423570985008687907853269984665640564039457584007913129639936
+      = Ratsol.Abi.selectorOf cd :=
+  Nat.mod_eq_of_lt (Nat.lt_of_lt_of_le (Ratsol.Abi.selectorOf_lt cd) (by decide))
+
 /-- An address is below `2 ^ 256`, as a literal. -/
 theorem addr_val_mod (a : EvmYul.AccountAddress) :
     a.val % 115792089237316195423570985008687907853269984665640564039457584007913129639936 = a.val :=
@@ -170,7 +178,7 @@ macro_rules
         Ratsol.Layout.mappingSlot_fold,
         Ratsol.Spec.getD_find?_eq_slotWord, Ratsol.Spec.slotWord_updateStorage,
         Ratsol.VC.slotWord_mod, Ratsol.VC.addr_val_mod, Ratsol.VC.mod_addr_of_lt, Ratsol.VC.andMask,
-        Ratsol.VC.ofUInt256_ofNat_val,
+        Ratsol.VC.ofUInt256_ofNat_val, Ratsol.VC.selectorOf_mod,
         Ratsol.VC.eq_ite, Ratsol.VC.ite_ofNat_eq_ofNat, Ratsol.VC.ite_true_false,
         Ratsol.VC.ite_false_true,
         Nat.shiftRight_eq_div_pow, Nat.shiftLeft_eq, Nat.div_one, Nat.mul_one, Nat.mod_mod_of_dvd])
