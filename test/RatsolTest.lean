@@ -39,6 +39,7 @@ import RatsolTest.Range.Include
 import RatsolTest.Range.SetFrozen
 import RatsolTest.Range.Getters
 import RatsolTest.Range.Calldata
+import RatsolTest.Range.Constructor
 import RatsolTest.Parser.Lexer
 import RatsolTest.Parser.Parser
 import RatsolTest.Parser.Print
