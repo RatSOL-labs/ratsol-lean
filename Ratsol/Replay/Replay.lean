@@ -130,7 +130,7 @@ def run (code : Ast.YulContract) (f : FunSpec) (cx : Counterexample) :
 
 /-- The call of `cx` as a specification's expressions see it, before the call. -/
 def Counterexample.env (cx : Counterexample) : Env :=
-  ⟨cx.storageBefore, cx.storageBefore, cx.caller, cx.value, cx.args, [], 0⟩
+  ⟨cx.storageBefore, cx.storageBefore, cx.caller, cx.value, cx.args, [], 0, []⟩
 
 /-- The verdict on a call that did not revert, ended with storage `σ'` and returned `res`: whether
     `ensures` holds. -/

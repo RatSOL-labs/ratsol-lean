@@ -72,7 +72,7 @@ def Succeeds (returns : Option SolType) (r : Except Yul.Exception (Yul.State × 
 def FunSpec.statement (code : Ast.YulContract) (f : FunSpec) : Prop :=
   ∀ (σ : Storage) (caller : AccountAddress) (value : UInt256),
     forallArgs (f.params.map (·.type)) fun args =>
-      let env : Env := ⟨σ, σ, caller, value, args, [], 0⟩
+      let env : Env := ⟨σ, σ, caller, value, args, [], 0, []⟩
       assuming f.requires env <|
         let r := call code σ caller value f.selector args
         (f.revertsIf.holds env → callReverted r = true) ∧

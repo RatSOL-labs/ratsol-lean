@@ -1,6 +1,7 @@
 import EvmYul.Yul.Interpreter
 import Ratsol.Layout.Mapping
 import Ratsol.Layout.Packed
+import Ratsol.Ghost.Sum
 
 /-!
 # What a specification expression means
@@ -54,6 +55,10 @@ inductive Term where
   | field (old : Bool) (f : Field)
   /-- `m[key]` for the mapping `m` at slot `slot`, whose values fill their slots. -/
   | entry (old : Bool) (slot : Nat) (key : Term)
+  /-- `sum(m)`: the sum of `m[a]` over every address `a`, for the mapping `m` at slot `slot`. -/
+  | sum (old : Bool) (slot : Nat)
+  /-- The `i`-th ghost variable, before the call. -/
+  | ghost (i : Nat)
   | add (a b : Term)
   | sub (a b : Term)
   | mul (a b : Term)
@@ -90,6 +95,8 @@ structure Env where
   /-- The values of the enclosing `forall` variables, innermost first. -/
   bound : List Nat
   result : Nat
+  /-- The values of the ghost variables before the call, in the order they are declared. -/
+  ghosts : List Int
 
 /-- The storage a state read uses. -/
 def Env.storage (env : Env) : Bool → Storage
@@ -107,6 +114,8 @@ noncomputable def Term.eval (env : Env) : Term → Int
   | .word old p => slotWord (env.storage old) (.ofNat p)
   | .field old f => f.get (slotWord (env.storage old) (.ofNat f.slot))
   | .entry old p k => slotWord (env.storage old) (mappingSlot (.ofNat p) (.ofNat (k.eval env).toNat))
+  | .sum old p => Ratsol.Ghost.mappingSum (slotWord (env.storage old)) p
+  | .ghost i => env.ghosts.getD i 0
   | .add a b => a.eval env + b.eval env
   | .sub a b => a.eval env - b.eval env
   | .mul a b => a.eval env * b.eval env
