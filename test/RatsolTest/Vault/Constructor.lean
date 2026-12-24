@@ -1,4 +1,5 @@
 import RatsolTest.Vault.Code
+import RatsolTest.Vault.Spec
 import Ratsol
 
 /-!
@@ -14,6 +15,10 @@ the runtime code) on `solc`'s creation bytecode, for any caller: the deployment
 - `vaultDeployStorage`: without value, the storage afterwards is empty: every balance starts at 0.
 - `vaultDeployValueReverts`: with any value, the deployment reverts (the default constructor is not
   payable).
+- `vaultDeployEstablishes`: the deployment establishes the invariant of `Vault.spec`, that the
+  balances are what was deposited and not withdrawn, with both ghost variables at 0: by
+  `vaultDeployValueReverts` a deployment that ends normally had no value, and by
+  `vaultDeployStorage` it leaves the empty storage, where every balance is 0.
 
 `datasize` and `dataoffset` read the numbers `vaultObjects` gives; that they are the ones
 `Ratsol.Yul.solcObjects` takes from `solc`'s bytecode is checked by the kernel (`vaultObjects_read`).
@@ -82,5 +87,24 @@ theorem vaultDeployValueReverts (caller : AccountAddress) (value : UInt256)
   vc_prove
 
 #assert_proved vaultDeployValueReverts
+
+/-- The deployment establishes the invariant of `Vault.spec`. -/
+theorem vaultDeployEstablishes :
+    Ratsol.Spec.Establishes interface [] (fun caller value _ => vaultDeploy caller value) vaultSpec := by
+  establishes_goal
+  intro _ caller value σ hσ
+  -- a deployment with a value reverts, so it leaves no storage
+  have hv : value = ⟨0⟩ := by
+    by_contra hv
+    have h := vaultDeployValueReverts caller value hv
+    rw [Ratsol.Spec.callReverted_of_storageAfter hσ] at h
+    exact Bool.false_ne_true h
+  subst hv
+  rw [vaultDeployStorage caller, Option.some.injEq] at hσ
+  subst hσ
+  rw [Ratsol.Ghost.mappingSum_eq_zero fun _ _ => rfl]
+  rfl
+
+#assert_proved vaultDeployEstablishes
 
 end RatsolTest.Vault
