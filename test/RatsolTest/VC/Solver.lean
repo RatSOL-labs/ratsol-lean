@@ -13,7 +13,7 @@ rebuilt in Lean and checked by the kernel. Here:
   `vc_omega` does not reason about. `vc_meets` alone leaves the goal open; with the option
   `ratsol.vc.solver`, it proves the specification (`square_meets`), with the standard axioms only.
   On a false specification (`type(uint128).max`), the report gives the solver's reason after the
-  goal;
+  goal, and so it does when the solver runs out of its heartbeats (`ratsol.vc.solverHeartbeats`);
 - goals in the form `vc_meets` leaves them: a product of storage words, a mapping entry under the
   collision freedom hypothesis with addresses as keys, and the words of two such entries;
 - goals it does not close, each with its reason: a false goal (a model), and two goals whose proof
@@ -85,6 +85,26 @@ example : Meets squareIface squareCode "spec Square {
     ensures result * result <= type(uint128).max;
   }
 }" := by
+  vc_meets
+
+-- out of the solver's heartbeats: the goal stays open with that reason, and the report is the usual
+-- one, not a timeout of the proof
+/--
+square(uint128): when reverts_if does not hold, the call must end normally, return a value of type uint256 and ensures must hold; 1 goal left open:
+-/
+#guard_msgs (substring := true) in
+set_option ratsol.vc.solver true in
+set_option ratsol.vc.solverHeartbeats 1 in
+example : Meets squareIface squareCode squareSpec := by
+  vc_meets
+
+/--
+solver: the solver ran out of heartbeats (see ratsol.vc.solverHeartbeats and maxHeartbeats)
+-/
+#guard_msgs (substring := true) in
+set_option ratsol.vc.solver true in
+set_option ratsol.vc.solverHeartbeats 1 in
+example : Meets squareIface squareCode squareSpec := by
   vc_meets
 
 -- a product of storage words

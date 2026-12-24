@@ -139,6 +139,19 @@ example : Meets interface ownerCode "spec Owner {
     function owner() returns (address) { reverts_if true; } }" := by
   vc_meets
 
+-- with the solver asked for but `Ratsol.VC.Solver` not imported, the goal stays open with that reason
+/--
+⊢ False
+solver: the solver is not available (Ratsol.VC.Solver is not imported)
+-/
+#guard_msgs (substring := true) in
+set_option ratsol.vc.solver true in
+example : Meets interface ownerCode "spec Owner {
+    function setOwner(address newOwner) {
+      reverts_if msg.value != 0 || msg.sender != owner; ensures owner == newOwner; }
+    function owner() returns (address) { reverts_if true; } }" := by
+  vc_meets
+
 -- A ghost variable that counts the changes of owner, and an invariant on it: the proof names the
 -- ghost variable's value before the call `changes` and assumes the invariant as `hinvariant`, and
 -- each call must keep the invariant, with `changes` updated by `setOwner` and kept by `owner()`.

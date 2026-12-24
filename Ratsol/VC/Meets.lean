@@ -52,7 +52,9 @@ With the option `ratsol.vc.solver` set, `vc_meets` first tries to close each goa
 with `vc_solver` (`Ratsol.VC.Solver`, which must be imported): an SMT solver whose proof is rebuilt
 in Lean and checked by the kernel. A goal it does not close stays open, with the reason, which the
 report gives after the goal (`solver: …`) and the JSON object in its half's `solver`, one per goal
-(absent without the option).
+(absent without the option). The solver's steps on one goal have their own heartbeats
+(`ratsol.vc.solverHeartbeats`), within what is left of `maxHeartbeats`: running out of them is a
+reason too, and leaves the heartbeats of the rest of the proof alone.
 -/
 
 register_option ratsol.vc.jsonReport : Bool := {
@@ -63,6 +65,12 @@ register_option ratsol.vc.jsonReport : Bool := {
 register_option ratsol.vc.solver : Bool := {
   defValue := false
   descr := "vc_meets tries to close the goals it leaves open with vc_solver (Ratsol.VC.Solver)"
+}
+
+register_option ratsol.vc.solverHeartbeats : Nat := {
+  defValue := 200000
+  descr := "the heartbeats (in thousands, as maxHeartbeats) of vc_solver on one goal of vc_meets, \
+    within what is left of maxHeartbeats; 0 for only that"
 }
 
 /-- Closes the main goal with an SMT solver whose proof is rebuilt in Lean, or fails with the
@@ -409,28 +417,51 @@ def functionJson (c : Checked) (f : FunSpec) (failure : Option Failure) (skipped
     ("open", Json.arr opens.toArray), ("error", error)]
 
 /-- Tries `vc_solver` on `g`: `none` if it closes `g`, otherwise `g` with why it did not. A missing
-    `Ratsol.VC.Solver` is a reason too. -/
+    `Ratsol.VC.Solver` is a reason too, and so is running out of heartbeats: the attempt has its own
+    (`ratsol.vc.solverHeartbeats`), at most what is left of the declaration's, and a timeout or a
+    deep recursion in it, runtime exceptions that `try` does not catch, are caught here so that the
+    goal stays open with the others. -/
 def trySolver (g : MVarId) : TacticM (Option (MVarId × Option String)) := do
   let s ← saveState
-  try
-    setGoals [g]
-    evalTactic (← `(tactic| vc_solver))
-    unless (← getGoals).isEmpty do throwError "vc_solver left goals"
-    return none
-  catch e =>
-    s.restore
-    let why ← e.toMessageData.toString
-    let why := if (why.splitOn "has not been implemented").length > 1 then
-        "the solver is not available (Ratsol.VC.Solver is not imported)"
-      else why
-    return some (g, some why)
+  let ctx ← readThe Core.Context
+  let now ← IO.getNumHeartbeats
+  let left? := if ctx.maxHeartbeats == 0 then none
+    else some (ctx.maxHeartbeats - (now - ctx.initHeartbeats))
+  let own := ratsol.vc.solverHeartbeats.get (← getOptions) * 1000
+  -- 0 is no limit, as for `maxHeartbeats`
+  let limit := match own, left? with
+    | 0, none => 0
+    | 0, some l => l
+    | o, none => o
+    | o, some l => min o l
+  if left? == some 0 then
+    return some (g, some "the solver was not tried: no heartbeats are left (see maxHeartbeats)")
+  let r ← tryCatchRuntimeEx
+    (withTheReader Core.Context (fun c => { c with initHeartbeats := now, maxHeartbeats := limit })
+      do
+        setGoals [g]
+        evalTactic (← `(tactic| vc_solver))
+        unless (← getGoals).isEmpty do throwError "vc_solver left goals"
+        return none)
+    (fun e => return some e)
+  let some e := r | return none
+  s.restore
+  let why ← if e.isMaxHeartbeat then
+      pure "the solver ran out of heartbeats (see ratsol.vc.solverHeartbeats and maxHeartbeats)"
+    else e.toMessageData.toString
+  let why := if (why.splitOn "has not been implemented").length > 1 then
+      "the solver is not available (Ratsol.VC.Solver is not imported)"
+    else why
+  return some (g, some why)
 
 /-- Proves `Meets interface code text` by symbolic execution: `meets_goals`, then each function's
     statement by `vc_loop`, half by half. If goals are left open, fails with a report that names,
     for each function, the half that is not proved and the paths through the code on which it is
     not (`openReport`). If the proof of a function stops with an error, the report gives it; if it
     runs out of heartbeats, the functions after it are not tried and the report names them, and the
-    report is logged as an error rather than thrown. -/
+    report is logged as an error rather than thrown. With `ratsol.vc.solver`, each goal left open is
+    first given to `vc_solver` (`trySolver`), and the report gives why it did not close those it
+    leaves. -/
 elab "vc_meets" : tactic => do
   let g :: rest ← getGoals | throwError "no goals to be proved"
   let s ← saveState
