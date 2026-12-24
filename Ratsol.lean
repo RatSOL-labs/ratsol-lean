@@ -46,6 +46,7 @@ import Ratsol.VC.Bitwise
 import Ratsol.VC.Code
 import Ratsol.VC.Step
 import Ratsol.VC.Loop
+import Ratsol.Ghost.Storage
 import Ratsol.VC.Smt
 import Ratsol.VC.Meets
 import Ratsol.VC.Unfold
