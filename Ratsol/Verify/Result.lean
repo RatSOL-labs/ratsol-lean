@@ -72,6 +72,8 @@ structure Counterexample where
   witnesses : List Nat := []
   /-- The revert data, if the call reverted, in lowercase hexadecimal with `0x`. -/
   revertData : Option String := none
+  /-- The ghost variables' values before the call, with their names. -/
+  ghosts : List (String × Int) := []
   deriving DecidableEq, Repr
 
 /-- The result of the proof of one function of the specification. -/
@@ -188,7 +190,9 @@ def Counterexample.toJson (c : Counterexample) : Json :=
       Json.mkObj [("name", n), ("type", t.name), ("value", valueText t v)]).toArray),
     ("storage", .arr (c.storage.map StorageWord.toJson).toArray),
     ("witnesses", .arr (c.witnesses.map fun w => Json.str (toString w)).toArray),
-    ("revertData", optJson .str c.revertData)]
+    ("revertData", optJson .str c.revertData),
+    ("ghosts", .arr (c.ghosts.map fun (n, v) =>
+      Json.mkObj [("name", n), ("value", toString v)]).toArray)]
 
 def FunctionResult.toJson (f : FunctionResult) : Json :=
   .mkObj [("signature", f.signature), ("status", f.status),

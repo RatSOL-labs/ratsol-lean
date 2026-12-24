@@ -73,7 +73,7 @@ def brokenHalf (f : FunSpec) (inv : Bool := false) : Replay.Violation → String
     the way `v`. Its witnesses are the values a `forall` was tried on (`Counterexample.candidates`)
     that it does not show otherwise, as the caller, an argument or a key in its storage. -/
 def reportCounterexample (f : FunSpec) (cx : Replay.Counterexample) (v : Replay.Violation)
-    (inv : Bool := false) :
+    (inv : Bool := false) (ghosts : List String := []) :
     Counterexample :=
   let storage := storageWords cx
   let shown := cx.caller.val :: cx.args ++ storage.filterMap (·.key)
@@ -82,7 +82,8 @@ def reportCounterexample (f : FunSpec) (cx : Replay.Counterexample) (v : Replay.
     storage, witnesses := (cx.candidates.filter (· ∉ shown)).eraseDups,
     revertData := match v with
       | .reverted d => some ("0x" ++ Sha256.hex d)
-      | _ => none }
+      | _ => none,
+    ghosts := ghosts.zip cx.ghosts }
 
 /-- The values of the model the solver gives for `script`, written to `file` first: `none` if it
     gives none, or values that do not parse (the query is then skipped like one without a model).
@@ -110,7 +111,7 @@ def searchFunction (s : Solver) (workDir : System.FilePath) (filePrefix : String
     | .ok (some model) =>
       let cx := counterexample q model
       if let .violated v := Replay.replay code c f cx then
-        return .ok (some (reportCounterexample f cx v c.hasInvariant))
+        return .ok (some (reportCounterexample f cx v c.hasInvariant (c.ghosts.map (·.1))))
   return .ok none
 
 /-- `r` with the counterexamples `found` for its functions, of `n`, by signature: `DISPROVED` if

@@ -47,6 +47,43 @@ def ownerQuery : Query := Query.mk "" "v0" "v1" [some "v2"] [(.slot 0, "v3")] []
   | [(.entry 0 5, 9)] => true
   | _ => false
 
+-- the ghost variables as the model gives them, negative ones too, and 0 for one the goal does not
+-- mention
+#guard
+  let cx := counterexample (Query.mk "" none none [] [] [] [some "v0", none, some "v1"] [])
+    [("v0", -3), ("v1", 4)]
+  cx.ghosts == [-3, 0, 4]
+
+/-- A query with one entry of the mapping at slot 0 read, for the key `v1`, and its sum `v3`. -/
+def sumQuery : Query := Query.mk "" "v0" none [] [(.entry 0 ["v1"], "v2")] [] [] [(0, "v3")]
+
+-- a sum of 5 over a read entry of 1: an entry of 4 for the largest address the call does not use
+-- (the caller and the key are)
+#guard
+  let cx := counterexample sumQuery
+    [("v0", 2 ^ 160 - 2), ("v1", 2 ^ 160 - 1), ("v2", 1), ("v3", 5)]
+  cx.storage == [(.entry 0 (2 ^ 160 - 1), 1), (.entry 0 (2 ^ 160 - 3), 4)]
+
+-- more than a word: full words, then the rest
+#guard
+  let cx := counterexample sumQuery [("v1", 1), ("v2", 0), ("v3", 2 ^ 257)]
+  cx.storage == [(.entry 0 1, 0), (.entry 0 (2 ^ 160 - 1), 2 ^ 256 - 1),
+    (.entry 0 (2 ^ 160 - 2), 2 ^ 256 - 1), (.entry 0 (2 ^ 160 - 3), 2)]
+
+-- a key that is no address counts for no address: the entry adds nothing to the sum
+#guard
+  let cx := counterexample sumQuery [("v1", 2 ^ 160), ("v2", 1), ("v3", 1)]
+  cx.storage == [(.entry 0 (2 ^ 160), 1), (.entry 0 (2 ^ 160 - 1), 1)]
+
+-- a sum no larger than the entries read, or one that would take more than `fillerLimit` words:
+-- nothing added
+#guard
+  let cx := counterexample sumQuery [("v1", 1), ("v2", 5), ("v3", 5)]
+  cx.storage == [(.entry 0 1, 5)]
+#guard
+  let cx := counterexample sumQuery [("v1", 1), ("v2", 0), ("v3", 2 ^ 261)]
+  cx.storage == [(.entry 0 1, 0)]
+
 -- no key: the mapping's own slot (an entry of a mapping inside a mapping needs keccak256, which
 -- runs compiled only: `lake exe counterexampleReplays` checks it)
 #guard innerSlot 3 [] == 3
