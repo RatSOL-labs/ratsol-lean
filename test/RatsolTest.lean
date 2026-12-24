@@ -72,6 +72,7 @@ import RatsolTest.Token.VC
 import RatsolTest.Range.VC
 import RatsolTest.VC.Meets
 import RatsolTest.VC.Sum
+import RatsolTest.VC.Invariants
 import RatsolTest.Verify.Result
 import RatsolTest.Verify.Input
 import RatsolTest.Verify.Source
