@@ -216,6 +216,7 @@ def resolve (s : Scope) : Expr → Except String Typed
     else match ← resolve { s with bound := ⟨t, x⟩ :: s.bound } body with
       | .prop p => .ok (.prop (.all t.bound p))
       | r => .error s!"the body of forall must be a proposition, not {r.describe}"
+  | .sum _ => .error "sum(...) is not supported yet"
 
 /-- `p₁ ∧ (p₂ ∧ ...)`, or `tt` for no formula. -/
 def conj : List Formula → Formula
@@ -252,7 +253,9 @@ def clause (vars : List Placed) (f : Function) (c : Clause) : Except Error Formu
   | .error msg => .error ⟨c.pos, msg⟩
 
 /-- The formulas of the clauses of `f` of kind `k`, in order. -/
-def clausesOf (vars : List Placed) (f : Function) (k : ClauseKind) : Except Error (List Formula) :=
+def clausesOf (vars : List Placed) (f : Function) (k : ClauseKind) : Except Error (List Formula) := do
+  if let some c := f.clauses.find? (fun c => match c.kind with | .update _ => true | _ => false) then
+    throw ⟨c.pos, "update is not supported yet"⟩
   (f.clauses.filter (·.kind = k)).mapM (clause vars f)
 
 /-- One checked function. -/
@@ -277,6 +280,8 @@ def slotCount (vars : List Placed) : Nat := (vars.map (·.slot)).foldl max 0 + 1
 def check (i : Interface) (s : SpecFile) : Except Error Checked := do
   if s.contract ≠ i.contract then
     throw ⟨s.pos, s!"this specification is for '{s.contract}', but the contract is '{i.contract}'"⟩
+  if let some g := s.ghosts.head? then throw ⟨g.pos, "ghost variables are not supported yet"⟩
+  if let some c := s.invariants.head? then throw ⟨c.pos, "invariants are not supported yet"⟩
   let vars := layout i.vars
   let fs ← s.functions.mapM (Resolve.function i vars)
   let sigs := s.functions.map fun f => (signature f.name (f.params.map (·.type)), f.pos)

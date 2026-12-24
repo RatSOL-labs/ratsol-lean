@@ -8,11 +8,13 @@ import Ratsol.Spec.Lexer
 and column. There is no partial result.
 
 ```
-file     := 'spec' NAME '{' function* '}'
-function := 'function' NAME '(' (type NAME (',' type NAME)*)? ')' ('returns' '(' type ')')?
-            '{' clause* '}'
-clause   := ('requires' | 'reverts_if' | 'ensures') expr ';'
-type     := 'uint8' | ... | 'uint256' | 'uint' | 'address' | 'bool'
+file      := 'spec' NAME '{' (function | ghost | invariant)* '}'
+function  := 'function' NAME '(' (type NAME (',' type NAME)*)? ')' ('returns' '(' type ')')?
+             '{' clause* '}'
+ghost     := 'ghost' type NAME '=' NUMBER ';'
+invariant := 'invariant' expr ';'
+clause    := ('requires' | 'reverts_if' | 'ensures') expr ';' | 'update' NAME '=' expr ';'
+type      := 'uint8' | ... | 'uint256' | 'uint' | 'address' | 'bool'
 ```
 
 Expressions, from the loosest to the tightest binding operator:
@@ -30,8 +32,9 @@ Expressions, from the loosest to the tightest binding operator:
 | `!` (prefix), `m[k]` (postfix) | |
 
 The primary expressions are numbers, `true`, `false`, `msg.sender`, `msg.value`, `result`,
-`old(e)`, `type(T).max`, names, `(e)` and `forall (T x) e`, whose body extends as far to the right as
-possible. As in Solidity, `?:` binds looser than `||`, and comparisons looser than arithmetic.
+`old(e)`, `type(T).max`, `sum(m)` for a name `m`, names, `(e)` and `forall (T x) e`, whose body
+extends as far to the right as possible. `sum`, `ghost`, `invariant` and `update` are not keywords:
+`sum` followed by `(` is a sum, and the others only start a declaration or a clause. As in Solidity, `?:` binds looser than `||`, and comparisons looser than arithmetic.
 
 The parser is defined by structural recursion on a fuel that the number of tokens bounds, so the
 Lean kernel can run it on a concrete text.
@@ -207,17 +210,28 @@ def primary : Nat → P Expr
       let (e, ts) ← expr fuel ts
       let ((), ts) ← symbol eof ")" ts
       return (e, ts)
+    | ⟨.ident "sum", _⟩ :: ⟨.sym "(", _⟩ :: ts => do
+      let (m, ts) ← ident eof ts
+      let ((), ts) ← symbol eof ")" ts
+      return (.sum m, ts)
     | ⟨.ident n, p⟩ :: ts =>
       if n ∈ keywords then .error ⟨p, s!"expected an expression, found the keyword '{n}'"⟩
       else .ok (.name n, ts)
     | ts => fail eof "an expression" ts
 end
 
-/-- `requires e;`, `reverts_if e;` or `ensures e;`, zero or more times. -/
+/-- `requires e;`, `reverts_if e;`, `ensures e;` or `update x = e;`, zero or more times. -/
 def clauses : Nat → P (List Clause)
   | 0, ts => fail eof "fewer clauses" ts
   | fuel + 1, ts =>
     match ts with
+    | ⟨.ident "update", p⟩ :: ts => do
+      let (x, ts) ← ident eof ts
+      let ((), ts) ← symbol eof "=" ts
+      let (e, ts) ← expr eof fuel ts
+      let ((), ts) ← symbol eof ";" ts
+      let (cs, ts) ← clauses fuel ts
+      return (⟨.update x, e, p⟩ :: cs, ts)
     | ⟨.ident k, p⟩ :: ts' =>
       match clauseKind? k with
       | some kind => do
@@ -240,8 +254,15 @@ def params : Nat → P (List Param)
       return (⟨t, x⟩ :: ps, ts)
     | _ => return ([⟨t, x⟩], ts)
 
-/-- `function f(...) returns (T) { clauses }`, zero or more times. -/
-def functions : Nat → P (List Function)
+/-- The functions, ghost variables and invariants of a file, each in the order written. -/
+structure Items where
+  functions : List Function := []
+  ghosts : List Ghost := []
+  invariants : List Clause := []
+
+/-- `function f(...) returns (T) { clauses }`, `ghost T x = n;` or `invariant e;`, zero or more
+    times, in any order. -/
+def items : Nat → P Items
   | 0, ts => fail eof "fewer functions" ts
   | fuel + 1, ts =>
     match ts with
@@ -262,11 +283,26 @@ def functions : Nat → P (List Function)
       let ((), ts) ← symbol eof "{" ts
       let (cs, ts) ← clauses eof fuel ts
       let ((), ts) ← symbol eof "}" ts
-      let (fs, ts) ← functions fuel ts
-      return (⟨name, ps, ret, cs, p⟩ :: fs, ts)
-    | _ => .ok ([], ts)
+      let (r, ts) ← items fuel ts
+      return ({ r with functions := ⟨name, ps, ret, cs, p⟩ :: r.functions }, ts)
+    | ⟨.ident "ghost", p⟩ :: ts => do
+      let (t, ts) ← typeName eof ts
+      let (x, ts) ← ident eof ts
+      let ((), ts) ← symbol eof "=" ts
+      let (init, ts) ← match ts with
+        | ⟨.number n, _⟩ :: ts => pure (n, ts)
+        | ts => fail eof "a number" ts
+      let ((), ts) ← symbol eof ";" ts
+      let (r, ts) ← items fuel ts
+      return ({ r with ghosts := ⟨t, x, init, p⟩ :: r.ghosts }, ts)
+    | ⟨.ident "invariant", p⟩ :: ts => do
+      let (e, ts) ← expr eof fuel ts
+      let ((), ts) ← symbol eof ";" ts
+      let (r, ts) ← items fuel ts
+      return ({ r with invariants := ⟨.invariant, e, p⟩ :: r.invariants }, ts)
+    | _ => .ok ({}, ts)
 
-/-- A whole file: `spec C { functions }` and nothing after it. -/
+/-- A whole file: `spec C { items }` and nothing after it. -/
 def file (ts : List Tok) : Except Error SpecFile := do
   let fuel := 8 * ts.length + 8
   let ((), ts) ← keyword eof "spec" ts
@@ -275,10 +311,10 @@ def file (ts : List Tok) : Except Error SpecFile := do
     | [] => eof
   let (name, ts) ← ident eof ts
   let ((), ts) ← symbol eof "{" ts
-  let (fs, ts) ← functions eof fuel ts
+  let (r, ts) ← items eof fuel ts
   let ((), ts) ← symbol eof "}" ts
   match ts with
-  | [] => .ok ⟨name, pos, fs⟩
+  | [] => .ok ⟨name, pos, r.functions, r.ghosts, r.invariants⟩
   | t :: _ => .error ⟨t.pos, s!"expected the end of the input, found {describe t.token}"⟩
 
 end
