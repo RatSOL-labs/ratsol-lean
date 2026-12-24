@@ -231,13 +231,14 @@ def main : IO UInt32 := do
       model (.mk "" "v0" "v1" [] [(.entry 0 ["v3"], "v4")] [] [] [])
         [("v0", 0), ("v1", max), ("v3", 0), ("v4", 1)],
       "violated: not reverted"⟩,
+    -- with the invariant, the query names the sum of the counts before the call (v3): the
+    -- caller, address 0, has a count of 1, as does the total, and TallyBuggy adds x = 2^256 - 1
+    -- instead of the cap of 0, so the checked addition panics
     ⟨"TallyBuggy add, solver", tallyBuggyCode, tally, "add(uint256)",
-      model (.mk "" "v0" "v1" [some "v2"]
-          [(.entry 0 ["v4"], "v5"), (.slot 1, "v6"), (.slot 2, "v7"), (.entry 0 ["v10"], "v11")]
-          ["v8"] [] [])
-        [("v0", 0), ("v1", 0), ("v2", 1), ("v4", 0), ("v5", 0), ("v6", 0), ("v7", 0),
-          ("v10", 2 ^ 160), ("v11", 0), ("v8", 2 ^ 160)],
-      "violated: ensures fails"⟩,
+      model (.mk "" "v0" "v1" [some "v2"] [(.slot 1, "v4"), (.entry 0 ["v6"], "v7"), (.slot 2, "v8")]
+          [] [] [(0, "v3")])
+        [("v0", 0), ("v1", 0), ("v2", max), ("v3", 1), ("v4", 1), ("v6", 0), ("v7", 1), ("v8", 0)],
+      "violated: reverted"⟩,
     ⟨"TokenBuggy transfer, solver", tokenBuggyCode, token, "transfer(address,uint256)",
       model (.mk "" "v0" "v1" [some "v2", some "v3"]
           [(.entry 0 ["v5"], "v6"), (.entry 0 ["v8"], "v9"), (.entry 0 ["v12"], "v13")] ["v10"]
