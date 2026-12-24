@@ -1,6 +1,7 @@
 import Ratsol.VC.Code
 import Ratsol.VC.Step
 import Ratsol.VC.Mapping
+import Ratsol.VC.Sum
 
 /-!
 # `vc_loop`: execute, split, close
@@ -156,6 +157,7 @@ macro_rules | `(tactic| vc_leaf) => `(tactic| first
   | done
   | vc_decide
   | (clear_code_eqns
+     vc_sum_facts
      first
      | (simp (config := { implicitDefEqProofs := false }) (disch := vc_hyp_disch) only
          [Ratsol.VC.exists_returned_word, Ratsol.VC.exists_returned_word_only, ne_eq,
