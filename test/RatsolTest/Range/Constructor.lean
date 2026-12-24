@@ -8,6 +8,9 @@ The theorems run Range's creation code (`rangeCreation`, read from the same `irO
 as the runtime code) on `solc`'s creation bytecode followed by the constructor argument `start`, for
 any caller and any `start`: the deployment `Ratsol.Yul.deployStateWith` describes.
 
+- `rangeDeployCode`: without value and with a `start` below `2 ^ 128`, the creation code returns
+  exactly `solc`'s runtime bytecode (`rangeRuntimeBytes`), the code the account holds afterwards.
+
 `codesize()`, `datasize` and `dataoffset` read the numbers `rangeObjects` gives; that they are the
 ones `Ratsol.Yul.solcObjects` takes from `solc`'s bytecode is checked by the kernel
 (`rangeObjects_read`).
@@ -71,5 +74,111 @@ def rangeDeploy (caller : AccountAddress) (value start : UInt256) :
     Except Yul.Exception (Yul.State × List EvmYul.Literal) :=
   callDispatcher 100 .none
     (deployStateWith rangeCreation (rangeCreationBytes ++ start.toByteArray) rangeObjects caller value)
+
+/-- Memory after the free memory pointer is set to 160: three words. -/
+private theorem three_words_size :
+    ((UInt256.ofNat 0).toByteArray ++ (UInt256.ofNat 0).toByteArray
+      ++ (UInt256.ofNat 160).toByteArray).size = 96 :=
+  size_three_words _ _ _
+
+private theorem args_size (start : UInt256) :
+    (rangeCreationBytes ++ start.toByteArray).size = 836 := by
+  rw [ByteArray.size_append, rangeCreationBytes_size, size_toByteArray]
+
+/-- Memory after the argument is copied to 128: three words, a zero word, then `start`. -/
+private theorem memory_size (start : UInt256) :
+    ((UInt256.ofNat 0).toByteArray ++ (UInt256.ofNat 0).toByteArray ++ (UInt256.ofNat 160).toByteArray
+      ++ ffi.ByteArray.zeroesNat (128 - ((UInt256.ofNat 0).toByteArray ++ (UInt256.ofNat 0).toByteArray
+        ++ (UInt256.ofNat 160).toByteArray).size) ++ start.toByteArray).size = 160 := by
+  rw [ByteArray.size_append, ByteArray.size_append, three_words_size, size_zeroesNat, size_toByteArray]
+
+private theorem prefix_size :
+    ((UInt256.ofNat 0).toByteArray ++ (UInt256.ofNat 0).toByteArray ++ (UInt256.ofNat 160).toByteArray
+      ++ ffi.ByteArray.zeroesNat (128 - ((UInt256.ofNat 0).toByteArray ++ (UInt256.ofNat 0).toByteArray
+        ++ (UInt256.ofNat 160).toByteArray).size)).size = 128 := by
+  rw [ByteArray.size_append, three_words_size, size_zeroesNat]
+
+/-- The machine state before the creation code runs. -/
+local notation "ms₀" => MachineState.mk (UInt256.ofNat 0) (UInt256.ofNat 0) (ByteArray.mk #[])
+  (ByteArray.mk #[]) (ByteArray.mk #[])
+
+/-- The machine state after `mstore(64, 160)`. -/
+local notation "ms₁" => MachineState.mstore ms₀ (UInt256.ofNat 64) (UInt256.ofNat 160)
+
+/-- `mload(128)` after `codecopy(128, 804, 32)`: the argument. Unlike Tally's `cap`, `start` decides
+    a branch (the `uint128` check), so `deploy_exec` needs this value while it runs. -/
+private theorem mload_start (start : UInt256) :
+    (MachineState.mload (MachineState.mk (ms₁).gasAvailable
+      (UInt256.ofNat (MachineState.M (ms₁).activeWords.toNat 128 32))
+      ((rangeCreationBytes ++ start.toByteArray).write 804 (ms₁).memory 128 32)
+      (ms₁).returnData (ms₁).H_return) (UInt256.ofNat 128)).1 = start := by
+  have hargs := args_size start
+  have hc := rangeCreationBytes_size
+  have h3 := three_words_size
+  have hp := prefix_size
+  have hm := memory_size start
+  simp only [mstore_memory_eq, show (UInt256.ofNat 64).toNat = 64 from rfl, write_empty_64]
+  rw [write_slice_past_end _ _ _ _ _ (by decide) (by omega) (by omega),
+    show (804 : Nat) + 32 = rangeCreationBytes.size + start.toByteArray.size by
+      rw [rangeCreationBytes_size, size_toByteArray],
+    show (804 : Nat) = rangeCreationBytes.size from rangeCreationBytes_size.symm,
+    extract_append_right]
+  rw [mload_fst_eq _ _ (by dsimp only; rw [show (UInt256.ofNat 128).toNat = 128 from rfl]; omega)
+      (by dsimp only; decide),
+    show (UInt256.ofNat 128).toNat = 128 from rfl,
+    readWithPadding_append _ _ _ prefix_size (size_toByteArray _), fromByteArrayBigEndian_toByteArray]
+
+/-- The `uint128` check `and(value, sub(shl(128, 1), 1))` keeps an argument below `2 ^ 128`. -/
+private theorem land_uint128_mask (start : UInt256) (hs : start.toNat < 2 ^ 128) :
+    start.land (UInt256.ofNat 340282366920938463463374607431768211455) = start := by
+  obtain ⟨v, hv, rfl⟩ := Ratsol.UInt256.exists_ofNat start
+  rw [Ratsol.UInt256.toNat_ofNat, Nat.mod_eq_of_lt hv] at hs
+  rw [Ratsol.UInt256.land_ofNat, Nat.mod_eq_of_lt hv,
+    show 340282366920938463463374607431768211455 % 2 ^ 256 = 2 ^ 128 - 1 from rfl,
+    Nat.and_two_pow_sub_one_eq_mod, Nat.mod_eq_of_lt hs]
+
+private theorem eq_refl_word (a : UInt256) : a.eq a = UInt256.ofNat 1 := by
+  simp [UInt256.eq, UInt256.fromBool, Bool.toUInt256]
+
+/-- The creation code returns exactly `solc`'s runtime bytecode. -/
+theorem rangeDeployCode (caller : AccountAddress) (start : UInt256) (hs : start.toNat < 2 ^ 128) :
+    deployedCode (rangeDeploy caller ⟨0⟩ start) = some rangeRuntimeBytes := by
+  simp only [deployedCode, rangeDeploy, deployStateWith, rangeObjects]
+  rw [rangeCreation.eq_def]
+  deploy_exec [rangeCreationBytes_size, mload_start, land_uint128_mask start hs, eq_refl_word]
+  simp only [mstore_memory_eq, show (UInt256.ofNat 64).toNat = 64 from rfl, write_empty_64]
+  -- `codecopy(128, 804, 32)`: the argument
+  have hargs := args_size start
+  have hc := rangeCreationBytes_size
+  have h3 := three_words_size
+  have hm := memory_size start
+  have hp := prefix_size
+  rw [write_slice_past_end _ _ _ _ _ (by decide) (by omega) (by omega),
+    show (804 : Nat) + 32 = rangeCreationBytes.size + start.toByteArray.size by
+      rw [rangeCreationBytes_size, size_toByteArray],
+    show (804 : Nat) = rangeCreationBytes.size from rangeCreationBytes_size.symm,
+    extract_append_right]
+  simp only [mload_memory, mload_activeWords, evmReturn_H_return]
+  -- `mload(64)`: the free memory pointer, 160
+  rw [mload_fst_eq _ _
+      (by simp only [mload_memory, show (UInt256.ofNat 64).toNat = 64 from rfl]; omega)
+      (by simp only [mload_activeWords]; decide)]
+  simp only [mload_memory]
+  rw [show (UInt256.ofNat 64).toNat = 64 from rfl,
+    readWithPadding_append_le _ _ _ _ (by decide) (by omega),
+    readWithPadding_append_le _ _ _ _ (by decide) (by omega),
+    readWithPadding_append _ _ _ (by simp [ByteArray.size_append, size_toByteArray])
+      (size_toByteArray _), fromByteArrayBigEndian_toByteArray]
+  -- `codecopy(160, 151, 653)`: the runtime object, then `return(160, 653)`
+  rw [show (UInt256.ofNat 160).toNat = 160 from rfl, show (UInt256.ofNat 653).toNat = 653 from rfl,
+    write_slice_past_end _ _ _ _ _ (by decide) (by omega) (by omega),
+    extract_append_le _ _ _ _ (by omega), rangeRuntimeBytes_extract,
+    readWithPadding_append_ge _ _ _ _ (by rw [ByteArray.size_append, size_zeroesNat]; omega),
+    ByteArray.size_append, memory_size, size_zeroesNat,
+    show 160 - (160 + (160 - 160)) = 0 by rfl,
+    show 653 = rangeRuntimeBytes.size from rangeRuntimeBytes_size.symm]
+  exact readWithPadding_self _ (by rw [rangeRuntimeBytes_size]; decide)
+
+#assert_proved rangeDeployCode
 
 end RatsolTest.Range
