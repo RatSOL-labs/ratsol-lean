@@ -94,16 +94,11 @@ def nameArgs : Expr → List String → Expr
     else .forallE n t (nameArgs b (a :: as)) bi
   | e, _ => e
 
-/-- Replaces the goal `Meets i code text` by one goal per function of the specification, in the
-    order written: `c.statement code f`, unfolded. Each goal is tagged with the function's
-    signature.
-    Returns the checked specification, the code and, for each function, its goal; the goal list of
-    the tactic state is left as it was. -/
-def meetsGoals (g : MVarId) : TacticM (Checked × Expr × List (FunSpec × MVarId)) :=
-    g.withContext do
-  let ty ← whnfR (← instantiateMVars (← g.getType))
-  let_expr Ratsol.Spec.Meets i code text := ty
-    | throwError "the goal is not `Meets interface code text`:{indentExpr ty}"
+/-- The specification written in `text`, checked against the interface `i`: the value `c` of
+    `checkText i text`, as data and as a term, and a proof of `checkText i text = .ok c`, which
+    the kernel checks by evaluating `checkText` again. Fails with `checkText`'s message if the
+    specification does not check. -/
+def checkedSpec (i text : Expr) : MetaM (Checked × Expr × Expr) := do
   let checked := mkApp2 (mkConst ``checkText) i text
   if checked.hasFVar || checked.hasMVar then
     throwError
@@ -118,6 +113,19 @@ def meetsGoals (g : MVarId) : TacticM (Checked × Expr × List (FunSpec × MVarI
   let okE := mkApp3 (mkConst ``Except.ok [0, 0]) (mkConst ``String) (mkConst ``Checked) cE
   -- checked by the kernel, which evaluates `checkText` again
   let h ← mkExpectedTypeHint (mkApp2 (mkConst ``Eq.refl [1]) exceptTy okE) (← mkEq checked okE)
+  return (c, cE, h)
+
+/-- Replaces the goal `Meets i code text` by one goal per function of the specification, in the
+    order written: `c.statement code f`, unfolded. Each goal is tagged with the function's
+    signature.
+    Returns the checked specification, the code and, for each function, its goal; the goal list of
+    the tactic state is left as it was. -/
+def meetsGoals (g : MVarId) : TacticM (Checked × Expr × List (FunSpec × MVarId)) :=
+    g.withContext do
+  let ty ← whnfR (← instantiateMVars (← g.getType))
+  let_expr Ratsol.Spec.Meets i code text := ty
+    | throwError "the goal is not `Meets interface code text`:{indentExpr ty}"
+  let (c, cE, h) ← checkedSpec i text
   let funTy := mkConst ``FunSpec
   let P := mkApp2 (mkConst ``Checked.statement) cE code
   let mut goals := #[]
