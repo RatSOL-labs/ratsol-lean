@@ -35,6 +35,28 @@ caller and `msg.value` are arbitrary. If the contract has a mapping, the stateme
 
 The call runs `callDispatcher` with fuel 100 on a single account holding the code and the storage
 (`Ratsol.Yul.Harness.txStateWith`).
+
+## Invariants and ghost variables
+
+A specification with invariants (`I`, all of them together) and ghost variables changes each
+function's statement in three ways. The ghost variables' values before the call, `g₁ … gₖ`, are
+integers like the arguments, quantified after `msg.value`; the invariant is assumed before the
+call, read in `σ` with those values; and a call that does not revert must also re-establish it, read
+in `σ'` with the ghost variables' values after the call (what the function's `update`s say):
+
+```
+∀ σ caller value, ∀ g₁ … gₖ, ∀ x₁ < bound T₁, ..., ∀ xₙ < bound Tₙ,
+  I(σ, g) → requires →
+  (reverts_if → r reverts) ∧
+  (¬ reverts_if → ∃ σ', r ends normally with storage σ' ∧ ensures ∧ I(σ', g'))
+```
+
+Without invariants or ghost variables, this is the statement above. The functions' statements
+alone say that every call keeps the invariant; that a deployment establishes it is a separate
+theorem, about the creation code (`Checked.initStatement`). Together they say that the invariant
+holds after the deployment and after every call that follows, as far as the calls are the ones
+specified (well-encoded, to a specified function): what the functions' statements assume about the
+state before a call is then true.
 -/
 
 namespace Ratsol.Spec
@@ -52,6 +74,17 @@ def forallArgs : List SolType → (List Nat → Prop) → Prop
   | [], k => k []
   | t :: ts, k => ∀ x : Nat, x < t.bound → forallArgs ts fun xs => k (x :: xs)
 
+/-- `∀ g₁ … gₙ : Int, k [g₁, …, gₙ]`: the values of `n` ghost variables. -/
+def forallGhosts : Nat → (List Int → Prop) → Prop
+  | 0, k => k []
+  | n + 1, k => ∀ g : Int, forallGhosts n fun gs => k (g :: gs)
+
+/-- `q ∧ p`, or just `q` when `p` is `true` (no invariant). -/
+def andAlso (q : Prop) (p : Formula) (env : Env) : Prop :=
+  match p with
+  | .tt => q
+  | p => q ∧ p.holds env
+
 /-- `p → q`, or just `q` when `p` is `true` (no `requires`). -/
 def assuming (p : Formula) (env : Env) (q : Prop) : Prop :=
   match p with
@@ -68,16 +101,21 @@ def Succeeds (returns : Option SolType) (r : Except Yul.Exception (Yul.State × 
     | none => post σ' 0
     | some t => ∃ res, res < t.bound ∧ returnData r = some (UInt256.ofNat res).toByteArray ∧ post σ' res
 
-/-- The theorem that `code` meets the specification `f`, without the keccak256 hypothesis. -/
-def FunSpec.statement (code : Ast.YulContract) (f : FunSpec) : Prop :=
+/-- The theorem that `code` meets the specification `f`, for a specification with the invariant
+`inv` and `ghosts` ghost variables, without the keccak256 hypothesis. -/
+def FunSpec.statement (code : Ast.YulContract) (inv : Formula) (ghosts : Nat) (f : FunSpec) : Prop :=
   ∀ (σ : Storage) (caller : AccountAddress) (value : UInt256),
+    forallGhosts ghosts fun gs =>
     forallArgs (f.params.map (·.type)) fun args =>
-      let env : Env := ⟨σ, σ, caller, value, args, [], 0, []⟩
+      let env : Env := ⟨σ, σ, caller, value, args, [], 0, gs⟩
+      assuming inv env <|
       assuming f.requires env <|
         let r := call code σ caller value f.selector args
         (f.revertsIf.holds env → callReverted r = true) ∧
         (¬ f.revertsIf.holds env →
-          Succeeds f.returns r fun σ' res => f.ensures.holds { env with post := σ', result := res })
+          Succeeds f.returns r fun σ' res =>
+            let env' := { env with post := σ', result := res }
+            andAlso (f.ensures.holds env') inv { env' with ghosts := f.updates.map (·.eval env') })
 
 /-- The signature of a specified function, `f(T1,T2)`. -/
 def FunSpec.signature (f : FunSpec) : String := Ratsol.Abi.signature f.name (f.params.map (·.type))
@@ -86,8 +124,24 @@ def FunSpec.signature (f : FunSpec) : String := Ratsol.Abi.signature f.name (f.p
 hypothesis. -/
 def Checked.statement (c : Checked) (code : Ast.YulContract) (f : FunSpec) : Prop :=
   match c.slotsHyp with
-  | none => f.statement code
-  | some n => MappingSlotsInjective n → f.statement code
+  | none => f.statement code c.invariant c.ghosts.length
+  | some n => MappingSlotsInjective n → f.statement code c.invariant c.ghosts.length
+
+/-- The theorem that a deployment establishes the invariant: for any caller, value and constructor
+arguments of the types `params`, a deployment `deploy caller value args` that ends normally leaves a
+storage in which the invariant holds, with the ghost variables at their values at deployment. Under
+the specification's keccak256 hypothesis. A deployment that reverts establishes nothing and needs
+nothing. -/
+def Checked.initStatement (c : Checked) (params : List SolType)
+    (deploy : AccountAddress → UInt256 → List Nat → Except Yul.Exception (Yul.State × List Literal)) :
+    Prop :=
+  let s := ∀ (caller : AccountAddress) (value : UInt256),
+    forallArgs params fun args =>
+      ∀ σ, storageAfter (deploy caller value args) = some σ →
+        c.invariant.holds ⟨σ, σ, caller, value, args, [], 0, c.ghosts.map fun g => (g.2 : Int)⟩
+  match c.slotsHyp with
+  | none => s
+  | some n => MappingSlotsInjective n → s
 
 /-- The theorems a specification asks for, one per specified function, with its signature. -/
 def Checked.theorems (c : Checked) (code : Ast.YulContract) : List (String × Prop) :=
@@ -109,6 +163,15 @@ kernel is not affected. -/
 @[irreducible] def Meets (i : Interface) (code : Ast.YulContract) (text : String) : Prop :=
   match translate i code text with
   | .ok ts => ∀ t ∈ ts, t.2
+  | .error _ => False
+
+/-- A deployment establishes the invariant of the specification written in `text`, for a contract
+with interface `i` and constructor parameters of the types `params` (`Checked.initStatement`). -/
+@[irreducible] def Establishes (i : Interface) (params : List SolType)
+    (deploy : AccountAddress → UInt256 → List Nat → Except Yul.Exception (Yul.State × List Literal))
+    (text : String) : Prop :=
+  match checkText i text with
+  | .ok c => c.initStatement params deploy
   | .error _ => False
 
 /-- The hash that names the specification in a report: SHA-256 of the bytes of `text`, in

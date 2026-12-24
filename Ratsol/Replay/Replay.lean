@@ -14,8 +14,14 @@ evaluates the specification on it (`Formula.truth?`). Its verdict:
 - `holds`: the statement holds on this call;
 - `unknown`: a clause cannot be evaluated on this call (a `forall` none of whose candidates is a
   counterexample, `Ratsol.Replay.Eval`);
-- `notACall`: the statement is not about this call: an argument is not a value of its type, or
-  `requires` does not hold.
+- `notACall`: the statement is not about this call: an argument is not a value of its type, the
+  call does not give each ghost variable a value, or the invariant or `requires` does not hold
+  before it.
+
+For a specification with an invariant, a call that does not revert must also keep it: the
+invariant is evaluated after the call, with the ghost variables updated, like `ensures`. A sum over
+a mapping cannot be computed (`Ratsol.Replay.Eval`), so a call whose verdict depends on one is
+`unknown`.
 
 `replay_violated` proves that a `violated` verdict is right: the statement is false. So a
 counterexample replay confirms needs no trust in how it was found (by a solver, by hand). What is
@@ -61,6 +67,8 @@ structure Counterexample where
   /-- Values for `forall` to try, besides the caller, the arguments and the keys of the storage's
       mapping entries. -/
   witnesses : List Nat := []
+  /-- The values of the ghost variables before the call, in the order they are declared. -/
+  ghosts : List Int := []
 
 /-- The storage before the call. A word of 0 is no entry, as `sstore` leaves it. -/
 def Counterexample.storageBefore (cx : Counterexample) : Storage :=
@@ -116,12 +124,28 @@ inductive Violation where
   | badReturn
   /-- `reverts_if` does not hold, and `ensures` does not hold after the call. -/
   | ensuresFails
+  /-- `reverts_if` and `ensures` hold, but the invariant does not after the call. -/
+  | invariantBroken
 
 inductive Verdict where
   | violated (v : Violation)
   | holds
   | unknown (why : String)
   | notACall (why : String)
+
+theorem forallGhosts_apply : ∀ (n : Nat) (gs : List Int) (k : List Int → Prop),
+    gs.length = n → forallGhosts n k → k gs
+  | 0, [], _, _, h => h
+  | n + 1, g :: gs, k, hlen, h =>
+    forallGhosts_apply n gs (fun hs => k (g :: hs)) (by simpa using hlen) (h g)
+  | 0, _ :: _, _, hlen, _ | _ + 1, [], _, hlen, _ => by simp at hlen
+
+theorem andAlso_holds {q : Prop} {p : Formula} {env : Env} (h : andAlso q p env) :
+    q ∧ p.holds env := by
+  unfold andAlso at h
+  split at h
+  · exact ⟨h, trivial⟩
+  · exact h
 
 /-- Runs the call of `cx` to `f` on `code`, as `f`'s statement does. -/
 def run (code : Ast.YulContract) (f : FunSpec) (cx : Counterexample) :
@@ -130,21 +154,37 @@ def run (code : Ast.YulContract) (f : FunSpec) (cx : Counterexample) :
 
 /-- The call of `cx` as a specification's expressions see it, before the call. -/
 def Counterexample.env (cx : Counterexample) : Env :=
-  ⟨cx.storageBefore, cx.storageBefore, cx.caller, cx.value, cx.args, [], 0, []⟩
+  ⟨cx.storageBefore, cx.storageBefore, cx.caller, cx.value, cx.args, [], 0, cx.ghosts⟩
 
 /-- The verdict on a call that did not revert, ended with storage `σ'` and returned `res`: whether
-    `ensures` holds. -/
-def ensuresVerdict (f : FunSpec) (cx : Counterexample) (σ' : Storage) (res : Nat) : Verdict :=
-  match f.ensures.truth? cx.candidates { cx.env with post := σ', result := res } with
-  | some true => .holds
+    `ensures` holds, and then whether the invariant `inv` holds after the call. -/
+def ensuresVerdict (inv : Formula) (f : FunSpec) (cx : Counterexample) (σ' : Storage) (res : Nat) :
+    Verdict :=
+  let env' := { cx.env with post := σ', result := res }
+  match f.ensures.truth? cx.candidates env' with
+  | some true =>
+    match f.updates.mapM (·.value? cx.candidates env') with
+    | none => .unknown "the ghost variables cannot be updated on this call"
+    | some gs =>
+      match inv.truth? cx.candidates { env' with ghosts := gs } with
+      | some true => .holds
+      | some false => .violated .invariantBroken
+      | none => .unknown "the invariant cannot be evaluated after this call"
   | some false => .violated .ensuresFails
   | none => .unknown "ensures cannot be evaluated on this call"
 
-/-- Runs the call of `cx` to `f` on `code` and judges it against `f`'s statement. -/
-def replay (code : Ast.YulContract) (f : FunSpec) (cx : Counterexample) : Verdict :=
+/-- Runs the call of `cx` to `f` on `code` and judges it against `f`'s statement, for the
+    specification `c`. -/
+def replay (code : Ast.YulContract) (c : Checked) (f : FunSpec) (cx : Counterexample) : Verdict :=
   if !argsFit (f.params.map (·.type)) cx.args then
     .notACall "the arguments are not values of the parameters' types"
+  else if cx.ghosts.length ≠ c.ghosts.length then
+    .notACall "the call does not give each ghost variable a value"
   else
+    match c.invariant.truth? cx.candidates cx.env with
+    | some false => .notACall "the invariant does not hold before the call"
+    | none => .unknown "the invariant cannot be evaluated before this call"
+    | some true =>
     match f.requires.truth? cx.candidates cx.env with
     | some false => .notACall "requires does not hold"
     | none => .unknown "requires cannot be evaluated on this call"
@@ -159,12 +199,12 @@ def replay (code : Ast.YulContract) (f : FunSpec) (cx : Counterexample) : Verdic
           | none => .violated .failed
         | some σ' =>
           match f.returns with
-          | none => ensuresVerdict f cx σ' 0
+          | none => ensuresVerdict c.invariant f cx σ' 0
           | some t =>
             if t.bound ≤ 2 ^ 256 then
               match (returnData (run code f cx)).bind (returnedValue? t) with
               | none => .violated .badReturn
-              | some res => ensuresVerdict f cx σ' res
+              | some res => ensuresVerdict c.invariant f cx σ' res
             else .unknown "the return type has more than 2 ^ 256 values"
 
 theorem returnedValue?_eq_some {t : SolType} {d : ByteArray} {w : Nat}
@@ -191,26 +231,67 @@ theorem returnedValue?_eq_none {t : SolType} {d : ByteArray} (h : returnedValue?
   · rename_i hn
     exact hn ⟨by omega, hb⟩
 
-theorem ensuresVerdict_violated {f : FunSpec} {cx : Counterexample} {σ' : Storage} {res : Nat}
-    {v : Violation} (h : ensuresVerdict f cx σ' res = .violated v) :
-    ¬ f.ensures.holds { cx.env with post := σ', result := res } := by
+/-- Values `value?` computes for a list of terms are their values. -/
+theorem map_eval_of_mapM {cs : List Nat} {env : Env} :
+    ∀ (ts : List Term) (vs : List Int), ts.mapM (·.value? cs env) = some vs →
+      ts.map (·.eval env) = vs
+  | [], vs, h => by
+    simp only [List.mapM_nil] at h
+    cases h; rfl
+  | t :: ts, vs, h => by
+    rw [List.mapM_cons] at h
+    rcases ht : t.value? cs env with _ | v
+    · simp [ht] at h
+    rcases hts : ts.mapM (·.value? cs env) with _ | ws
+    · simp [ht, hts] at h
+    simp only [ht, hts, Option.bind_eq_bind, Option.bind_some, Option.pure_def, Option.some.injEq]
+      at h
+    subst h
+    rw [List.map_cons, Term.value?_sound cs t env v ht, map_eval_of_mapM ts ws hts]
+
+theorem ensuresVerdict_violated {inv : Formula} {f : FunSpec} {cx : Counterexample} {σ' : Storage}
+    {res : Nat} {v : Violation} (h : ensuresVerdict inv f cx σ' res = .violated v) :
+    let env' : Env := { cx.env with post := σ', result := res }
+    ¬ andAlso (f.ensures.holds env') inv { env' with ghosts := f.updates.map (·.eval env') } := by
+  intro env' hpost
+  obtain ⟨he, hi⟩ := andAlso_holds hpost
   unfold ensuresVerdict at h
+  dsimp only at h
   split at h
-  · cases h
-  · rename_i he
-    simpa using Formula.truth?_sound _ _ _ _ he
+  · split at h
+    · cases h
+    · rename_i gs hgs
+      rw [map_eval_of_mapM _ _ hgs] at hi
+      split at h
+      · cases h
+      · rename_i hi'
+        exact absurd hi (by simpa using Formula.truth?_sound _ _ _ _ hi')
+      · cases h
+  · rename_i he'
+    exact absurd he (by simpa using Formula.truth?_sound _ _ _ _ he')
   · cases h
 
 /-- A `violated` verdict is right: the statement of `f` is false. -/
-theorem replay_violated {code : Ast.YulContract} {f : FunSpec} {cx : Counterexample} {v : Violation}
-    (h : replay code f cx = .violated v) : ¬ f.statement code := by
+theorem replay_violated {code : Ast.YulContract} {c : Checked} {f : FunSpec} {cx : Counterexample}
+    {v : Violation} (h : replay code c f cx = .violated v) :
+    ¬ f.statement code c.invariant c.ghosts.length := by
   intro hs
   unfold replay at h
   by_cases hfit : argsFit (f.params.map (·.type)) cx.args = true
   swap
   · simp [hfit] at h
   simp only [hfit, Bool.not_true, Bool.false_eq_true, ite_false] at h
-  have hs := forallArgs_apply _ _ _ hfit (hs cx.storageBefore cx.caller cx.value)
+  by_cases hlen : cx.ghosts.length = c.ghosts.length
+  swap
+  · simp [hlen] at h
+  simp only [hlen, ne_eq, not_true_eq_false, ite_false] at h
+  have hs := forallGhosts_apply _ _ _ hlen (hs cx.storageBefore cx.caller cx.value)
+  have hs := forallArgs_apply _ _ _ hfit hs
+  rcases hinv : c.invariant.truth? cx.candidates cx.env with _ | _ | _ <;> simp only [hinv] at h
+  · cases h
+  · cases h
+  have hs := assuming_apply (p := c.invariant) (env := cx.env)
+    ((Formula.truth?_sound _ _ _ _ hinv).2 rfl) hs
   rcases hreq : f.requires.truth? cx.candidates cx.env with _ | _ | _ <;> simp only [hreq] at h
   · cases h
   · cases h

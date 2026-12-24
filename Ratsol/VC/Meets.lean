@@ -81,8 +81,9 @@ theorem forall_mem_cons' {α : Type} {P : α → Prop} {a : α} {l : List α} (h
 syntax "unfold_statement" : tactic
 macro_rules | `(tactic| unfold_statement) => `(tactic|
   simp only [Ratsol.Spec.Checked.statement, Ratsol.Spec.FunSpec.statement, Ratsol.Spec.forallArgs,
-    Ratsol.Spec.assuming, Ratsol.Spec.Formula.holds, Ratsol.Spec.Term.eval, Ratsol.Spec.Env.storage,
-    Ratsol.Spec.Succeeds, Ratsol.Abi.SolType.bound, List.map, List.getD_cons_zero,
+    Ratsol.Spec.forallGhosts, Ratsol.Spec.andAlso, Ratsol.Spec.assuming, Ratsol.Spec.Formula.holds,
+    Ratsol.Spec.Term.eval, Ratsol.Spec.Env.storage, Ratsol.Spec.Succeeds, Ratsol.Abi.SolType.bound,
+    List.map, List.length_nil, List.length_cons, Nat.zero_add, Nat.reduceAdd, List.getD_cons_zero,
     List.getD_cons_succ, Nat.cast_ofNat, Nat.cast_zero, Nat.cast_one])
 
 /-- Gives the binders named `x` along the spine of `∀`s of `e`, in order, the names `names`: the

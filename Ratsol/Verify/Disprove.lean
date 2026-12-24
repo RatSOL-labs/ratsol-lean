@@ -51,6 +51,8 @@ def describeViolation (f : FunSpec) : Replay.Violation → String
       | none => "none"
     s!"reverts_if does not hold, but the call did not return a value of type {t}"
   | .ensuresFails => "reverts_if does not hold and the call returned, but ensures does not hold"
+  | .invariantBroken => "reverts_if does not hold and the call returned with ensures holding, but \
+      the invariant does not hold after it"
 
 /-- The storage of a counterexample as the result reports it: one word per place, the last one
     given, without the words that are 0. -/
@@ -95,7 +97,7 @@ def ask (s : Solver) (file : System.FilePath) (script : String) :
 /-- A counterexample to `f` from the queries of its open halves, the first the replay confirms,
     if any. The queries are written into `workDir`, as `<prefix>-<n>.smt2`. -/
 def searchFunction (s : Solver) (workDir : System.FilePath) (filePrefix : String)
-    (code : EvmYul.Yul.Ast.YulContract) (f : FunSpec) (report : Json) :
+    (code : EvmYul.Yul.Ast.YulContract) (c : Checked) (f : FunSpec) (report : Json) :
     IO (Except String (Option Counterexample)) := do
   let mut n := 0
   for q in openQueries report do
@@ -105,7 +107,7 @@ def searchFunction (s : Solver) (workDir : System.FilePath) (filePrefix : String
     | .ok none => pure ()
     | .ok (some model) =>
       let cx := counterexample q model
-      if let .violated v := Replay.replay code f cx then
+      if let .violated v := Replay.replay code c f cx then
         return .ok (some (reportCounterexample f cx v))
   return .ok none
 
@@ -148,7 +150,7 @@ def disprove (s : Solver) (workDir : System.FilePath) (p : Prepared) (reports : 
     index := index + 1
     let some sig := (report.getObjValAs? String "signature").toOption | continue
     let some f := checked.functions.find? (·.signature == sig) | continue
-    match ← searchFunction s workDir s!"query-{index}" code f report with
+    match ← searchFunction s workDir s!"query-{index}" code checked f report with
     | .error e =>
       stopped := some s!"the search for a counterexample stopped: {e}"
       break

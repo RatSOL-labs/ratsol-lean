@@ -27,9 +27,28 @@ Types. Every expression is a number (`uintN` values, `msg.value`, literals, arit
 - `type(T).max` needs `T = uintN`; `forall (T x) e` ranges over the values of `T`;
 - every clause is a proposition.
 
-Where. `old(e)` and `result` are only allowed in `ensures`, `result` only for a function that
-returns a value, and `old` cannot be nested. Outside `old`, a state variable in `ensures` is read
-after the call; in `requires` and `reverts_if` there is only the state before it.
+Where. `old(e)` and `result` are only allowed in `ensures` and `update`, `result` only for a
+function that returns a value, and `old` cannot be nested. Outside `old`, a state variable in
+`ensures` and `update` is read after the call; in `requires` and `reverts_if` there is only the
+state before it.
+
+Sums, ghost variables and invariants.
+
+- `sum(m)` needs a mapping state variable `m` with `address` keys and `uint256` values; it is a
+  number, read before or after the call like a state variable.
+- `ghost uint256 x = n;` declares a ghost variable `x` with the value `n`, a `uint256`, at
+  deployment. Its name may not be the name of a state variable or of another ghost variable, and
+  parameters and `forall` variables may not reuse it. Only `uint256` ghost variables are supported; their values are
+  integers like every number here, so they do not wrap around.
+- A ghost variable is read only in an invariant and on the right of `update`, and there it is its
+  value before the call.
+- `update x = e;` in a function gives the value of the ghost variable `x` after a call of that
+  function that does not revert; `e` is a number, read as in `ensures`. A ghost variable a function
+  does not update keeps its value. A function updates each ghost variable at most once.
+- `invariant e;` is a proposition about one state: the contract's storage and the ghost variables.
+  It may read state variables, sums, ghost variables and `forall` variables, but not `msg.sender`,
+  `msg.value`, parameters, `result` or `old`. The invariants combine with `∧` into `Checked.invariant`
+  (`true` for none); `Ratsol.Spec.Statement` says how the theorems use it.
 
 The specification must name the contract (`spec C`), and specify each of its functions (each
 signature with a selector in the interface, public getters included) exactly once: a function that
@@ -63,6 +82,9 @@ structure FunSpec where
   requires : Formula
   revertsIf : Formula
   ensures : Formula
+  /-- The value of each ghost variable after a call that does not revert, in the order they are
+      declared: `Term.ghost i` (its value before the call) for one the function does not update. -/
+  updates : List Term
 
 /-- A checked specification. -/
 structure Checked where
@@ -70,6 +92,17 @@ structure Checked where
   /-- `some n` if the theorems assume `MappingSlotsInjective n`. -/
   slotsHyp : Option Nat
   functions : List FunSpec
+  /-- The ghost variables, with their values at deployment, in the order they are declared. -/
+  ghosts : List (String × Nat)
+  /-- The invariants, as one formula about the storage `post` and the ghost variables `ghosts` of an
+      `Env` (`tt` for none). -/
+  invariant : Formula
+
+/-- Whether the specification has an invariant. -/
+def Checked.hasInvariant (c : Checked) : Bool :=
+  match c.invariant with
+  | .tt => false
+  | _ => true
 
 /-- The number of values of a type `T`: `forall (T x)` and a parameter of type `T` range over the
 numbers below it. -/
@@ -105,10 +138,16 @@ structure Scope where
   bound : List Param
   /-- The type of `result`, if it may be used here. -/
   result : Option SolType
-  /-- Whether this is an `ensures` clause. -/
+  /-- Whether this is an `ensures` or `update` clause, about the state after the call. -/
   ensures : Bool
   /-- Whether this is inside `old(...)`. -/
   old : Bool
+  /-- The ghost variables, in the order they are declared. -/
+  ghosts : List String
+  /-- Whether the ghost variables may be read here: in an invariant or an `update`. -/
+  readGhosts : Bool
+  /-- Whether this is an invariant, about one state and not about a call. -/
+  invariant : Bool
 
 /-- The position and type of the name `x` in a list of declarations. -/
 def lookup (x : String) : List Param → Option (Nat × SolType)
@@ -130,19 +169,41 @@ def stateVar (old : Bool) (p : Placed) : Except String Typed :=
 
 /-- Whether `x` is already declared where `s` is. -/
 def Scope.declares (s : Scope) (x : String) : Bool :=
-  (lookup x s.bound).isSome || (lookup x s.params).isSome || (findPlaced? s.vars x).isSome
+  (lookup x s.bound).isSome || (lookup x s.params).isSome || (findPlaced? s.vars x).isSome ||
+    s.ghosts.contains x
+
+/-- The mapping state variable `x`, for `m[k]` and `sum(m)`. -/
+def Scope.mapping (s : Scope) (x : String) : Except String Placed :=
+  if (lookup x s.bound).isSome || (lookup x s.params).isSome || s.ghosts.contains x then
+    .error s!"'{x}' is not a mapping"
+  else match findPlaced? s.vars x with
+    | some p =>
+      match p.type with
+      | .mapping .address (.uint 256) => .ok p
+      | .mapping _ _ => .error s!"'{p.name}': only mappings from address to uint256 are supported"
+      | _ => .error s!"'{p.name}' is not a mapping"
+    | none => .error s!"unknown name '{x}'"
+
+/-- The position of `x` in a list. -/
+def indexOf? (x : String) : List String → Option Nat
+  | [] => none
+  | y :: ys => if y = x then some 0 else (indexOf? x ys).map (· + 1)
 
 def resolve (s : Scope) : Expr → Except String Typed
   | .num n => .ok (.num (.lit n))
   | .bool b => .ok (.prop (if b then .tt else .ff))
-  | .sender => .ok (.addr .sender)
-  | .value => .ok (.num .value)
+  | .sender =>
+    if s.invariant then .error "msg.sender is not part of the state: an invariant cannot read it"
+    else .ok (.addr .sender)
+  | .value =>
+    if s.invariant then .error "msg.value is not part of the state: an invariant cannot read it"
+    else .ok (.num .value)
   | .result =>
     match s.result with
     | some t => .ok (typed t .result)
     | none =>
       if s.ensures then .error "result needs a function that returns a value"
-      else .error "result is only allowed in ensures"
+      else .error "result is only allowed in ensures and update"
   | .name x =>
     match lookup x s.bound with
     | some (i, t) => .ok (typed t (.bound i))
@@ -152,25 +213,24 @@ def resolve (s : Scope) : Expr → Except String Typed
       | none =>
         match findPlaced? s.vars x with
         | some p => stateVar s.old p
-        | none => .error s!"unknown name '{x}'"
+        | none =>
+          match indexOf? x s.ghosts with
+          | some i =>
+            if s.readGhosts then .ok (.num (.ghost i))
+            else .error s!"the ghost variable '{x}' can only be read in an invariant or an update"
+          | none => .error s!"unknown name '{x}'"
   | .index m k => do
     let p ← match m with
-      | .name x =>
-        if (lookup x s.bound).isSome || (lookup x s.params).isSome then .error s!"'{x}' is not a mapping"
-        else match findPlaced? s.vars x with
-          | some p => .ok p
-          | none => .error s!"unknown name '{x}'"
+      | .name x => s.mapping x
       | _ => .error "only a state variable can be indexed"
-    match p.type with
-    | .mapping .address (.uint 256) =>
-      match ← resolve s k with
-      | .addr key => .ok (.num (.entry s.old p.slot key))
-      | r => .error s!"the key of '{p.name}' must be an address, not {r.describe}"
-    | .mapping _ _ =>
-      .error s!"'{p.name}': only mappings from address to uint256 are supported"
-    | _ => .error s!"'{p.name}' is not a mapping"
+    match ← resolve s k with
+    | .addr key => .ok (.num (.entry s.old p.slot key))
+    | r => .error s!"the key of '{p.name}' must be an address, not {r.describe}"
+  | .sum m => do
+    let p ← s.mapping m
+    .ok (.num (.sum s.old p.slot))
   | .old e =>
-    if !s.ensures then .error "old(...) is only allowed in ensures"
+    if !s.ensures then .error "old(...) is only allowed in ensures and update"
     else if s.old then .error "old(...) inside old(...)"
     else resolve { s with old := true } e
   | .max t =>
@@ -216,7 +276,6 @@ def resolve (s : Scope) : Expr → Except String Typed
     else match ← resolve { s with bound := ⟨t, x⟩ :: s.bound } body with
       | .prop p => .ok (.prop (.all t.bound p))
       | r => .error s!"the body of forall must be a proposition, not {r.describe}"
-  | .sum _ => .error "sum(...) is not supported yet"
 
 /-- `p₁ ∧ (p₂ ∧ ...)`, or `tt` for no formula. -/
 def conj : List Formula → Formula
@@ -243,33 +302,86 @@ def repeated? : List (String × Nat) → Option (String × Nat)
     | some q => some q
     | none => repeated? rest
 
-/-- The meaning of one clause of `f`. -/
-def clause (vars : List Placed) (f : Function) (c : Clause) : Except Error Formula :=
-  let ensures := c.kind = .ensures
-  let s : Scope := ⟨vars, f.params, [], if ensures then f.returns else none, ensures, false⟩
-  match resolve s c.expr with
+/-- Where a clause of `f` is, for a contract with state variables `vars` and ghost variables
+    `ghosts`. -/
+def clauseScope (vars : List Placed) (ghosts : List String) (f : Function) (k : ClauseKind) : Scope :=
+  let after := match k with
+    | .ensures | .update _ => true
+    | _ => false
+  let readGhosts := match k with
+    | .update _ => true
+    | _ => false
+  ⟨vars, f.params, [], if after then f.returns else none, after, false, ghosts, readGhosts, false⟩
+
+/-- The meaning of one clause of `f`, a proposition. -/
+def clause (vars : List Placed) (ghosts : List String) (f : Function) (c : Clause) :
+    Except Error Formula :=
+  match resolve (clauseScope vars ghosts f c.kind) c.expr with
   | .ok (.prop p) => .ok p
   | .ok r => .error ⟨c.pos, s!"a clause must be a proposition, not {r.describe}"⟩
   | .error msg => .error ⟨c.pos, msg⟩
 
 /-- The formulas of the clauses of `f` of kind `k`, in order. -/
-def clausesOf (vars : List Placed) (f : Function) (k : ClauseKind) : Except Error (List Formula) := do
-  if let some c := f.clauses.find? (fun c => match c.kind with | .update _ => true | _ => false) then
-    throw ⟨c.pos, "update is not supported yet"⟩
-  (f.clauses.filter (·.kind = k)).mapM (clause vars f)
+def clausesOf (vars : List Placed) (ghosts : List String) (f : Function) (k : ClauseKind) :
+    Except Error (List Formula) :=
+  (f.clauses.filter (·.kind = k)).mapM (clause vars ghosts f)
+
+/-- The value each ghost variable has after a call of `f`, in the order they are declared: what
+    `update` says, or its value before the call. -/
+def updates (vars : List Placed) (ghosts : List String) (f : Function) : Except Error (List Term) := do
+  let ups := f.clauses.filterMap fun c => match c.kind with
+    | .update x => some (x, c)
+    | _ => none
+  if let some (x, pos) := repeated? (ups.map fun (x, c) => (x, c.pos)) then
+    throw ⟨pos, s!"the ghost variable '{x}' is updated twice"⟩
+  if let some (x, c) := ups.find? fun (x, _) => !ghosts.contains x then
+    throw ⟨c.pos, s!"unknown ghost variable '{x}'"⟩
+  (List.range ghosts.length).zip ghosts |>.mapM fun (i, x) =>
+    match ups.lookup x with
+    | none => .ok (.ghost i)
+    | some c =>
+      match resolve (clauseScope vars ghosts f c.kind) c.expr with
+      | .ok (.num t) => .ok t
+      | .ok r => .error ⟨c.pos, s!"the value of a ghost variable must be a number, not {r.describe}"⟩
+      | .error msg => .error ⟨c.pos, msg⟩
 
 /-- One checked function. -/
-def function (i : Interface) (vars : List Placed) (f : Function) : Except Error FunSpec := do
+def function (i : Interface) (vars : List Placed) (ghosts : List String) (f : Function) :
+    Except Error FunSpec := do
   let names := f.params.map (·.name)
   if let some x := duplicate? names then throw ⟨f.pos, s!"the parameter '{x}' is declared twice"⟩
   if let some x := names.find? (fun x => (findPlaced? vars x).isSome) then
     throw ⟨f.pos, s!"the parameter '{x}' has the name of a state variable"⟩
+  if let some x := names.find? ghosts.contains then
+    throw ⟨f.pos, s!"the parameter '{x}' has the name of a ghost variable"⟩
   let sig := signature f.name (f.params.map (·.type))
   let some sel := i.selectors.lookup sig | throw ⟨f.pos, s!"the contract has no function {sig}"⟩
-  let requires ← clausesOf vars f .requires
-  let revertsIf ← clausesOf vars f .revertsIf
-  let ensures ← clausesOf vars f .ensures
-  return ⟨f.name, f.params, f.returns, sel, conj requires, disj revertsIf, conj ensures⟩
+  let requires ← clausesOf vars ghosts f .requires
+  let revertsIf ← clausesOf vars ghosts f .revertsIf
+  let ensures ← clausesOf vars ghosts f .ensures
+  let ups ← updates vars ghosts f
+  return ⟨f.name, f.params, f.returns, sel, conj requires, disj revertsIf, conj ensures, ups⟩
+
+/-- The ghost variables of a file, checked: `uint256`, and names that are neither state variables
+    nor declared twice. -/
+def ghostDecls (vars : List Placed) (gs : List Ghost) : Except Error (List (String × Nat)) := do
+  if let some (x, pos) := repeated? (gs.map fun g => (g.name, g.pos)) then
+    throw ⟨pos, s!"the ghost variable '{x}' is declared twice"⟩
+  gs.mapM fun g => do
+    if (findPlaced? vars g.name).isSome then
+      throw ⟨g.pos, s!"the ghost variable '{g.name}' has the name of a state variable"⟩
+    if g.type ≠ .uint 256 then
+      throw ⟨g.pos, s!"only uint256 ghost variables are supported, not {g.type.name}"⟩
+    if g.init ≥ 2 ^ 256 then
+      throw ⟨g.pos, s!"the initial value of the ghost variable '{g.name}' is not a uint256"⟩
+    return (g.name, g.init)
+
+/-- The meaning of an invariant: a proposition about one state. -/
+def invariant (vars : List Placed) (ghosts : List String) (c : Clause) : Except Error Formula :=
+  match resolve ⟨vars, [], [], none, false, false, ghosts, true, true⟩ c.expr with
+  | .ok (.prop p) => .ok p
+  | .ok r => .error ⟨c.pos, s!"an invariant must be a proposition, not {r.describe}"⟩
+  | .error msg => .error ⟨c.pos, msg⟩
 
 end Resolve
 
@@ -280,10 +392,11 @@ def slotCount (vars : List Placed) : Nat := (vars.map (·.slot)).foldl max 0 + 1
 def check (i : Interface) (s : SpecFile) : Except Error Checked := do
   if s.contract ≠ i.contract then
     throw ⟨s.pos, s!"this specification is for '{s.contract}', but the contract is '{i.contract}'"⟩
-  if let some g := s.ghosts.head? then throw ⟨g.pos, "ghost variables are not supported yet"⟩
-  if let some c := s.invariants.head? then throw ⟨c.pos, "invariants are not supported yet"⟩
   let vars := layout i.vars
-  let fs ← s.functions.mapM (Resolve.function i vars)
+  let ghosts ← Resolve.ghostDecls vars s.ghosts
+  let names := ghosts.map (·.1)
+  let invs ← s.invariants.mapM (Resolve.invariant vars names)
+  let fs ← s.functions.mapM (Resolve.function i vars names)
   let sigs := s.functions.map fun f => (signature f.name (f.params.map (·.type)), f.pos)
   if let some (sig, pos) := Resolve.repeated? sigs then
     throw ⟨pos, s!"the function {sig} is specified twice"⟩
@@ -292,7 +405,7 @@ def check (i : Interface) (s : SpecFile) : Except Error Checked := do
   let hasMapping := vars.any fun p => match p.type with
     | .mapping _ _ => true
     | _ => false
-  return ⟨s.contract, if hasMapping then some (slotCount vars) else none, fs⟩
+  return ⟨s.contract, if hasMapping then some (slotCount vars) else none, fs, ghosts, Resolve.conj invs⟩
 
 /-- The specification written in `text`, checked against `i`, or an error with a line and column. -/
 def checkText (i : Interface) (text : String) : Except String Checked := do

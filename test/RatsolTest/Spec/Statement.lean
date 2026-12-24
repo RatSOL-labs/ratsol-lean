@@ -11,6 +11,10 @@ statements written out below (checked by the kernel, `kernel_rfl`). A wrong stat
 The statements show the shape of every translation: the arguments range over their types, the call
 reverts exactly when `reverts_if` holds, and otherwise it ends normally and `ensures` holds, with
 `result` the value it returns.
+
+With an invariant and a ghost variable (`ledger`), a function's statement quantifies the ghost's
+value before the call, assumes the invariant before the call and asks for it after, with the ghost
+updated; the deployment's statement asks for the invariant with the ghost at its initial value.
 -/
 
 namespace RatsolTest.Spec.Statement
@@ -65,6 +69,42 @@ theorem translate_mapping (code : Ast.YulContract) :
       = .ok [("f()", MappingSlotsInjective 2 → ∀ (σ : Storage) (caller : AccountAddress) (value : UInt256),
           let r := call code σ caller value 7 []
           (False → callReverted r = true) ∧ (¬False → ∃ σ', storageAfter r = some σ' ∧ True))] := by
+  kernel_rfl
+
+def ledgerIface : Interface :=
+  ⟨"C", [⟨"m", .mapping .address (.uint 256)⟩, ⟨"t", .uint 256⟩], [("f(uint256)", 7)]⟩
+
+def ledgerText : String := "spec C {
+  ghost uint256 paid = 3;
+  invariant sum(m) + paid == t;
+  function f(uint256 x) {
+    ensures t == old(t) + x;
+    update paid = paid + x;
+  }
+}"
+
+def ledgerStatement (code : Ast.YulContract) : Prop :=
+  MappingSlotsInjective 2 → ∀ (σ : Storage) (caller : AccountAddress) (value : UInt256) (paid : Int)
+    (x : Nat), x < 2 ^ 256 →
+    let r := call code σ caller value 7 [x]
+    (Ratsol.Ghost.mappingSum (slotWord σ) 0 : Int) + paid = (slotWord σ (.ofNat 1) : Int) →
+      (False → callReverted r = true) ∧
+      (¬False → ∃ σ', storageAfter r = some σ' ∧
+        ((slotWord σ' (.ofNat 1) : Int) = (slotWord σ (.ofNat 1) : Int) + x ∧
+          (Ratsol.Ghost.mappingSum (slotWord σ') 0 : Int) + (paid + x) = (slotWord σ' (.ofNat 1) : Int)))
+
+theorem translate_ledger (code : Ast.YulContract) :
+    translate ledgerIface code ledgerText = .ok [("f(uint256)", ledgerStatement code)] := by
+  kernel_rfl
+
+-- The deployment, for constructor arguments `[s]` with `s` a `uint256`, must leave a state where
+-- the invariant holds with `paid` at 3.
+theorem init_ledger
+    (deploy : AccountAddress → UInt256 → List Nat → Except Yul.Exception (Yul.State × List Literal)) :
+    (checkText ledgerIface ledgerText).map (·.initStatement [.uint 256] deploy) = .ok
+      (MappingSlotsInjective 2 → ∀ (caller : AccountAddress) (value : UInt256) (s : Nat), s < 2 ^ 256 →
+        ∀ σ, storageAfter (deploy caller value [s]) = some σ →
+          (Ratsol.Ghost.mappingSum (slotWord σ) 0 : Int) + 3 = (slotWord σ (.ofNat 1) : Int)) := by
   kernel_rfl
 
 -- The hash of a specification is the SHA-256 of its UTF-8 bytes (`printf 'spec C { }' | shasum -a 256`).
