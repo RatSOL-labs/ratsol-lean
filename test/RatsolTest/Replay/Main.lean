@@ -20,14 +20,15 @@ hand from what the mutant gets wrong, and checks that `Ratsol.Replay.replay` con
 violates its contract's specification on that call, in the expected way. The same call on the
 correct contract must not be a violation. A few more calls check the other verdicts: a call the
 statement is not about, and one on which a `forall` cannot be decided. Specifications with an
-invariant over a sum (Token's, and a smaller one of Vault's withdrawals written here) check that the
-sum is computed from the storage before and after the call, that a storage in which the invariant
-does not hold is not a call the statement is about, and that a storage with a slot the replay cannot
-name leaves the sum unknown. Then, for every mutant, the model cvc5 gave for a query of one of its
-open goals (`Ratsol.VC.Smt.query`) is read into a call (`Ratsol.Verify.counterexample`), and the
-replay must confirm it too. Last, a model's entry of a mapping inside a mapping must be read as the
-entry of the inner mapping at the slot keccak256 gives for it, and a model's sum over a mapping
-larger than the entries it reads must be made up with entries for addresses the call does not use.
+invariant over a sum (Tally's, Token's, Vault's from `test/RatsolTest/VC/Invariants/` without the
+update of `withdrawn`, and a smaller one of Vault's withdrawals written here) check that the sum is
+computed from the storage before and after the call, that a storage in which the invariant does not
+hold is not a call the statement is about, and that a storage with a slot the replay cannot name
+leaves the sum unknown. Then, for every mutant, the model cvc5 gave for a query of one of its open
+goals (`Ratsol.VC.Smt.query`) is read into a call (`Ratsol.Verify.counterexample`), and the replay
+must confirm it too. Last, a model's entry of a mapping inside a mapping must be read as the entry
+of the inner mapping at the slot keccak256 gives for it, and a model's sum over a mapping larger
+than the entries it reads must be made up with entries for addresses the call does not use.
 
 Each specification is read from its snapshot, `test/RatsolTest/<Contract>/<Contract>.spec`, and
 checked against the contract's interface, so run this from the root of ratsol-lean. Exits non-zero
@@ -139,7 +140,8 @@ def main : IO UInt32 := do
   let depositCx : Counterexample :=
     { caller := addr alice, value := .ofNat 1, args := [],
       storage := [(.entry 0 alice, 2 ^ 256 - 1)] }
-  -- TallyBuggy adds the larger of x and cap: alice adds 10 with a cap of 5.
+  -- TallyBuggy adds the larger of x and cap: alice adds 10 with a cap of 5. Every count and the
+  -- total are 0, so the counts add up to the total before the call.
   let addCx : Counterexample :=
     { caller := addr alice, value := .ofNat 0, args := [10], storage := [(.slot 2, 5)] }
   -- TokenBuggy mints on a transfer to oneself: alice sends 3 of her 10 tokens to herself. Her 10
@@ -164,6 +166,10 @@ def main : IO UInt32 := do
     ⟨"TallyBuggy add", tallyBuggyCode, tally, "add(uint256)", addCx, "violated: ensures fails"⟩,
     -- the correct contract: `ensures` has a `forall` over addresses, true for every candidate
     ⟨"Tally add", tallyCode, tally, "add(uint256)", addCx, "unknown"⟩,
+    -- with a total of 1 and every count 0, the counts do not add up to the total: not a call the
+    -- statement is about
+    ⟨"TallyBuggy add, invariant broken before", tallyBuggyCode, tally, "add(uint256)",
+      { addCx with storage := [(.slot 1, 1), (.slot 2, 5)] }, "not a call"⟩,
     ⟨"TokenBuggy transfer", tokenBuggyCode, token, "transfer(address,uint256)", transferCx,
       "violated: ensures fails"⟩,
     ⟨"Token transfer", tokenCode, token, "transfer(address,uint256)", transferCx, "unknown"⟩,
@@ -219,13 +225,14 @@ def main : IO UInt32 := do
       model (.mk "" "v0" "v1" [] [(.entry 0 ["v3"], "v4")] [] [] [])
         [("v0", 0), ("v1", max), ("v3", 0), ("v4", 1)],
       "violated: not reverted"⟩,
+    -- with the invariant, the query names the sum of the counts before the call (v3): the
+    -- caller, address 0, has a count of 1, as does the total, and TallyBuggy adds x = 2^256 - 1
+    -- instead of the cap of 0, so the checked addition panics
     ⟨"TallyBuggy add, solver", tallyBuggyCode, tally, "add(uint256)",
-      model (.mk "" "v0" "v1" [some "v2"]
-          [(.entry 0 ["v4"], "v5"), (.slot 1, "v6"), (.slot 2, "v7"), (.entry 0 ["v10"], "v11")]
-          ["v8"] [] [])
-        [("v0", 0), ("v1", 0), ("v2", 1), ("v4", 0), ("v5", 0), ("v6", 0), ("v7", 0),
-          ("v10", 2 ^ 160), ("v11", 0), ("v8", 2 ^ 160)],
-      "violated: ensures fails"⟩,
+      model (.mk "" "v0" "v1" [some "v2"] [(.slot 1, "v4"), (.entry 0 ["v6"], "v7"), (.slot 2, "v8")]
+          [] [] [(0, "v3")])
+        [("v0", 0), ("v1", 0), ("v2", max), ("v3", 1), ("v4", 1), ("v6", 0), ("v7", 1), ("v8", 0)],
+      "violated: reverted"⟩,
     -- the invariant holds before the call: the sum of the balances, 1, is the total supply
     ⟨"TokenBuggy transfer, solver", tokenBuggyCode, token, "transfer(address,uint256)",
       model (.mk "" "v0" "v1" [some "v2", some "v3"]

@@ -5,8 +5,9 @@ import Ratsol.Axioms
 /-!
 # Tally example: the specification by symbolic execution
 
-`tallyCode` meets `Tally.spec` by `vc_meets` alone (`tally_meets`): the calls of Tally's Yul
-functions (`_min`, the checked additions) are executed like the rest of the code, the collision
+`tallyCode` meets `Tally.spec` by `vc_meets` alone (`tally_meets`), invariant included: every call
+that does not revert keeps the counts adding up to `total`. The calls of Tally's Yul functions
+(`_min`, the checked additions) are executed like the rest of the code, the collision
 freedom hypothesis (`hinj : MappingSlotsInjective 3`) separates the caller's count from `total`,
 `cap` and the other counts, and the specification's `x < cap ? x : cap` is split into its two cases.
 
@@ -27,7 +28,7 @@ theorem tally_meets : Meets interface tallyCode tallySpec := by
 #assert_proved tally_meets
 
 /--
-add(uint256): when reverts_if does not hold, the call must end normally and ensures must hold; 6 goals left open:
+add(uint256): when reverts_if does not hold, the call must end normally and ensures and the invariant must hold; 6 goals left open:
 -/
 #guard_msgs (substring := true) in
 set_option maxHeartbeats 4000000 in

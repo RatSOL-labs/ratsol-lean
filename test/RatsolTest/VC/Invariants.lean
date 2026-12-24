@@ -7,12 +7,12 @@ import Ratsol.Axioms
 /-!
 # `vc_meets` on specifications with invariants
 
-The examples' specifications with an invariant each (`Invariants/<Example>.spec`): Tally's counts
-add up to its total, Vault's balances are what was deposited and not withdrawn (two ghost variables),
-and Range keeps `low <= high`, which `include` assumed as a `requires` before. Token's specification
-has its invariant, that the balances add up to the total supply, in ratsol-examples itself
-(`Token/VC.lean`). `vc_meets` proves that every function keeps its invariant, from the facts that
-`vc_sum_facts` adds about the sums after each write. That the constructors establish the invariants
+The examples' specifications with an invariant each (`Invariants/<Example>.spec`): Vault's balances
+are what was deposited and not withdrawn (two ghost variables), and Range keeps `low <= high`, which
+`include` assumed as a `requires` before. Token's and Tally's specifications have their invariants,
+that the balances add up to the total supply and the counts to the total, in ratsol-examples itself
+(`Token/VC.lean`, `Tally/VC.lean`). `vc_meets` proves that every function keeps its invariant, from
+the facts that `vc_sum_facts` adds about the sums after each write. That the constructors establish the invariants
 is a separate statement (`Checked.initStatement`), not proved here.
 
 Controls: an invariant that a function does not keep is reported open, on that function only, with
@@ -23,12 +23,6 @@ Tally with counts that add up to twice the total.
 namespace RatsolTest.VC.Invariants
 
 open Ratsol.Spec
-
-set_option maxHeartbeats 4000000 in
-/-- Every function of Tally keeps `sum(counts) == total`. -/
-theorem tally_keeps_invariant :
-    Meets RatsolTest.Tally.interface RatsolTest.Tally.tallyCode (include_str "Invariants/Tally.spec") := by
-  vc_meets
 
 set_option maxHeartbeats 4000000 in
 /-- Every function of Vault keeps `sum(balances) + withdrawn == deposited`. -/
@@ -42,7 +36,6 @@ theorem range_keeps_invariant :
     Meets RatsolTest.Range.interface RatsolTest.Range.rangeCode (include_str "Invariants/Range.spec") := by
   vc_meets
 
-#assert_proved tally_keeps_invariant
 #assert_proved vault_keeps_invariant
 #assert_proved range_keeps_invariant
 
