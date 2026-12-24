@@ -11,8 +11,8 @@ A specification that does not check, and a goal that is not `Meets`, are errors.
 `vc_meets` itself is tested on the examples: `owner_meets`, `vault_meets`, `tally_meets`,
 `token_meets` and `range_meets` and the reports on their mutants, in `<Example>/VC.lean`. Here: that
 the other goals stay; specifications of Owner with clauses that decide
-a half by themselves (`requires false`, no `reverts_if`, `reverts_if true`) and with a parameter
-whose name the proof uses for the call; and, when the proof of a function runs out of heartbeats,
+a half by themselves (`requires false`, no `reverts_if`, `reverts_if true`), with a parameter
+whose name the proof uses for the call, and with a ghost variable and an invariant; and, when the proof of a function runs out of heartbeats,
 that the report says so and names the functions that were not tried.
 -/
 
@@ -137,6 +137,43 @@ example : Meets interface ownerCode "spec Owner {
     function setOwner(address newOwner) {
       reverts_if msg.value != 0 || msg.sender != owner; ensures owner == newOwner; }
     function owner() returns (address) { reverts_if true; } }" := by
+  vc_meets
+
+-- A ghost variable that counts the changes of owner, and an invariant on it: the proof names the
+-- ghost variable's value before the call `changes` and assumes the invariant as `hinvariant`, and
+-- each call must keep the invariant, with `changes` updated by `setOwner` and kept by `owner()`.
+example : Meets interface ownerCode "spec Owner {
+    ghost uint256 changes = 0;
+    invariant changes >= 0;
+    function setOwner(address newOwner) {
+      reverts_if msg.value != 0 || msg.sender != owner; ensures owner == newOwner;
+      update changes = changes + 1; }
+    function owner() returns (address) { reverts_if msg.value != 0; ensures result == owner; } }" := by
+  vc_meets
+
+-- an invariant that no state meets: nothing to prove for any function
+example : Meets interface ownerCode "spec Owner {
+    invariant owner != owner;
+    function setOwner(address newOwner) { }
+    function owner() returns (address) { } }" := by
+  vc_meets
+
+-- the same with `changes` decremented: `setOwner` does not keep the invariant when `changes = 0`
+/--
+error: vc_meets: could not prove that ownerCode meets the specification of Owner.
+
+Each goal below is left open on one path through the code. Its hypotheses are the call (storage σ, caller, value, the ghost variables' values, the arguments), the invariant before the call (hinvariant), the clause and the branch conditions on the path (vc_0, vc_1, …). `⊢ False` means that on this path the call does not do what the specification asks: if the hypotheses can all hold, they describe a counterexample.
+
+setOwner(address): when reverts_if does not hold, the call must end normally and ensures and the invariant must hold; 1 goal left open:
+-/
+#guard_msgs (substring := true) in
+example : Meets interface ownerCode "spec Owner {
+    ghost uint256 changes = 0;
+    invariant changes >= 0;
+    function setOwner(address newOwner) {
+      reverts_if msg.value != 0 || msg.sender != owner; ensures owner == newOwner;
+      update changes = changes - 1; }
+    function owner() returns (address) { reverts_if msg.value != 0; ensures result == owner; } }" := by
   vc_meets
 
 -- out of heartbeats in `setOwner`: the report gives the timeout and names `owner()` as not tried

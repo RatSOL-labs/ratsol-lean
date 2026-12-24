@@ -41,6 +41,7 @@ def describeViolation : Violation → String
   | .failed => "violated: failed"
   | .badReturn => "violated: bad return"
   | .ensuresFails => "violated: ensures fails"
+  | .invariantBroken => "violated: invariant broken"
 
 def describe : Verdict → String
   | .violated v => describeViolation v
@@ -70,7 +71,7 @@ structure Case where
 def runCase (k : Case) : IO Bool := do
   let some f := k.spec.functions.find? (·.signature == k.sig)
     | IO.println s!"FAIL {k.name}: no function {k.sig}"; return false
-  let got := describe (replay k.code f k.cx)
+  let got := describe (replay k.code k.spec f k.cx)
   let ok := got == k.expected
   IO.println s!"{if ok then "PASS" else "FAIL"} {k.name}: {got}"
   return ok

@@ -16,7 +16,10 @@ The result is `PROVED` only if all of these hold, and `UNKNOWN` otherwise:
 - Lean exits with code 0 and reports no error;
 - every function of the specification is reported proved, in the order written;
 - `#report_axioms` reports the axioms of the theorem, by its name, and they are among
-  `Ratsol.allowedAxioms`.
+  `Ratsol.allowedAxioms`;
+- the specification has no invariant. The theorem is about the functions' statements: with an
+  invariant, they say that every call keeps it, but not that the deployment establishes it
+  (`Ratsol.Spec.Checked.initStatement`), which is not proved automatically yet.
 
 When it is `UNKNOWN` and a solver is given, `disprove` looks for counterexamples to the functions
 left open, and the result is `DISPROVED` if it finds one.
@@ -100,6 +103,9 @@ def interpret (p : Prepared) (run : LeanRun) : Result :=
     else if run.exitCode != 0 || !run.errors.isEmpty then
       some s!"Lean exited with code {run.exitCode}:\n\
         {run.details}"
+    else if p.invariant then
+      some "every function keeps the invariant, but that the deployment establishes it is not \
+        proved: the constructor is not verified automatically yet"
     else none
   match reason with
   | none => { base with status := .proved }

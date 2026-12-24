@@ -51,6 +51,8 @@ def describeViolation (f : FunSpec) : Replay.Violation → String
       | none => "none"
     s!"reverts_if does not hold, but the call did not return a value of type {t}"
   | .ensuresFails => "reverts_if does not hold and the call returned, but ensures does not hold"
+  | .invariantBroken => "reverts_if does not hold and the call returned with ensures holding, but \
+      the invariant does not hold after it"
 
 /-- The storage of a counterexample as the result reports it: one word per place, the last one
     given, without the words that are 0. -/
@@ -61,19 +63,21 @@ def storageWords (cx : Replay.Counterexample) : List StorageWord :=
     | .slot n => { slot := n, word := w % 2 ^ 256 }
     | .entry m k => { slot := m, key := some k, word := w % 2 ^ 256 }
 
-/-- The half of the statement of `f` that a call breaks in the way `v`, as the report says it. -/
-def brokenHalf (f : FunSpec) : Replay.Violation → String
-  | .notReverted => VC.Half.describe f .reverts
-  | _ => VC.Half.describe f .succeeds
+/-- The half of the statement of `f` that a call breaks in the way `v`, as the report says it, in a
+    specification with an invariant if `inv`. -/
+def brokenHalf (f : FunSpec) (inv : Bool := false) : Replay.Violation → String
+  | .notReverted => VC.Half.describe f inv .reverts
+  | _ => VC.Half.describe f inv .succeeds
 
 /-- The counterexample the result reports for the call `cx` to `f`, which breaks its statement in
     the way `v`. Its witnesses are the values a `forall` was tried on (`Counterexample.candidates`)
     that it does not show otherwise, as the caller, an argument or a key in its storage. -/
-def reportCounterexample (f : FunSpec) (cx : Replay.Counterexample) (v : Replay.Violation) :
+def reportCounterexample (f : FunSpec) (cx : Replay.Counterexample) (v : Replay.Violation)
+    (inv : Bool := false) :
     Counterexample :=
   let storage := storageWords cx
   let shown := cx.caller.val :: cx.args ++ storage.filterMap (·.key)
-  { requirement := brokenHalf f v, violation := describeViolation f v, caller := cx.caller.val,
+  { requirement := brokenHalf f inv v, violation := describeViolation f v, caller := cx.caller.val,
     value := cx.value.toNat, args := (f.params.zip cx.args).map fun (p, x) => (p.name, p.type, x),
     storage, witnesses := (cx.candidates.filter (· ∉ shown)).eraseDups,
     revertData := match v with
@@ -95,7 +99,7 @@ def ask (s : Solver) (file : System.FilePath) (script : String) :
 /-- A counterexample to `f` from the queries of its open halves, the first the replay confirms,
     if any. The queries are written into `workDir`, as `<prefix>-<n>.smt2`. -/
 def searchFunction (s : Solver) (workDir : System.FilePath) (filePrefix : String)
-    (code : EvmYul.Yul.Ast.YulContract) (f : FunSpec) (report : Json) :
+    (code : EvmYul.Yul.Ast.YulContract) (c : Checked) (f : FunSpec) (report : Json) :
     IO (Except String (Option Counterexample)) := do
   let mut n := 0
   for q in openQueries report do
@@ -105,8 +109,8 @@ def searchFunction (s : Solver) (workDir : System.FilePath) (filePrefix : String
     | .ok none => pure ()
     | .ok (some model) =>
       let cx := counterexample q model
-      if let .violated v := Replay.replay code f cx then
-        return .ok (some (reportCounterexample f cx v))
+      if let .violated v := Replay.replay code c f cx then
+        return .ok (some (reportCounterexample f cx v c.hasInvariant))
   return .ok none
 
 /-- `r` with the counterexamples `found` for its functions, of `n`, by signature: `DISPROVED` if
@@ -148,7 +152,7 @@ def disprove (s : Solver) (workDir : System.FilePath) (p : Prepared) (reports : 
     index := index + 1
     let some sig := (report.getObjValAs? String "signature").toOption | continue
     let some f := checked.functions.find? (·.signature == sig) | continue
-    match ← searchFunction s workDir s!"query-{index}" code f report with
+    match ← searchFunction s workDir s!"query-{index}" code checked f report with
     | .error e =>
       stopped := some s!"the search for a counterexample stopped: {e}"
       break

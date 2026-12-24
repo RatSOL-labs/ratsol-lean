@@ -6,8 +6,9 @@ import Ratsol.Tactic.KernelRfl
 # Replaying a counterexample
 
 What the kernel can check of `Ratsol.Replay.replay` without running a contract: arguments must be
-values of their types, a returned word must be the encoding of a value of the function's type, and a
-`violated` verdict refutes the statement (`replay_violated`). The replays themselves run as compiled
+values of their types, a returned word must be the encoding of a value of the function's type, the
+counterexample must give each ghost variable a value and the invariant must hold before the call,
+and a `violated` verdict refutes the statement (`replay_violated`). The replays themselves run as compiled
 code, keccak256 included: `lake exe counterexampleReplays`.
 -/
 
@@ -28,6 +29,24 @@ example : returnedValue? .bool (UInt256.ofNat 2).toByteArray = none := by kernel
 example : returnedValue? (.uint 256) (UInt256.ofNat 2).toByteArray = some 2 := by kernel_rfl
 -- 31 bytes are not a word
 example : returnedValue? (.uint 256) ⟨Array.replicate 31 0⟩ = none := by kernel_rfl
+
+-- A specification with one ghost variable `n`, at 0 when deployed, the invariant `1 <= n`, and
+-- `f()`, which adds 1 to `n`. Without a value for `n`, or with `n = 0`, where the invariant fails,
+-- the call is not one the statement is about; the code is not run, whatever it is.
+example (code : Yul.Ast.YulContract) :
+    (match replay code ⟨"C", none, [], [("n", 0)], .le (.lit 1) (.ghost 0)⟩
+        ⟨"f", [], none, 0, .tt, .ff, .tt, [.add (.ghost 0) (.lit 1)]⟩
+        { caller := 0, value := .ofNat 0, args := [], storage := [] } with
+      | .notACall _ => true
+      | _ => false) = true := by
+  kernel_rfl
+example (code : Yul.Ast.YulContract) :
+    (match replay code ⟨"C", none, [], [("n", 0)], .le (.lit 1) (.ghost 0)⟩
+        ⟨"f", [], none, 0, .tt, .ff, .tt, [.add (.ghost 0) (.lit 1)]⟩
+        { caller := 0, value := .ofNat 0, args := [], storage := [], ghosts := [0] } with
+      | .notACall _ => true
+      | _ => false) = true := by
+  kernel_rfl
 
 #assert_proved Ratsol.Replay.replay_violated
 

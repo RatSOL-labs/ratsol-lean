@@ -72,13 +72,13 @@ example : (checkText ⟨"C", [⟨"owner", .address⟩], [("f()", 1)]⟩ "spec C 
 example : err "spec C { function g(uint256 x, address a) { ensures y == 1; } }" =
     "line 1, column 45: unknown name 'y'" := rfl
 example : err "spec C { function g(uint256 x, address a) { requires old(total) == 0; } }" =
-    "line 1, column 45: old(...) is only allowed in ensures" := rfl
+    "line 1, column 45: old(...) is only allowed in ensures and update" := rfl
 example : err "spec C { function g(uint256 x, address a) { ensures old(old(total)) == 0; } }" =
     "line 1, column 45: old(...) inside old(...)" := rfl
 example : err "spec C { function g(uint256 x, address a) { ensures result; } }" =
     "line 1, column 45: result needs a function that returns a value" := rfl
 example : err "spec C { function g(uint256 x, address a) { reverts_if result; } }" =
-    "line 1, column 45: result is only allowed in ensures" := rfl
+    "line 1, column 45: result is only allowed in ensures and update" := rfl
 example : err "spec C { function g(uint256 x, address a) { ensures ids[x] == 0; } }" =
     "line 1, column 45: 'ids': only mappings from address to uint256 are supported" := rfl
 example : err "spec C { function g(uint256 x, address a) { ensures balances == 0; } }" =
@@ -105,6 +105,54 @@ example : err "spec C { function g(uint256 x, address x) { } }" =
     "line 1, column 10: the parameter 'x' is declared twice" := rfl
 example : err "spec C { function f() { } function f() { } }" =
     "line 1, column 27: the function f() is specified twice" := rfl
+
+-- Ghost variables, invariants, updates and sums. An invariant reads the state after (`false`), a sum
+-- is read before or after the call like a state variable, a ghost variable is its value before the
+-- call, and a function that does not update a ghost variable keeps it.
+example : (checkText iface "spec C { ghost uint256 paid = 0; ghost uint calls = 1; invariant sum(balances) <= paid && calls > 0; function f() { update paid = paid + msg.value; update calls = calls + 1; ensures sum(balances) == old(sum(balances)) + msg.value; } function g(uint256 x, address a) { } function h(address a) { update calls = calls + 1; } }").map
+      (fun c => (c.ghosts, c.invariant, c.functions.map fun f => (f.updates, f.ensures))) =
+    .ok ([("paid", 0), ("calls", 1)], .and (.le (.sum false 2) (.ghost 0)) (.lt (.lit 0) (.ghost 1)), [
+      ([.add (.ghost 0) .value, .add (.ghost 1) (.lit 1)], .eq (.sum false 2) (.add (.sum true 2) .value)),
+      ([.ghost 0, .ghost 1], .tt),
+      ([.ghost 0, .add (.ghost 1) (.lit 1)], .tt)]) := rfl
+
+-- Without ghost variables or invariants, there are none.
+example : (checkText iface "spec C { function f() { } function g(uint256 x, address a) { } function h(address a) { } }").map (fun c => (c.ghosts, c.invariant)) =
+    .ok ([], .tt) := rfl
+
+-- Errors in ghost variables, invariants, updates and sums.
+example : err "spec C { ghost uint256 n = 0; function g(uint256 x, address a) { ensures n == 0; } function f() { } function h(address a) { } }" =
+    "line 1, column 66: the ghost variable 'n' can only be read in an invariant or an update" := rfl
+example : err "spec C { invariant msg.sender == keeper; function f() { } function g(uint256 x, address a) { } function h(address a) { } }" =
+    "line 1, column 10: msg.sender is not part of the state: an invariant cannot read it" := rfl
+example : err "spec C { invariant x > 0; function f() { } function g(uint256 x, address a) { } function h(address a) { } }" =
+    "line 1, column 10: unknown name 'x'" := rfl
+example : err "spec C { invariant old(total) == 0; function f() { } function g(uint256 x, address a) { } function h(address a) { } }" =
+    "line 1, column 10: old(...) is only allowed in ensures and update" := rfl
+example : err "spec C { invariant total; function f() { } function g(uint256 x, address a) { } function h(address a) { } }" =
+    "line 1, column 10: an invariant must be a proposition, not a number" := rfl
+example : err "spec C { invariant sum(total) == 0; function f() { } function g(uint256 x, address a) { } function h(address a) { } }" =
+    "line 1, column 10: 'total' is not a mapping" := rfl
+example : err "spec C { invariant sum(ids) == 0; function f() { } function g(uint256 x, address a) { } function h(address a) { } }" =
+    "line 1, column 10: 'ids': only mappings from address to uint256 are supported" := rfl
+example : err "spec C { function f() { update n = 1; } function g(uint256 x, address a) { } function h(address a) { } }" =
+    "line 1, column 25: unknown ghost variable 'n'" := rfl
+example : err "spec C { ghost uint256 n = 0; function f() { update n = 1; update n = 2; } function g(uint256 x, address a) { } function h(address a) { } }" =
+    "line 1, column 60: the ghost variable 'n' is updated twice" := rfl
+example : err "spec C { ghost uint256 n = 0; function f() { update n = true; } function g(uint256 x, address a) { } function h(address a) { } }" =
+    "line 1, column 46: the value of a ghost variable must be a number, not a proposition" := rfl
+example : err "spec C { ghost uint256 n = 0; ghost uint256 n = 1; function f() { } function g(uint256 x, address a) { } function h(address a) { } }" =
+    "line 1, column 31: the ghost variable 'n' is declared twice" := rfl
+example : err "spec C { ghost uint256 total = 0; function f() { } function g(uint256 x, address a) { } function h(address a) { } }" =
+    "line 1, column 10: the ghost variable 'total' has the name of a state variable" := rfl
+example : err "spec C { ghost bool n = 0; function f() { } function g(uint256 x, address a) { } function h(address a) { } }" =
+    "line 1, column 10: only uint256 ghost variables are supported, not bool" := rfl
+example : err "spec C { ghost uint256 x = 0; function f() { } function g(uint256 x, address a) { } function h(address a) { } }" =
+    "line 1, column 48: the parameter 'x' has the name of a ghost variable" := rfl
+example : err "spec C { ghost uint256 n = 0; function f() { } function g(uint256 x, address a) { ensures forall (address n) n == a; } function h(address a) { } }" =
+    "line 1, column 83: the name 'n' is already used" := rfl
+example : err "spec C { ghost uint256 n = 0x10000000000000000000000000000000000000000000000000000000000000000; function f() { } function g(uint256 x, address a) { } function h(address a) { } }" =
+    "line 1, column 10: the initial value of the ghost variable 'n' is not a uint256" := rfl
 
 -- Errors at the contract's name: another contract, or a function left out. An empty specification
 -- is not met by every contract: it is an error unless the contract has no function.

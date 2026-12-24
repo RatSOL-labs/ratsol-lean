@@ -311,17 +311,43 @@ value of `e` before the call, in `ensures`), `result` (the single return value),
 possible), `type(uintN).max`, `true`, `false`, `+ - *`, `< <= > >= == !=`,
 `&& || ! ==>` and `c ? a : b`. Arithmetic is on mathematical integers, so `a + b` does not wrap:
 `balances[msg.sender] + msg.value > type(uint256).max` says that the sum overflows. A `bool` is
-true when it is not 0. Not in v0: revert data, events, several return values, other mappings, calls,
-and invariants. A specification names its contract (`spec Owner`) and specifies every function the
+true when it is not 0. Not in v0: revert data, events, several return values, other mappings and
+calls. A specification names its contract (`spec Owner`) and specifies every function the
 contract's dispatcher selects, public getters included, exactly once; anything else is an error, so
 an empty specification is not met by every contract.
+
+**Invariants and ghost variables.** `invariant e;`, next to the functions, states a property of the
+storage that every call must keep. `sum(m)` is the sum of a mapping's values over every address,
+on integers. `ghost uint256 x = n;` declares a ghost variable: a value that is not in the storage,
+`n` at deployment, that a function changes with `update x = e;` (read like `ensures`, with `x` its
+value before the call) and keeps when it has no `update`. A ghost variable is read only in
+invariants and updates, and an invariant reads only the state: the storage, the sums and the ghost
+variables, not `msg.sender`, `msg.value`, parameters, `result` or `old`. For example:
+
+```
+spec Vault {
+  ghost uint256 deposited = 0;
+  ghost uint256 withdrawn = 0;
+  invariant sum(balances) + withdrawn == deposited;
+  function deposit() {
+    ...
+    update deposited = deposited + msg.value;
+  }
+  ...
+}
+```
 
 **What a specification means.** `Ratsol.Spec.translate` gives one Lean statement per function: for
 any storage, caller, `msg.value` and arguments of the declared types (well-encoded calldata), if
 `requires` holds, then the call reverts if `reverts_if` holds, and otherwise it ends normally (with a
 return value that fits the declared type, if there is one) and `ensures` holds of the storage before
 and after the call. For a contract with a mapping, each statement assumes `MappingSlotsInjective n`,
-with `n` the number of slots its variables use (see "Assumption: keccak256"). `Meets i code text`
+with `n` the number of slots its variables use (see "Assumption: keccak256"). With an invariant,
+each statement also quantifies over the ghost variables' values before the call, assumes the
+invariant before the call, and asks for it after a call that does not revert, with the ghost
+variables updated. That a deployment establishes the invariant is a separate statement about the
+creation code (`Checked.initStatement`); together they say that the invariant holds after the
+deployment and after every specified call. `Meets i code text`
 says that `text` is a valid specification for the interface `i` and that every statement holds for
 `code`. The parser, the name resolution and the translation are written with structural recursion,
 so the kernel can run them.
@@ -353,8 +379,8 @@ the Yul snapshots, `lakefile.lean` declares the `.spec` snapshots as an input of
 
 Limits: as for the proofs they come from (fixed fuel, well-formed calldata, Yul from a snapshot of
 one pinned `solc` version). Range's `include` states `low <= high` as a `requires`: the contract
-keeps it, and from a storage that breaks it `include` can panic (`includeBrokenRangePanics`), but
-v0 cannot state invariants yet. `frozen == old(frozen)` compares two bools, so it says the stored
+keeps it, and from a storage that breaks it `include` can panic (`includeBrokenRangePanics`). It
+could be an invariant, but `vc_meets` proves only the functions' statements, not the deployment's. `frozen == old(frozen)` compares two bools, so it says the stored
 byte is still zero or still non-zero. A statement covers calls with the selector of a specified
 function. Calls with an unknown selector or short calldata are left to separate theorems (in Owner's
 `Dispatcher.lean` and each other example's `Calldata.lean`); `receive` and `fallback` cannot be
@@ -473,7 +499,7 @@ lake exe ratsol-core verify --solc-output out.json --contract Owner --spec Owner
 1. Checks the output and the specification (`Ratsol/Verify/Input.lean`). `solc` must report no errors. The contract must be compiled by `solc` 0.8.39 via IR for Cancun, as its metadata records. Its declarations and its Yul must be in the supported subset. Lean's storage layout and selectors must agree with `solc`'s, and the specification must check against the contract's interface. Otherwise the result is `ERROR` or `UNSUPPORTED`.
 2. Hashes the specification and the Yul (SHA-256) and the creation and runtime bytecode (keccak256).
 3. Writes the Yul and the specification into `work/`, byte for byte, together with a Lean file. That file reads them with `include_str` and proves `Verified interface yul spec` (`Ratsol/Spec/Verified.lean`): the runtime code the parser reads from the Yul text meets the specification text. It proves it with `contractCode_read` (`kernel_rfl`) and `vc_meets`. Nothing from the input is written into the Lean file except as string literals, so a source unit's name cannot change what the file says.
-4. Runs `lean --json` on that file, with the Lean and the `LEAN_PATH` that `lake exe` provides. The result is `PROVED` only if Lean exits with 0 and reports no error, every function is reported proved, and the theorem depends on the standard axioms only. Otherwise it is `UNKNOWN`, with the open goals of each function. If the files cannot be written or Lean cannot be started, the result is `ERROR`.
+4. Runs `lean --json` on that file, with the Lean and the `LEAN_PATH` that `lake exe` provides. The result is `PROVED` only if Lean exits with 0 and reports no error, every function is reported proved, the theorem depends on the standard axioms only, and the specification has no invariant: the theorem covers the functions, and that the deployment establishes an invariant is not proved automatically yet. Otherwise it is `UNKNOWN`, with the open goals of each function. If the files cannot be written or Lean cannot be started, the result is `ERROR`.
 5. If the result is `UNKNOWN` and `--cvc5` is given, looks for a counterexample to each open function (`Ratsol/Verify/Disprove.lean`, see [Counterexamples](#counterexamples)): it gives the SMT query of each open goal to `cvc5`, with a time limit of 10 seconds, reads the call from the model and replays it. The first call the replay confirms is the function's counterexample, and the result is `DISPROVED`. A query without a model (`unsat`, `unknown`, out of time) is skipped. If `cvc5` cannot be run, the search stops, and the reason says why; a counterexample found before is kept. The queries are written into `work/` too.
 
 The result is written to `result.json` in the form of `schema/verify-result.v1.schema.json`. `schema/README.md` describes every field. Owner takes about 9 seconds and up to 2.3 GB of memory.
@@ -484,9 +510,9 @@ A function's theorem (`Ratsol/Spec/Statement.lean`) is about every call: every s
 
 1. It builds the storage from the words the counterexample gives, by slot or by mapping entry, whose slot is computed with keccak256 as the semantics computes it. Every other slot holds 0.
 2. It runs the call on the semantics exactly as the statement does (`Ratsol.Spec.call`).
-3. It evaluates the specification on the call (`Ratsol/Replay/Eval.lean`): `requires`, then `reverts_if` before the call, and after a call that did not revert, the returned value and `ensures`.
+3. It evaluates the specification on the call (`Ratsol/Replay/Eval.lean`): the invariant, `requires`, then `reverts_if` before the call, and after a call that did not revert, the returned value, `ensures` and the invariant, with the ghost variables updated. The counterexample gives the ghost variables' values before the call.
 
-The verdict is `violated` when the call breaks the statement: `reverts_if` holds and the call did not revert, or it does not hold and the call reverted, failed in another way, returned no value of the function's type, or ended with `ensures` false. `replay_violated` proves that such a verdict refutes the statement, so a counterexample needs no trust in how it was found. The verdict is `holds` when the call meets the statement, `not a call` when an argument is not a value of its type or `requires` does not hold, and `unknown` when a clause cannot be evaluated on the call. That happens with `forall` over a large type such as `address`: it is decided false when one of its candidates (the caller, the arguments, the mapping keys of the storage, and any witness the counterexample gives) falsifies it, and is otherwise unknown. So on a correct contract, a specification with such a `forall` in `ensures` gives `unknown`, never `holds`.
+The verdict is `violated` when the call breaks the statement: `reverts_if` holds and the call did not revert, or it does not hold and the call reverted, failed in another way, returned no value of the function's type, or ended with `ensures` or the invariant false. `replay_violated` proves that such a verdict refutes the statement, so a counterexample needs no trust in how it was found. The verdict is `holds` when the call meets the statement, `not a call` when an argument is not a value of its type, the counterexample does not give each ghost variable a value, or the invariant or `requires` does not hold before the call, and `unknown` when a clause cannot be evaluated on the call. A `sum` cannot be evaluated, and the SMT queries below give no values for ghost variables yet, so a specification with a sum or a ghost variable has no counterexample from `ratsol-core`. That happens with `forall` over a large type such as `address`: it is decided false when one of its candidates (the caller, the arguments, the mapping keys of the storage, and any witness the counterexample gives) falsifies it, and is otherwise unknown. So on a correct contract, a specification with such a `forall` in `ensures` gives `unknown`, never `holds`.
 
 `replay` runs as compiled code, with keccak256 from the semantics' FFI, not in the kernel: what is trusted for a `violated` verdict is that this code computes `replay` correctly. For a contract with a mapping, the theorem assumes collision freedom of keccak256 on the mapping's slots (`MappingSlotsInjective`); a counterexample refutes the function's statement itself, and so the theorem as long as keccak256 has no collision there.
 

@@ -21,9 +21,25 @@ nothing is checked yet. `Ratsol.Spec.Resolve` checks a tree against the contract
 and gives the meaning of each name.
 
 Expressions are written as in Solidity, plus `old(e)` (the value of `e` before the call), `result`
-(the function's return value), `==>` (implication) and `forall (T x) e`. Numbers are mathematical
-integers: `+`, `-` and `*` never wrap around, so `type(uint256).max` is the largest value that does
-not overflow.
+(the function's return value), `==>` (implication), `forall (T x) e` and `sum(m)` (the sum of a
+mapping's values over every address). Numbers are mathematical integers: `+`, `-` and `*` never wrap
+around, so `type(uint256).max` is the largest value that does not overflow.
+
+A specification can also state invariants, properties of the contract's state that every call keeps,
+and declare ghost variables, numbers that only the specification keeps, each with a value at
+deployment and updated after the calls of the functions that say so:
+
+```
+spec Vault {
+  ghost uint256 deposited = 0;
+  invariant sum(balances) <= deposited;
+  function deposit() {
+    ensures balances[msg.sender] == old(balances[msg.sender]) + msg.value;
+    update deposited = deposited + msg.value;
+  }
+  ...
+}
+```
 -/
 
 namespace Ratsol.Spec.Syntax
@@ -62,6 +78,8 @@ inductive Expr where
   | cond (c a b : Expr)
   /-- `forall (T x) body`. -/
   | all (t : SolType) (x : String) (body : Expr)
+  /-- `sum(m)`: the sum of `m[a]` over every address `a`. -/
+  | sum (m : String)
   deriving DecidableEq, Repr, Inhabited
 
 inductive ClauseKind where
@@ -71,6 +89,10 @@ inductive ClauseKind where
   | revertsIf
   /-- A condition that holds after a call that does not revert. -/
   | ensures
+  /-- `update x = e`: the value of the ghost variable `x` after a call that does not revert. -/
+  | update (x : String)
+  /-- A property of the state that every call keeps (at the level of the contract). -/
+  | invariant
   deriving DecidableEq, Repr, Inhabited
 
 /-- One clause, and the byte offset of its keyword in the file, for error messages. -/
@@ -94,12 +116,23 @@ structure Function where
   pos : Nat
   deriving DecidableEq, Repr, Inhabited
 
-/-- A specification file: the contract it is about, the byte offset of that name, and its functions
-in the order written. -/
+/-- `ghost T x = init;`: a ghost variable, its value at deployment, and the byte offset of the
+`ghost` keyword. -/
+structure Ghost where
+  type : SolType
+  name : String
+  init : Nat
+  pos : Nat
+  deriving DecidableEq, Repr, Inhabited
+
+/-- A specification file: the contract it is about, the byte offset of that name, its functions, its
+ghost variables and its invariants, each in the order written. -/
 structure SpecFile where
   contract : String
   pos : Nat
   functions : List Function
+  ghosts : List Ghost
+  invariants : List Clause
   deriving DecidableEq, Repr, Inhabited
 
 end Ratsol.Spec.Syntax

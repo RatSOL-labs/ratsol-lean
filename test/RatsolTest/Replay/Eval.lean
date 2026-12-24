@@ -14,7 +14,7 @@ namespace RatsolTest.Replay.Eval
 open EvmYul Ratsol.Spec
 
 /-- A call with empty storage, caller 7, value 0 and arguments `[3, 4]`. -/
-def env : Env := ⟨∅, ∅, 7, .ofNat 0, [3, 4], [], 0⟩
+def env : Env := ⟨∅, ∅, 7, .ofNat 0, [3, 4], [], 0, []⟩
 
 /-- `forall (address x) x == 5`: false, but only a candidate can show it. -/
 def allFive : Formula := .all (2 ^ 160) (.eq (.bound 0) (.lit 5))

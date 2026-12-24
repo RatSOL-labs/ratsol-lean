@@ -10,8 +10,9 @@ mostly be computed. `Term.value?` and `Formula.truth?` compute it, and `Term.val
 `Formula.truth?_sound` prove that what they compute is the meaning: a `false` from `truth?` means
 the proposition does not hold.
 
-What cannot be computed is `forall (T x) body` over a type with many values, such as an address or a
-`uint256`: not every value can be tried. `truth?` tries the values in `candidates` that are values
+What cannot be computed is `sum(m)`, a sum over every address (its value is never known), and
+`forall (T x) body` over a type with many values, such as an address or a `uint256`: not every value
+can be tried. `truth?` tries the values in `candidates` that are values
 of `T` (for a counterexample: the caller, the arguments, a value a solver found). If the body is
 false for one of them, the `forall` is false; otherwise its truth is not known (`none`). Over a type
 with at most 256 values (`bool`, `uint8`) every value is tried, and the answer is exact.
@@ -82,6 +83,8 @@ def Term.value? (candidates : List Nat) (env : Env) : Term → Option Int
   | .entry old p k => match k.value? candidates env with
     | some v => some (slotWord (env.storage old) (mappingSlot (.ofNat p) (.ofNat v.toNat)))
     | none => none
+  | .sum _ _ => none
+  | .ghost i => some (env.ghosts.getD i 0)
   | .add a b => match a.value? candidates env, b.value? candidates env with
     | some x, some y => some (x + y)
     | _, _ => none
@@ -134,10 +137,11 @@ mutual
 theorem Term.value?_sound (cs : List Nat) :
     (t : Term) → ∀ (env : Env) (v : Int), t.value? cs env = some v → t.eval env = v
   | .lit _, _, _, h | .sender, _, _, h | .value, _, _, h | .param _, _, _, h | .bound _, _, _, h
-  | .result, _, _, h | .word _ _, _, _, h | .field _ _, _, _, h => by
+  | .result, _, _, h | .word _ _, _, _, h | .field _ _, _, _, h | .ghost _, _, _, h => by
     simp only [Term.value?, Option.some.injEq] at h
     rw [← h]
     rfl
+  | .sum _ _, _, _, h => by cases h
   | .entry old p k, env, v, h => by
     simp only [Term.value?] at h
     split at h

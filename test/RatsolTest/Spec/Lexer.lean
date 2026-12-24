@@ -29,6 +29,10 @@ example : tokens "a ==> b == c != !d <= e < f && g || h ? i : j" =
       .sym "<=", .ident "e", .sym "<", .ident "f", .sym "&&", .ident "g", .sym "||", .ident "h",
       .sym "?", .ident "i", .sym ":", .ident "j"] := by decide
 
+-- `=` alone is a symbol too, for `ghost` and `update`.
+example : tokens "x = y == z" = .ok [.ident "x", .sym "=", .ident "y", .sym "==", .ident "z"] := by
+  decide
+
 -- Comments are skipped; they may hold any UTF-8 text.
 example : tokens "// note: ≥\nx /* a */ y /** ** */ z" = .ok [.ident "x", .ident "y", .ident "z"] := by
   decide
@@ -41,7 +45,7 @@ example : tokens "0 255 0xff 0xFF 0x00" =
 example : (lex "f(x_1)").map (·.map (·.pos)) = .ok [0, 1, 2, 5] := by decide
 
 -- Errors, with a line and column.
-example : tokens "a\n  = b" = .error "line 2, column 3: unexpected character '='" := by decide
+example : tokens "a\n  # b" = .error "line 2, column 3: unexpected character '#'" := by decide
 example : tokens "12ab" = .error "line 1, column 1: invalid number literal" := by decide
 example : tokens "0x" = .error "line 1, column 1: invalid number literal" := by decide
 example : tokens "x /* y" = .error "line 1, column 3: unterminated comment" := by decide

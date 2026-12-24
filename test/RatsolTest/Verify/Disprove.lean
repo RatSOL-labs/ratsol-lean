@@ -38,6 +38,7 @@ def f : FunSpec where
   requires := .tt
   revertsIf := .ff
   ensures := .tt
+  updates := []
 
 #guard describeViolation f .badReturn ==
   "reverts_if does not hold, but the call did not return a value of type bool"
