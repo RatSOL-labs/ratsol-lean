@@ -15,6 +15,12 @@ open EvmYul EvmYul.Operation
 
 @[simp] theorem step_ADD : step (τ := .Yul) ADD none = Yul.execBinOp UInt256.add := rfl
 @[simp] theorem step_SUB : step (τ := .Yul) SUB none = Yul.execBinOp UInt256.sub := rfl
+@[simp] theorem step_MUL : step (τ := .Yul) MUL none = Yul.execBinOp UInt256.mul := rfl
+@[simp] theorem step_DIV : step (τ := .Yul) DIV none = Yul.execBinOp UInt256.div := rfl
+@[simp] theorem step_MOD : step (τ := .Yul) MOD none = Yul.execBinOp UInt256.mod := rfl
+@[simp] theorem step_EXP : step (τ := .Yul) EXP none = Yul.execBinOp UInt256.exp := rfl
+@[simp] theorem step_ADDMOD : step (τ := .Yul) ADDMOD none = Yul.execTriOp UInt256.addMod := rfl
+@[simp] theorem step_MULMOD : step (τ := .Yul) MULMOD none = Yul.execTriOp UInt256.mulMod := rfl
 @[simp] theorem step_LT : step (τ := .Yul) LT none = Yul.execBinOp UInt256.lt := rfl
 @[simp] theorem step_GT : step (τ := .Yul) GT none = Yul.execBinOp UInt256.gt := rfl
 @[simp] theorem step_SLT : step (τ := .Yul) SLT none = Yul.execBinOp UInt256.slt := rfl
@@ -22,6 +28,8 @@ open EvmYul EvmYul.Operation
 @[simp] theorem step_ISZERO : step (τ := .Yul) ISZERO none = Yul.execUnOp UInt256.isZero := rfl
 @[simp] theorem step_AND : step (τ := .Yul) AND none = Yul.execBinOp UInt256.land := rfl
 @[simp] theorem step_OR : step (τ := .Yul) OR none = Yul.execBinOp UInt256.lor := rfl
+@[simp] theorem step_XOR : step (τ := .Yul) XOR none = Yul.execBinOp UInt256.xor := rfl
+@[simp] theorem step_BYTE : step (τ := .Yul) BYTE none = Yul.execBinOp UInt256.byteAt := rfl
 @[simp] theorem step_NOT : step (τ := .Yul) NOT none = Yul.execUnOp UInt256.lnot := rfl
 @[simp] theorem step_SHL : step (τ := .Yul) SHL none = Yul.execBinOp (flip UInt256.shiftLeft) := rfl
 @[simp] theorem step_SHR : step (τ := .Yul) SHR none = Yul.execBinOp (flip UInt256.shiftRight) := rfl

@@ -59,7 +59,7 @@ A result counts as `PROVED` only if the theorem depends on Lean's standard axiom
 |---|---|
 | `Ratsol/Axioms.lean` | `#assert_proved`: fails the build unless a theorem satisfies the axiom policy; `#report_axioms`: a theorem's axioms as JSON |
 | `Ratsol/Yul/StepLemmas.lean` | One `rfl` lemma per supported opcode, unfolding EVMYulLean's `step` |
-| `Ratsol/Yul/UInt256.lean` | `simp` lemmas that evaluate `UInt256` operations on literals (comparisons, shifts, bitwise, add, sub, signed less-than), and small facts about words (`ofNat_toNat`, `toNat_lt`, `exists_ofNat`) |
+| `Ratsol/Yul/UInt256.lean` | `simp` lemmas that evaluate `UInt256` operations on literals (comparisons, shifts, bitwise including `xor` and `byte`, `add`, `sub`, `mul`, `div`, `mod`, `exp`, `addmod`, `mulmod`, signed less-than), and small facts about words (`ofNat_toNat`, `toNat_lt`, `exists_ofNat`) |
 | `Ratsol/Abi/Panic.lean` | `panicData code`, the ABI encoding of the error `Panic(uint256)` that `solc`'s checks revert with (code `0x11` for arithmetic, `0x01` for `assert`), and `panic_H_return`: after `solc`'s panic writes (`mstore(0, shl(224, 0x4e487b71))`, `mstore(4, code)`), `revert(0, 0x24)` returns exactly `panicData code`, whatever memory held before |
 | `Ratsol/Abi/Error.lean` | `errorData msg`, the ABI encoding of the error `Error(string)` that `require` with a message reverts with (messages of at most 32 bytes), and `error_H_return`: after `solc`'s four writes from the free memory pointer, `revert(memPtr, 100)` returns the selector, the offset, the length and the message, whatever memory held before |
 | `Ratsol/Abi/Types.lean` | `SolType`, the Solidity types of the supported subset (`uintN`, `address`, `bool`, mappings with a value-type key), with the name `solc` prints for each and its size in storage |
@@ -129,6 +129,7 @@ A result counts as `PROVED` only if the theorem depends on Lean's standard axiom
 | `test/RatsolTest/*/Constructor.lean` | What the deployments of Owner, Tally, Token, Range and Vault do, for any caller and any constructor argument: the deployed code and the storage they leave, and for Tally, Token and Vault that the deployment establishes the invariant of their specifications (see "Creation code and deployment") |
 | `test/RatsolTest/Semantics/Switch.lean` | Regression proofs for the `switch` fix |
 | `test/RatsolTest/Semantics/Jumps.lean` | Regression proofs: a block stops after `break`, `continue` and `leave`, and a `switch` without `default` that matches nothing falls through |
+| `test/RatsolTest/Semantics/Arithmetic.lean` | `mul`, `div`, `mod`, `exp`, `addmod`, `mulmod`, `xor` and `byte` on literals, run by `yul_exec`: overflow, division and modulo by zero, and `addmod`/`mulmod` past `2 ^ 256` |
 | `test/RatsolTest/Owner/Code.lean` | Owner's runtime Yul (and a mutant without the access check) and its creation code, read from snapshots of `solc`'s output (`Owner.yul`, `OwnerBuggy.yul`), and a concrete version of the transaction harness |
 | `test/RatsolTest/Owner/Scenarios.lean` | Nine concrete scenarios (two of them deploy the contract), the same as the Foundry tests in `ratsol-examples` |
 | `test/RatsolTest/Owner/AccessCheck.lean`, `AccessCheckAny.lean` | Proofs about the access-check fragment alone |
