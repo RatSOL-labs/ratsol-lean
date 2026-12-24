@@ -135,7 +135,7 @@ A result counts as `PROVED` only if the theorem depends on Lean's standard axiom
 | `test/RatsolTest/Owner/Dispatcher.lean` | Proofs about the whole runtime dispatcher (see below) |
 | `test/RatsolTest/Owner/VC.lean` | `owner_meets` by `vc_meets`, `owner_verified` (the Yul text meets the specification), `owner_meets_without_ensures` (the specification without its `ensures`), both statements of `Spec.lean` proved by `vc_prove`, and the report on the mutant, also as JSON (see below) |
 | `test/RatsolTest/Receiver/Code.lean`, `Scenarios.lean` | Runtime Yul of the Receiver example (`receive` and `fallback`) and its mutant, and eight concrete scenarios, the same as the Foundry tests in `ratsol-examples` |
-| `test/RatsolTest/Vault/Code.lean`, `Scenarios.lean` | Runtime Yul of the Vault example and its two mutants, and ten concrete scenarios, the same as the Foundry tests in `ratsol-examples` |
+| `test/RatsolTest/Vault/Code.lean`, `Scenarios.lean` | Runtime Yul of the Vault example and its two mutants, its creation code, and ten concrete scenarios, the same as the Foundry tests in `ratsol-examples` |
 | `test/RatsolTest/Vault/Withdraw.lean`, `Deposit.lean`, `Getter.lean`, `Calldata.lean` | Proofs about Vault's whole runtime dispatcher (see below) |
 | `test/RatsolTest/Vault/VC.lean`, `Tally/VC.lean`, `Token/VC.lean`, `Range/VC.lean` | `vault_meets`, `tally_meets`, `token_meets` and `range_meets` by `vc_meets`, and the reports on the mutants (see below) |
 | `test/RatsolTest/Tally/Code.lean`, `Scenarios.lean` | Runtime Yul of the Tally example (with Yul functions) and its mutant, its creation code, and twelve concrete scenarios (three of them deploy the contract), the same as the Foundry tests in `ratsol-examples` |
@@ -454,7 +454,7 @@ Snapshots (`test/RatsolTest/*/*.yul`) are compared with `solc`'s current output 
 
 ## Creation code and deployment
 
-`solc`'s `irOptimized` output holds the creation code too: the code of the outer object, which runs the constructor and returns the runtime bytecode. `Ratsol.Yul.readCreation` reads it as `readRuntime` reads the runtime object, and `yul_creation%` defines it while elaborating; Owner, Tally, Token and Range have it, with a theorem checked by the kernel as for the runtime code.
+`solc`'s `irOptimized` output holds the creation code too: the code of the outer object, which runs the constructor and returns the runtime bytecode. `Ratsol.Yul.readCreation` reads it as `readRuntime` reads the runtime object, and `yul_creation%` defines it while elaborating; Owner, Tally, Token, Range and Vault have it, with a theorem checked by the kernel as for the runtime code.
 
 Creation code reads its own bytes. `codesize()` is the length of the creation bytecode plus the constructor arguments, which `codecopy` reads from the end of the code; `datasize("C_deployed")` and `dataoffset("C_deployed")` locate the runtime object in the creation bytecode, and `datacopy` copies it to memory for `return`. The Yul AST has no bytes, so since `ratsol-v0.6` the fork's Yul semantics takes them from the execution environment (`ExecutionEnv.codeBytes`, `ExecutionEnv.dataObjects`), and `Ratsol.Yul.deployStateWith` fills them in (`Ratsol/Yul/Deploy.lean`):
 
