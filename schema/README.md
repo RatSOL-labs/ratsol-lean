@@ -62,7 +62,7 @@ For an `open` function, `open` lists each half of its statement that is not prov
 
 ### Counterexamples
 
-For each open goal, `vc_meets` writes an SMT-LIB query whose models are calls that may break the statement. `ratsol-core` gives each query to `cvc5`, reads the call from the model and replays it: it runs the call on the semantics from the storage the model gives, and evaluates the specification on it. Only a call the replay finds in violation is reported, and Lean proves that such a call refutes the function's statement (`Ratsol.Replay.replay_violated`). The solver is not trusted: a wrong model is a call the replay does not confirm.
+For each open goal, `vc_meets` writes an SMT-LIB query whose models are calls that may break the statement. `ratsol-core` gives each query to `cvc5`, reads the call from the model and replays it: it runs the call on the semantics from the storage the model gives, and evaluates the specification on it. Only a call the replay finds in violation is reported, and Lean proves that such a call refutes the function's statement (`Ratsol.Replay.replay_violated`), under the same keccak256 hypothesis as the theorem. The solver is not trusted: a wrong model is a call the replay does not confirm.
 
 A counterexample gives:
 

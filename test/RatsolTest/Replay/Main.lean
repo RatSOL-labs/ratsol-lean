@@ -19,7 +19,10 @@ Replays a counterexample for every mutant in ratsol-examples that has a specific
 hand from what the mutant gets wrong, and checks that `Ratsol.Replay.replay` confirms it: the mutant
 violates its contract's specification on that call, in the expected way. The same call on the
 correct contract must not be a violation. A few more calls check the other verdicts: a call the
-statement is not about, and one on which a `forall` cannot be decided. Then, for every mutant, the
+statement is not about, and one on which a `forall` cannot be decided. Specifications with an
+invariant over a sum (`test/RatsolTest/VC/Invariants/`, and a smaller one of Vault's withdrawals
+written here) check that the sum is computed from the storage before and after the call, and that a
+storage with a slot the replay cannot name leaves it unknown. Then, for every mutant, the
 model cvc5 gave for a query of one of its open goals (`Ratsol.VC.Smt.query`) is read into a call
 (`Ratsol.Verify.counterexample`), and the replay must confirm it too. Last, a model's entry of a
 mapping inside a mapping must be read as the entry of the inner mapping at the slot keccak256 gives
@@ -57,6 +60,37 @@ def checked (name : String) (e : Ratsol.Solc.Expected) : IO Checked := do
   | .ok c => return c
   | .error msg => throw (IO.userError s!"{name}.spec: {msg}")
 
+/-- The specification `text` of contract `name`, checked against `vars` and `selectors`. -/
+def checkedText (name text : String) (e : Ratsol.Solc.Expected) : IO Checked :=
+  match checkText ⟨name, e.vars, e.selectors⟩ text with
+  | .ok c => return c
+  | .error msg => throw (IO.userError s!"{name}: {msg}")
+
+/-- Vault with the ghost variables `deposited` and `withdrawn` and the invariant
+    that the balances are what was deposited and not withdrawn; without the `update` of
+    `withdrawn` if not `withUpdate`. No `forall`, so that `ensures` can be decided. -/
+def vaultWithGhosts (withUpdate : Bool) : String :=
+  "spec Vault {
+  ghost uint256 deposited = 0;
+  ghost uint256 withdrawn = 0;
+  invariant sum(balances) + withdrawn == deposited;
+  function withdraw(uint256 amount) {
+    reverts_if msg.value != 0;
+    reverts_if balances[msg.sender] < amount;
+    ensures balances[msg.sender] == old(balances[msg.sender]) - amount;
+" ++ (if withUpdate then "    update withdrawn = withdrawn + amount;\n" else "") ++ "  }
+  function deposit() {
+    reverts_if balances[msg.sender] + msg.value > type(uint256).max;
+    ensures balances[msg.sender] == old(balances[msg.sender]) + msg.value;
+    update deposited = deposited + msg.value;
+  }
+  function balances(address a) returns (uint256) {
+    reverts_if msg.value != 0;
+    ensures result == balances[a];
+  }
+}
+"
+
 def addr (n : Nat) : AccountAddress := AccountAddress.ofUInt256 (.ofNat n)
 
 /-- One replay: on `code`, the call `cx` to the function with signature `sig` of `c`. -/
@@ -82,6 +116,12 @@ def main : IO UInt32 := do
   let tally ← checked "Tally" RatsolTest.Tally.handWritten
   let token ← checked "Token" RatsolTest.Token.handWritten
   let range ← checked "Range" RatsolTest.Range.handWritten
+  let invariantSpec (name : String) (e : Ratsol.Solc.Expected) : IO Checked := do
+    checkedText name (← IO.FS.readFile s!"test/RatsolTest/VC/Invariants/{name}.spec") e
+  let tokenInv ← invariantSpec "Token" RatsolTest.Token.handWritten
+  let withdrawals ← checkedText "Vault" (vaultWithGhosts true) RatsolTest.Vault.handWritten
+  let withdrawalsNoUpdate ← checkedText "Vault" (vaultWithGhosts false)
+    RatsolTest.Vault.handWritten
   -- OwnerBuggy has no access check: bob sets the owner although alice is the owner.
   let ownerCx : Counterexample :=
     { caller := addr bob, value := .ofNat 0, args := [bob], storage := [(.slot 0, alice)] }
@@ -135,7 +175,28 @@ def main : IO UInt32 := do
     ⟨"Owner owner", ownerCode, owner, "owner()", { ownerCx with args := [] }, "holds"⟩,
     -- the getter keeps every balance: true for the candidates, unknown for the rest
     ⟨"Vault balances", vaultCode, vault, "balances(address)",
-      { withdrawCx with args := [alice] }, "unknown"⟩]
+      { withdrawCx with args := [alice] }, "unknown"⟩,
+    -- with `sum(balanceOf) == totalSupply`: alice's 10 tokens are the whole supply, so the
+    -- invariant holds before the call, and the mint is caught by `ensures` as before
+    ⟨"TokenBuggy transfer, invariant", tokenBuggyCode, tokenInv, "transfer(address,uint256)",
+      transferCx, "violated: ensures fails"⟩,
+    -- with a total supply of 11, the balances do not add up to it: not a call the statement is
+    -- about
+    ⟨"TokenBuggy transfer, invariant broken before", tokenBuggyCode, tokenInv,
+      "transfer(address,uint256)",
+      { transferCx with storage := [(.entry 0 alice, 10), (.slot 1, 11)] }, "not a call"⟩,
+    -- alice withdraws her 1 wei, of 1 deposited: the sum after the call is 0, and 1 withdrawn
+    ⟨"Vault withdraw, invariant kept", vaultCode, withdrawals, "withdraw(uint256)",
+      { withdrawCx with args := [1], ghosts := [1, 0] }, "holds"⟩,
+    -- without the update of `withdrawn`, the sum drops and nothing makes up for it
+    ⟨"Vault withdraw, invariant broken", vaultCode, withdrawalsNoUpdate, "withdraw(uint256)",
+      { withdrawCx with args := [1], ghosts := [1, 0] }, "violated: invariant broken"⟩,
+    -- slot 7 is no slot of Vault's: whether it is the entry of some address is not known, so
+    -- neither is the sum
+    ⟨"Vault withdraw, unknown slot", vaultCode, withdrawals, "withdraw(uint256)",
+      { withdrawCx with
+        args := [1], ghosts := [1, 0], storage := [(.entry 0 alice, 1), (.slot 7, 1)] },
+      "unknown"⟩]
   -- the models cvc5 1.5.0 gave for queries of the mutants' open goals, with the constants the
   -- queries name for the call (the scripts are not needed to read a model)
   let model (q : Ratsol.VC.Smt.Query) (values : List (String × Int)) : Counterexample :=
