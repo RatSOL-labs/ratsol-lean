@@ -556,6 +556,8 @@ lake exe ratsol-core verify --solc-output out.json --contract Owner --spec Owner
 
 The result is written to `result.json` in the form of `schema/verify-result.v1.schema.json`. `schema/README.md` describes every field. Owner takes about 9 seconds and up to 2.3 GB of memory.
 
+On the examples in `ratsol-examples`, with the default heartbeat limit, Owner is `PROVED`. Vault, Tally, Token and Range are `UNKNOWN`: every function is proved, the invariant included, but the reason says that the deployment is not shown to establish the invariant. The theorems `*DeployEstablishes` in `test/` prove that part by hand (see "Specifications"); until `ratsol-core` proves it on its own, a specification with an invariant is never `PROVED`. With `--cvc5`, each of the six mutants that has a specification is `DISPROVED`.
+
 ## Counterexamples
 
 A function's theorem (`Ratsol/Spec/Statement.lean`) is about every call: every storage, caller, value and well-encoded arguments. A counterexample is one call on which it fails, and `replay` (`Ratsol/Replay/Replay.lean`) decides whether a call is one:
