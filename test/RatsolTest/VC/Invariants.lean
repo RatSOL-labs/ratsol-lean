@@ -1,4 +1,3 @@
-import RatsolTest.Token.Spec
 import RatsolTest.Tally.Spec
 import RatsolTest.Vault.Spec
 import RatsolTest.Range.Spec
@@ -8,10 +7,11 @@ import Ratsol.Axioms
 /-!
 # `vc_meets` on specifications with invariants
 
-The examples' specifications with an invariant each (`Invariants/<Example>.spec`): Token's balances
-add up to its total supply, Tally's counts to its total, Vault's balances are what was deposited and
-not withdrawn (two ghost variables), and Range keeps `low <= high`, which `include` assumed as a
-`requires` before. `vc_meets` proves that every function keeps its invariant, from the facts that
+The examples' specifications with an invariant each (`Invariants/<Example>.spec`): Tally's counts
+add up to its total, Vault's balances are what was deposited and not withdrawn (two ghost variables),
+and Range keeps `low <= high`, which `include` assumed as a `requires` before. Token's specification
+has its invariant, that the balances add up to the total supply, in ratsol-examples itself
+(`Token/VC.lean`). `vc_meets` proves that every function keeps its invariant, from the facts that
 `vc_sum_facts` adds about the sums after each write. That the constructors establish the invariants
 is a separate statement (`Checked.initStatement`), not proved here.
 
@@ -23,12 +23,6 @@ Tally with counts that add up to twice the total.
 namespace RatsolTest.VC.Invariants
 
 open Ratsol.Spec
-
-set_option maxHeartbeats 4000000 in
-/-- Every function of Token keeps `sum(balanceOf) == totalSupply`. -/
-theorem token_keeps_invariant :
-    Meets RatsolTest.Token.interface RatsolTest.Token.tokenCode (include_str "Invariants/Token.spec") := by
-  vc_meets
 
 set_option maxHeartbeats 4000000 in
 /-- Every function of Tally keeps `sum(counts) == total`. -/
@@ -48,7 +42,6 @@ theorem range_keeps_invariant :
     Meets RatsolTest.Range.interface RatsolTest.Range.rangeCode (include_str "Invariants/Range.spec") := by
   vc_meets
 
-#assert_proved token_keeps_invariant
 #assert_proved tally_keeps_invariant
 #assert_proved vault_keeps_invariant
 #assert_proved range_keeps_invariant
