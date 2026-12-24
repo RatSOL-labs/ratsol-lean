@@ -20,15 +20,16 @@ hand from what the mutant gets wrong, and checks that `Ratsol.Replay.replay` con
 violates its contract's specification on that call, in the expected way. The same call on the
 correct contract must not be a violation. A few more calls check the other verdicts: a call the
 statement is not about, and one on which a `forall` cannot be decided. Specifications with an
-invariant over a sum (Tally's, Token's, Vault's from `test/RatsolTest/VC/Invariants/` without the
-update of `withdrawn`, and a smaller one of Vault's withdrawals written here) check that the sum is
-computed from the storage before and after the call, that a storage in which the invariant does not
-hold is not a call the statement is about, and that a storage with a slot the replay cannot name
-leaves the sum unknown. Then, for every mutant, the model cvc5 gave for a query of one of its open
-goals (`Ratsol.VC.Smt.query`) is read into a call (`Ratsol.Verify.counterexample`), and the replay
-must confirm it too. Last, a model's entry of a mapping inside a mapping must be read as the entry
-of the inner mapping at the slot keccak256 gives for it, and a model's sum over a mapping larger
-than the entries it reads must be made up with entries for addresses the call does not use.
+invariant over a sum (Tally's, Token's and Vault's, Vault's again without the update of `withdrawn`,
+and a smaller one of Vault's withdrawals written here)
+check that the sum is computed from the storage before and after the call, that a storage in which
+the invariant does not hold is not a call the statement is about, and that a storage with a slot the
+replay cannot name leaves the sum unknown. Then, for every mutant, the model cvc5 gave for a query
+of one of its open goals (`Ratsol.VC.Smt.query`) is read into a call
+(`Ratsol.Verify.counterexample`), and the replay must confirm it too. Last, a model's entry of a
+mapping inside a mapping must be read as the entry of the inner mapping at the slot keccak256 gives
+for it, and a model's sum over a mapping larger than the entries it reads must be made up with
+entries for addresses the call does not use.
 
 Each specification is read from its snapshot, `test/RatsolTest/<Contract>/<Contract>.spec`, and
 checked against the contract's interface, so run this from the root of ratsol-lean. Exits non-zero
@@ -121,9 +122,9 @@ def main : IO UInt32 := do
   let withdrawals ← checkedText "Vault" (vaultWithGhosts true) RatsolTest.Vault.handWritten
   let withdrawalsNoUpdate ← checkedText "Vault" (vaultWithGhosts false)
     RatsolTest.Vault.handWritten
-  -- Vault's specification with the ghost variables, without the update of `withdrawn`, and the
-  -- constants of the query of its open goal in `withdraw`
-  let vaultLines := (← IO.FS.readFile "test/RatsolTest/VC/Invariants/Vault.spec").splitOn "\n"
+  -- Vault's specification without the update of `withdrawn`, and the constants of the query of
+  -- its open goal in `withdraw`
+  let vaultLines := (← IO.FS.readFile "test/RatsolTest/Vault/Vault.spec").splitOn "\n"
   let vaultNoUpdate ← checkedText "Vault"
     ("\n".intercalate (vaultLines.filter fun l => (l.splitOn "update withdrawn").length == 1))
     RatsolTest.Vault.handWritten
@@ -133,13 +134,16 @@ def main : IO UInt32 := do
   -- OwnerBuggy has no access check: bob sets the owner although alice is the owner.
   let ownerCx : Counterexample :=
     { caller := addr bob, value := .ofNat 0, args := [bob], storage := [(.slot 0, alice)] }
-  -- VaultBuggy has no balance check: alice withdraws 2 from a balance of 1.
+  -- VaultBuggy has no balance check: alice withdraws 2 from a balance of 1. Her 1 wei is all that
+  -- was deposited, and nothing was withdrawn, so the invariant holds before the call.
   let withdrawCx : Counterexample :=
-    { caller := addr alice, value := .ofNat 0, args := [2], storage := [(.entry 0 alice, 1)] }
-  -- VaultUncheckedDeposit wraps around: alice deposits 1 onto a full balance.
+    { caller := addr alice, value := .ofNat 0, args := [2], storage := [(.entry 0 alice, 1)],
+      ghosts := [1, 0] }
+  -- VaultUncheckedDeposit wraps around: alice deposits 1 onto a full balance, all that was
+  -- deposited.
   let depositCx : Counterexample :=
     { caller := addr alice, value := .ofNat 1, args := [],
-      storage := [(.entry 0 alice, 2 ^ 256 - 1)] }
+      storage := [(.entry 0 alice, 2 ^ 256 - 1)], ghosts := [2 ^ 256 - 1, 0] }
   -- TallyBuggy adds the larger of x and cap: alice adds 10 with a cap of 5. Every count and the
   -- total are 0, so the counts add up to the total before the call.
   let addCx : Counterexample :=
@@ -197,15 +201,14 @@ def main : IO UInt32 := do
       { transferCx with storage := [(.entry 0 alice, 10), (.slot 1, 11)] }, "not a call"⟩,
     -- alice withdraws her 1 wei, of 1 deposited: the sum after the call is 0, and 1 withdrawn
     ⟨"Vault withdraw, invariant kept", vaultCode, withdrawals, "withdraw(uint256)",
-      { withdrawCx with args := [1], ghosts := [1, 0] }, "holds"⟩,
+      { withdrawCx with args := [1] }, "holds"⟩,
     -- without the update of `withdrawn`, the sum drops and nothing makes up for it
     ⟨"Vault withdraw, invariant broken", vaultCode, withdrawalsNoUpdate, "withdraw(uint256)",
-      { withdrawCx with args := [1], ghosts := [1, 0] }, "violated: invariant broken"⟩,
+      { withdrawCx with args := [1] }, "violated: invariant broken"⟩,
     -- slot 7 is no slot of Vault's: whether it is the entry of some address is not known, so
     -- neither is the sum
     ⟨"Vault withdraw, unknown slot", vaultCode, withdrawals, "withdraw(uint256)",
-      { withdrawCx with
-        args := [1], ghosts := [1, 0], storage := [(.entry 0 alice, 1), (.slot 7, 1)] },
+      { withdrawCx with args := [1], storage := [(.entry 0 alice, 1), (.slot 7, 1)] },
       "unknown"⟩]
   -- the models cvc5 1.5.0 gave for queries of the mutants' open goals, with the constants the
   -- queries name for the call (the scripts are not needed to read a model)
@@ -217,13 +220,17 @@ def main : IO UInt32 := do
       model (.mk "" "v0" "v1" [some "v2"] [(.slot 0, "v3")] [] [] [])
         [("v0", 0), ("v1", 0), ("v2", 0), ("v3", 1)],
       "violated: not reverted"⟩,
+    -- the invariant holds before the call: nothing was deposited or withdrawn, and every balance is
+    -- 0
     ⟨"VaultBuggy withdraw, solver", vaultBuggyCode, vault, "withdraw(uint256)",
-      model (.mk "" "v0" "v1" [some "v2"] [(.entry 0 ["v4"], "v5")] [] [] [])
-        [("v0", 0), ("v1", 0), ("v2", 1), ("v4", 0), ("v5", 0)],
+      model (.mk "" "v0" "v1" [some "v2"] [(.entry 0 ["v7"], "v8")] [] [some "v3", some "v4"]
+          [(0, "v5")])
+        [("v0", 0), ("v1", 0), ("v2", 1), ("v3", 0), ("v4", 0), ("v5", 0), ("v7", 0), ("v8", 0)],
       "violated: not reverted"⟩,
+    -- the invariant holds before the call: the balance of 1 is all that was deposited
     ⟨"VaultUncheckedDeposit deposit, solver", vaultUncheckedDepositCode, vault, "deposit()",
-      model (.mk "" "v0" "v1" [] [(.entry 0 ["v3"], "v4")] [] [] [])
-        [("v0", 0), ("v1", max), ("v3", 0), ("v4", 1)],
+      model (.mk "" "v0" "v1" [] [(.entry 0 ["v6"], "v7")] [] [some "v2", some "v3"] [(0, "v4")])
+        [("v0", 0), ("v1", max), ("v2", 1), ("v3", 0), ("v4", 1), ("v6", 0), ("v7", 1)],
       "violated: not reverted"⟩,
     -- with the invariant, the query names the sum of the counts before the call (v3): the
     -- caller, address 0, has a count of 1, as does the total, and TallyBuggy adds x = 2^256 - 1
