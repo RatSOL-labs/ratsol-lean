@@ -111,3 +111,5 @@ lean_exe counterexampleReplays where
 -- to check the theorem that the contract's Yul meets it, and writes the result as JSON.
 lean_exe «ratsol-core» where
   root := `Ratsol.Verify.Main
+  -- the Lean file it writes imports the solver
+  needs := #[RatsolSolver]

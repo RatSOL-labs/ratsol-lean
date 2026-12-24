@@ -65,4 +65,8 @@ def hostile : Prepared :=
 -- the contract's name appears only in the interface's string literal
 #guard ((source hostile 1).splitOn "Vault").length == 2
 
+-- the proof may close open goals with the solver
+#guard ((source hostile 1).splitOn "import Ratsol.VC.Solver\n").length == 2
+#guard ((source hostile 1).splitOn "set_option ratsol.vc.solver true in\n").length == 2
+
 end RatsolTest.Verify.Source
