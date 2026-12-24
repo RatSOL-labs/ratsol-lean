@@ -3,8 +3,13 @@
 // Each function's clauses say when a call reverts (reverts_if: exactly then) and what holds after a
 // call that does not (ensures). Unprefixed state variables in ensures are read after the call,
 // old(...) before it. Arithmetic is on integers: it does not wrap around. Calls are well-encoded:
-// arguments of the declared types, any caller, any msg.value and any storage.
+// arguments of the declared types, any caller, any msg.value and any storage in which the invariant
+// holds. A call that does not revert must keep the invariant; that the deployment establishes it is
+// a separate theorem in ratsol-lean. sum(m) adds up the values of the mapping m over every address.
 spec Token {
+  // The balances add up to the total supply.
+  invariant sum(balanceOf) == totalSupply;
+
   // transfer moves amount from the caller to `to` and returns true. It needs enough balance, reverts
   // if the receiver's balance would overflow, and is not payable. A transfer to oneself changes
   // nothing. No other balance, and not the total supply, changes.

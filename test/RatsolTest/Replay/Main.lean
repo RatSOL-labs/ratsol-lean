@@ -145,7 +145,8 @@ def main : IO UInt32 := do
   -- TallyBuggy adds the larger of x and cap: alice adds 10 with a cap of 5.
   let addCx : Counterexample :=
     { caller := addr alice, value := .ofNat 0, args := [10], storage := [(.slot 2, 5)] }
-  -- TokenBuggy mints on a transfer to oneself: alice sends 3 of her 10 tokens to herself.
+  -- TokenBuggy mints on a transfer to oneself: alice sends 3 of her 10 tokens to herself. Her 10
+  -- tokens are the whole supply, so the invariant holds before the call.
   let transferCx : Counterexample :=
     { caller := addr alice, value := .ofNat 0, args := [alice, 3],
       storage := [(.entry 0 alice, 10), (.slot 1, 10)] }
@@ -232,12 +233,13 @@ def main : IO UInt32 := do
         [("v0", 0), ("v1", 0), ("v2", 1), ("v4", 0), ("v5", 0), ("v6", 0), ("v7", 0),
           ("v10", 2 ^ 160), ("v11", 0), ("v8", 2 ^ 160)],
       "violated: ensures fails"⟩,
+    -- the invariant holds before the call: the sum of the balances, 1, is the total supply
     ⟨"TokenBuggy transfer, solver", tokenBuggyCode, token, "transfer(address,uint256)",
       model (.mk "" "v0" "v1" [some "v2", some "v3"]
-          [(.entry 0 ["v5"], "v6"), (.entry 0 ["v8"], "v9"), (.entry 0 ["v12"], "v13")] ["v10"]
-          [] [])
-        [("v0", 0), ("v1", 0), ("v2", 0), ("v3", 1), ("v5", 0), ("v6", 1), ("v8", 0),
-          ("v9", 1), ("v12", 2 ^ 160), ("v13", 0), ("v10", 2 ^ 160)],
+          [(.slot 1, "v5"), (.entry 0 ["v7"], "v8"), (.entry 0 ["v10"], "v11"),
+            (.entry 0 ["v14"], "v15")] ["v12"] [] [(0, "v4")])
+        [("v0", 0), ("v1", 0), ("v2", 0), ("v3", 1), ("v4", 1), ("v5", 1), ("v7", 0), ("v8", 1),
+          ("v10", 0), ("v11", 1), ("v14", 1), ("v15", 0), ("v12", 1)],
       "violated: ensures fails"⟩,
     ⟨"RangeBuggy include, solver", rangeBuggyCode, range, "include(uint128)",
       model (.mk "" "v0" "v1" [some "v2"] [(.slot 0, "v3"), (.slot 1, "v4")] [] [] [])
