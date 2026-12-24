@@ -372,6 +372,13 @@ so the kernel can run them.
    specific to the contract (`<Example>/VC.lean`).
 3. The same specification is proved false for each mutant (`ownerBuggy_fails`, ...): it catches
    every bug the mutants were written for.
+4. For the four specifications with an invariant, a separate theorem proves that the deployment
+   establishes it (`vaultDeployEstablishes`, `tallyDeployEstablishes`, `tokenDeployEstablishes`,
+   `rangeDeployEstablishes` in `<Example>/Constructor.lean`), stated with `Establishes`: after
+   `establishes_goal`, it follows from the storage the deployment leaves and from a deployment
+   with a value reverting (`*DeployStorage`, `*DeployValueReverts`, see "Creation code and
+   deployment"). With step 2, the invariant holds after the deployment and after every specified
+   call.
 
 | Example | Functions | Mutants that do not meet it |
 |---|---|---|
