@@ -77,6 +77,12 @@ def outcome (code : UInt32) (lines : List String) (stderr := "") : String × Opt
 #guard (outcome 0 [fnReport "setOwner(address)" "proved", fnReport "owner()" "proved",
     axioms standard, message "error" "boom"]).1 == "UNKNOWN"
 
+-- every function proved, but the specification has an invariant: the deployment is not proved
+#guard (interpret { prepared with invariant := true } (readMessages 0 ("\n".intercalate
+    [fnReport "setOwner(address)" "proved", fnReport "owner()" "proved", axioms standard]) "")).reason
+  == some "every function keeps the invariant, but that the deployment establishes it is not \
+    proved: the constructor is not verified automatically yet"
+
 -- Lean stopped before the proof
 #guard outcome 1 [message "error" "unknown module prefix 'Ratsol'"] ==
   ("UNKNOWN", some "Lean did not report every function of the specification:\n\

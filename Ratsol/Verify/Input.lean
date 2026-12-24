@@ -50,6 +50,9 @@ structure Prepared where
   iface : Interface
   /-- The signatures of the specified functions, in the order written. -/
   functions : List String
+  /-- Whether the specification has an invariant: the theorem is then only about the functions,
+      and says nothing about the deployment. -/
+  invariant : Bool := false
 
 /-- How a result starts when the specification has been read. -/
 def initial (spec : String) : Result :=
@@ -120,6 +123,7 @@ def prepare (outText : String) (name : String) (spec : String) : Except Result P
     contract.decls.functions.map fun f => (f.signature, Ratsol.Abi.selector f.signature)⟩
   let checked ← orStop r .error "the specification does not check" (checkText iface spec)
   return { source, name, compiler, hashes := r.hashes, yul := artifacts.irOptimized, spec, iface,
-           functions := checked.functions.map FunSpec.signature }
+           functions := checked.functions.map FunSpec.signature,
+           invariant := checked.hasInvariant }
 
 end Ratsol.Verify
