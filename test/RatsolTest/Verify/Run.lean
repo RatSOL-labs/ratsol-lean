@@ -65,6 +65,20 @@ def outcome (code : UInt32) (lines : List String) (stderr := "") : String × Opt
     axioms ["sorryAx"]] ==
   ("UNKNOWN", some "2 of 2 functions not proved: setOwner(address), owner()")
 
+-- the solver's reasons for the goals it did not close: one line each, first lines only, counted
+def openReport (sig : String) (notes : List Json) : String :=
+  message "information" (Json.mkObj [("ratsol", "function"), ("signature", sig),
+    ("status", "open"), ("open", Json.arr #[Json.mkObj [("requirement", "r"),
+      ("goals", Json.arr (notes.map fun _ => Json.str "g").toArray),
+      ("solver", Json.arr notes.toArray)]]), ("error", Json.null)]).compress
+
+#guard outcome 1 [openReport "setOwner(address)" ["the solver found a model", Json.null,
+      "the kernel rejected the proof\n  term", "the solver found a model"],
+    fnReport "owner()" "proved", axioms ["sorryAx"]] ==
+  ("UNKNOWN", some "1 of 2 functions not proved: setOwner(address)\n\
+    setOwner(address): the solver did not close 2 goals: the solver found a model\n\
+    setOwner(address): the solver did not close 1 goal: the kernel rejected the proof")
+
 -- every function proved, but an axiom outside the policy
 #guard outcome 0 [fnReport "setOwner(address)" "proved", fnReport "owner()" "proved",
     axioms (standard ++ ["Lean.ofReduceBool"])] ==

@@ -47,12 +47,42 @@ per function of the specification, for a program that reads Lean's messages (`le
 `notTried` (not attempted for lack of heartbeats). With each half's `goals` come its `queries`, one
 per goal: the goal as an SMT-LIB query whose models are candidate counterexamples
 (`Ratsol.VC.Smt.query`), or `null` if it could not be written.
+
+With the option `ratsol.vc.solver` set, `vc_meets` first tries to close each goal it leaves open
+with `vc_solver` (`Ratsol.VC.Solver`, which must be imported): an SMT solver whose proof is rebuilt
+in Lean and checked by the kernel. A goal it does not close stays open, with the reason, which the
+report gives after the goal (`solver: …`) and the JSON object in its half's `solver`, one per goal
+(absent without the option). The solver's steps on one goal have their own heartbeats
+(`ratsol.vc.solverHeartbeats`), within what is left of `maxHeartbeats`: running out of them is a
+reason too, and leaves the heartbeats of the rest of the proof alone.
+
+lean-smt, which the solver module imports, brings much of Mathlib and its simp lemmas, which change
+what `simp` does in the steps of `vc_meets`. So in a file that imports it, `vc_meets` runs its steps
+with the default simp set of a file without lean-smt, and only `vc_solver` with the full one
+(`withoutSmtSimpSet`): importing the solver never leaves open a goal that the steps close without it.
+A tactic can change the simp set only when its declaration is not elaborated in parallel with the
+file, so there `vc_meets` needs `set_option Elab.async false`, and says so without it.
 -/
 
 register_option ratsol.vc.jsonReport : Bool := {
   defValue := false
   descr := "vc_meets also logs the result of each function of the specification as a JSON object"
 }
+
+register_option ratsol.vc.solver : Bool := {
+  defValue := false
+  descr := "vc_meets tries to close the goals it leaves open with vc_solver (Ratsol.VC.Solver)"
+}
+
+register_option ratsol.vc.solverHeartbeats : Nat := {
+  defValue := 200000
+  descr := "the heartbeats (in thousands, as maxHeartbeats) of vc_solver on one goal of vc_meets, \
+    within what is left of maxHeartbeats; 0 for only that"
+}
+
+/-- Closes the main goal with an SMT solver whose proof is rebuilt in Lean, or fails with the
+    reason it could not. Defined in `Ratsol.VC.Solver`; without that module it has no meaning. -/
+syntax (name := vcSolver) "vc_solver" : tactic
 
 namespace Ratsol.VC
 
@@ -334,7 +364,9 @@ def Half.describe (f : FunSpec) (inv : Bool := false) : Half → String
 /-- What `vc_meets` could not prove about a function: the goals left open in each half of its
     statement, tidied, or the error its proof stopped with. -/
 inductive Failure where
-  | goals (halves : List (Half × List MVarId))
+  /-- For each half, the goals left open, each with why the solver did not close it, if it was
+      tried. -/
+  | goals (halves : List (Half × List (MVarId × Option String)))
   | error (e : MessageData)
 
 /-- The report of `vc_meets` on what it could not prove, by function, and on the functions it did not
@@ -357,8 +389,9 @@ def openReport (code : Expr) (c : Checked) (fails : Array (FunSpec × Failure))
         if gs.isEmpty then continue
         let n := if gs.length == 1 then "1 goal" else s!"{gs.length} goals"
         msg := msg ++ m!"\n\n{f.signature}: {h.describe f c.hasInvariant}; {n} left open:"
-        for g in gs do
+        for (g, note) in gs do
           msg := msg ++ m!"\n{MessageData.ofGoal g}"
+          if let some n := note then msg := msg ++ m!"\nsolver: {n}"
   unless skipped.isEmpty do
     msg := msg ++ m!"\n\nNot tried, for lack of heartbeats (see `maxHeartbeats`): \
       {", ".intercalate (skipped.map (·.signature))}."
@@ -376,23 +409,120 @@ def functionJson (c : Checked) (f : FunSpec) (failure : Option Failure) (skipped
     | false, some (.goals halves) => do
       let roles : Smt.Roles := { args := (argNames f).map (·.1), ghosts := ghostNames c f }
       let opens ← (halves.filter (!·.2.isEmpty)).mapM fun (h, gs) => do
-        let goals ← gs.mapM fun g => return Json.str (toString (← ppGoal g))
+        let goals ← gs.mapM fun (g, _) => return Json.str (toString (← ppGoal g))
         -- a goal that cannot be written, even for lack of heartbeats, has no query
-        let queries ← gs.mapM fun g =>
+        let queries ← gs.mapM fun (g, _) =>
           tryCatchRuntimeEx (return (← Smt.query g roles).toJson) fun _ => return Json.null
-        return Json.mkObj [("requirement", h.describe f c.hasInvariant),
-          ("goals", Json.arr goals.toArray), ("queries", Json.arr queries.toArray)]
+        let solver := if gs.all (·.2.isNone) then [] else
+          [("solver", Json.arr (gs.map fun (_, note) => match note with
+            | some n => Json.str n
+            | none => Json.null).toArray)]
+        return Json.mkObj ([("requirement", Json.str (h.describe f c.hasInvariant)),
+          ("goals", Json.arr goals.toArray), ("queries", Json.arr queries.toArray)] ++ solver)
       pure ("open", opens, Json.null)
   return Json.mkObj [("ratsol", "function"), ("signature", f.signature), ("status", status),
     ("open", Json.arr opens.toArray), ("error", error)]
 
-/-- Proves `Meets interface code text` by symbolic execution: `meets_goals`, then each function's
-    statement by `vc_loop`, half by half. If goals are left open, fails with a report that names,
-    for each function, the half that is not proved and the paths through the code on which it is
-    not (`openReport`). If the proof of a function stops with an error, the report gives it; if it
-    runs out of heartbeats, the functions after it are not tried and the report names them, and the
-    report is logged as an error rather than thrown. -/
-elab "vc_meets" : tactic => do
+/-- The default simp lemmas and simprocs, as a pair of states of their environment extensions. -/
+abbrev SimpSet := SimpTheorems × Simprocs
+
+/-- The default simp set of the environment. -/
+def getSimpSet : CoreM SimpSet := do
+  let env ← getEnv
+  return (simpExtension.getState env, Simp.simprocExtension.getState env)
+
+/-- Makes `s` the default simp set; nothing else of the environment changes. -/
+def setSimpSet (s : SimpSet) : CoreM Unit :=
+  modifyEnv fun env =>
+    Simp.simprocExtension.modifyState (simpExtension.modifyState env fun _ => s.1) fun _ => s.2
+
+/-- The modules the main module reaches from its imports without going through a module of
+    lean-smt (`Smt`, `Smt.Real`, …): those it would have if lean-smt were not imported. -/
+def modulesWithoutSmt (env : Environment) : Std.HashSet Name := Id.run do
+  let mut seen : Std.HashSet Name := {}
+  let mut todo := env.header.imports.map (·.module)
+  while h : todo.size > 0 do
+    let n := todo.back
+    todo := todo.pop
+    if n.getRoot == `Smt || seen.contains n then continue
+    seen := seen.insert n
+    if let some i := env.getModuleIdx? n then
+      for imp in env.header.moduleData[i.toNat]!.imports do todo := todo.push imp.module
+  return seen
+
+/-- The default simp set of the steps of `vc_meets`, and the full one of the file. -/
+structure SimpSets where
+  steps : SimpSet
+  full : SimpSet
+
+/-- With lean-smt imported (by `Ratsol.VC.Solver`), the default simp set without what only lean-smt
+    brings, and the full one; `none` without lean-smt. lean-smt imports much of Mathlib, whose simp
+    lemmas (thousands of them) change what `simp` does in the steps of `vc_meets`: with them, goals
+    that those steps close without the solver stay open. So the steps run without them, as they do
+    in a file that does not import the solver, and only `vc_solver`, whose rebuilt proofs need them,
+    runs with them. -/
+def withoutSmtSimpSet : CoreM (Option SimpSets) := do
+  let env ← getEnv
+  if (env.getModuleIdx? `Smt).isNone && (env.getModuleIdx? `Smt.Real).isNone then return none
+  let keep := modulesWithoutSmt env
+  -- a declaration of the main module has no module index, and is kept
+  let smtOnly (n : Name) : Bool := match env.getModuleIdxFor? n with
+    | some i => !keep.contains env.header.moduleNames[i.toNat]!
+    | none => false
+  let (thms, procs) ← getSimpSet
+  let thms' := thms.lemmaNames.fold (init := thms) fun s o => match o with
+    | .decl n .. => if smtOnly n then s.eraseCore o else s
+    | _ => s
+  let procs' := procs.simprocNames.fold (init := procs) fun s n =>
+    if smtOnly n then s.erase n else s
+  return some { steps := (thms', procs'), full := (thms, procs) }
+
+/-- Tries `vc_solver` on `g`: `none` if it closes `g`, otherwise `g` with why it did not. A missing
+    `Ratsol.VC.Solver` is a reason too, and so is running out of heartbeats: the attempt has its own
+    (`ratsol.vc.solverHeartbeats`), at most what is left of the declaration's, and a timeout or a
+    deep recursion in it, runtime exceptions that `try` does not catch, are caught here so that the
+    goal stays open with the others. With `sets`, the steps' simp set and the full one
+    (`withoutSmtSimpSet`), `vc_solver` runs with the full one. -/
+def trySolver (sets : Option SimpSets) (g : MVarId) :
+    TacticM (Option (MVarId × Option String)) := do
+  let s ← saveState
+  let ctx ← readThe Core.Context
+  let now ← IO.getNumHeartbeats
+  let left? := if ctx.maxHeartbeats == 0 then none
+    else some (ctx.maxHeartbeats - (now - ctx.initHeartbeats))
+  let own := ratsol.vc.solverHeartbeats.get (← getOptions) * 1000
+  -- 0 is no limit, as for `maxHeartbeats`
+  let limit := match own, left? with
+    | 0, none => 0
+    | 0, some l => l
+    | o, none => o
+    | o, some l => min o l
+  if left? == some 0 then
+    return some (g, some "the solver was not tried: no heartbeats are left (see maxHeartbeats)")
+  if let some sets := sets then setSimpSet sets.full
+  let r ← tryCatchRuntimeEx
+    (withTheReader Core.Context (fun c => { c with initHeartbeats := now, maxHeartbeats := limit })
+      do
+        setGoals [g]
+        evalTactic (← `(tactic| vc_solver))
+        unless (← getGoals).isEmpty do throwError "vc_solver left goals"
+        return none)
+    (fun e => return some e)
+  let some e := r | do
+    -- the closed goal's proof, an auxiliary theorem, stays in the environment
+    if let some sets := sets then setSimpSet sets.steps
+    return none
+  s.restore
+  let why ← if e.isMaxHeartbeat then
+      pure "the solver ran out of heartbeats (see ratsol.vc.solverHeartbeats and maxHeartbeats)"
+    else e.toMessageData.toString
+  let why := if (why.splitOn "has not been implemented").length > 1 then
+      "the solver is not available (Ratsol.VC.Solver is not imported)"
+    else why
+  return some (g, some why)
+
+/-- The steps of `vc_meets`, with `sets` from `withoutSmtSimpSet`. -/
+def vcMeetsCore (sets : Option SimpSets) : TacticM Unit := do
   let g :: rest ← getGoals | throwError "no goals to be proved"
   let s ← saveState
   let (c, code, goals) ← meetsGoals g
@@ -407,7 +537,10 @@ elab "vc_meets" : tactic => do
     let (r, runtime) ← tryCatchRuntimeEx
       (do
         let halves ← proveFun c f m
-        let halves ← halves.mapM fun (h, gs) => return (h, ← gs.mapM tidyGoal)
+        let solver := ratsol.vc.solver.get (← getOptions)
+        let halves ← halves.mapM fun (h, gs) => do
+          let gs ← if solver then gs.filterMapM (trySolver sets) else pure (gs.map (·, none))
+          return (h, ← gs.mapM fun (g, note) => return (← tidyGoal g, note))
         return (Failure.goals halves, false))
       (fun e => return (.error e.toMessageData, e.isMaxHeartbeat))
     outOfTime := runtime
@@ -440,5 +573,28 @@ elab "vc_meets" : tactic => do
     return
   results.forM (logInfo ·.compress)
   setGoals rest
+
+/-- Proves `Meets interface code text` by symbolic execution: `meets_goals`, then each function's
+    statement by `vc_loop`, half by half. If goals are left open, fails with a report that names,
+    for each function, the half that is not proved and the paths through the code on which it is
+    not (`openReport`). If the proof of a function stops with an error, the report gives it; if it
+    runs out of heartbeats, the functions after it are not tried and the report names them, and the
+    report is logged as an error rather than thrown. With `ratsol.vc.solver`, each goal left open is
+    first given to `vc_solver` (`trySolver`), and the report gives why it did not close those it
+    leaves. Importing the solver does not change the steps: they run with the default simp set of
+    a file without lean-smt (`withoutSmtSimpSet`). -/
+elab "vc_meets" : tactic => do
+  let sets ← withoutSmtSimpSet
+  if let some sets := sets then
+    -- In a declaration elaborated in parallel with the rest of the file (`Elab.async`), the
+    -- default simp set is the file's and cannot be changed here: the steps would run with
+    -- lean-smt's lemmas and could leave open goals they otherwise close.
+    if (← getEnv).asyncPrefix?.isSome then
+      throwError "vc_meets: with lean-smt imported (Ratsol.VC.Solver), the proof must not be \
+        elaborated in parallel, so that its steps run without lean-smt's simp lemmas: put \
+        `set_option Elab.async false in` before the declaration"
+    setSimpSet sets.steps
+  try vcMeetsCore sets finally
+    if let some sets := sets then setSimpSet sets.full
 
 end Ratsol.VC

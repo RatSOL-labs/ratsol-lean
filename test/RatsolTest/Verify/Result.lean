@@ -113,4 +113,14 @@ def disproved : Result :=
   some ({ signature := "f()", status := "open", error := some "boom" } : FunctionResult)
 #guard (FunctionResult.fromJson? (json% {signature: "f()"})).toOption.isNone
 
+-- with the solver's reasons, one per goal (`null` for a goal it was not tried on); they are only
+-- read, not written back
+#guard (FunctionResult.fromJson? (json% {ratsol: "function", signature: "f()", status: "open",
+    "open": [{requirement: "r", goals: ["g1", "g2"], solver: ["model", null]}], error: null})).toOption ==
+  some ({ signature := "f()", status := "open",
+          opens := [{ requirement := "r", goals := ["g1", "g2"], solver := [some "model", none] }] } :
+    FunctionResult)
+#guard OpenHalf.toJson { requirement := "r", goals := ["g"], solver := [some "model"] } ==
+  json% {requirement: "r", goals: ["g"]}
+
 end RatsolTest.Verify.Result

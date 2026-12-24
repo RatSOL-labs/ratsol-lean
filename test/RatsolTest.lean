@@ -77,6 +77,7 @@ import RatsolTest.VC.Meets
 import RatsolTest.VC.Establishes
 import RatsolTest.VC.Sum
 import RatsolTest.VC.Invariants
+import RatsolTest.VC.Solver
 import RatsolTest.Verify.Result
 import RatsolTest.Verify.Input
 import RatsolTest.Verify.Source

@@ -7,6 +7,11 @@ package «ratsol-lean» where
   -- Lake warns once per Mathlib import in every module and the build traces grow very large.
   allowNonModules := true
 
+-- SMT solver whose proofs are rebuilt in Lean (lean-smt, with cvc5 through lean-cvc5). It comes
+-- before the semantics: Lake takes the version of a package both require (Mathlib) from the later
+-- requirement, the semantics'.
+require smt from git "https://github.com/ufmg-smite/lean-smt" @ "412049cbdcb2c2c099462254dcecb7b7ae20d55e"
+
 -- Pinned Yul/EVM semantics: RatSOL-labs fork of Nethermind's EVMYulLean (Apache-2.0).
 -- `ratsol-v0.6` = upstream 047f630 + kernel-provable zero padding + switch runs only the matching case
 -- + port to Lean and Mathlib v4.37.1 + a block stops at break, continue and leave + a switch without
@@ -16,6 +21,13 @@ require evmyul from git "https://github.com/RatSOL-labs/EVMYulLean" @ "ratsol-v0
 
 @[default_target]
 lean_lib Ratsol
+
+-- The solver `vc_meets` can close open goals with (lean-smt and cvc5), outside `Ratsol`: importing
+-- it costs every module that imports `Ratsol`, and an executable cannot link it next to Lean's
+-- runtime (both carry CaDiCaL). Lean files that use it import it, and `lean` loads cvc5's library.
+@[default_target]
+lean_lib RatsolSolver where
+  roots := #[`Ratsol.VC.Solver]
 
 -- Snapshots of `solc`'s Yul output that tests read with `include_str`. Lake does not see such
 -- reads, so the test library depends on the snapshots explicitly: changing one rebuilds the tests.
@@ -99,3 +111,5 @@ lean_exe counterexampleReplays where
 -- to check the theorem that the contract's Yul meets it, and writes the result as JSON.
 lean_exe «ratsol-core» where
   root := `Ratsol.Verify.Main
+  -- the Lean file it writes imports the solver
+  needs := #[RatsolSolver]

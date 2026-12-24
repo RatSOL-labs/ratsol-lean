@@ -44,6 +44,9 @@ def Status.name : Status → String
 structure OpenHalf where
   requirement : String
   goals : List String
+  /-- For each goal, why the solver did not close it, if it was tried. Only the reason of the result
+      reports it. -/
+  solver : List (Option String) := []
   deriving DecidableEq, Repr
 
 /-- A word of the storage before the call of a counterexample. -/
@@ -226,7 +229,12 @@ def FunctionResult.fromJson? (j : Json) : Except String FunctionResult := do
   let status ← (← j.getObjVal? "status").getStr?
   let opens ← (← (← j.getObjVal? "open").getArr?).toList.mapM fun h => do
     let goals ← (← (← h.getObjVal? "goals").getArr?).toList.mapM (·.getStr?)
-    return { requirement := ← (← h.getObjVal? "requirement").getStr?, goals : OpenHalf }
+    let solver ← match h.getObjVal? "solver" with
+      | .error _ => pure []
+      | .ok s => (← s.getArr?).toList.mapM fun n => match n with
+        | .null => pure none
+        | n => some <$> n.getStr?
+    return { requirement := ← (← h.getObjVal? "requirement").getStr?, goals, solver : OpenHalf }
   let error ← match j.getObjVal? "error" with
     | .ok .null | .error _ => pure none
     | .ok e => some <$> e.getStr?
