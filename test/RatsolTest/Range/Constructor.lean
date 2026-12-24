@@ -12,6 +12,8 @@ any caller and any `start`: the deployment `Ratsol.Yul.deployStateWith` describe
   exactly `solc`'s runtime bytecode (`rangeRuntimeBytes`), the code the account holds afterwards.
 - `rangeDeployStorage`: under the same conditions, the storage afterwards holds `start` in both
   halves of slot 0 and the caller in slot 1, and nothing else.
+- `rangeDeployValueReverts`: with any value, the deployment reverts (the constructor is not
+  payable).
 
 `codesize()`, `datasize` and `dataoffset` read the numbers `rangeObjects` gives; that they are the
 ones `Ratsol.Yul.solcObjects` takes from `solc`'s bytecode is checked by the kernel
@@ -234,5 +236,14 @@ theorem rangeDeployStorage (caller : AccountAddress) (start k : UInt256) (hs : s
       rfl
 
 #assert_proved rangeDeployStorage
+
+/-- The constructor is not payable: any value reverts. -/
+theorem rangeDeployValueReverts (caller : AccountAddress) (value start : UInt256)
+    (hv : value ≠ UInt256.ofNat 0) :
+    callReverted (rangeDeploy caller value start) = true := by
+  simp only [rangeDeploy, deployStateWith]
+  vc_prove
+
+#assert_proved rangeDeployValueReverts
 
 end RatsolTest.Range
