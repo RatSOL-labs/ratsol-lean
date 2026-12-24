@@ -9,8 +9,8 @@ are opaque to it). These lemmas rewrite each operation on `UInt256.ofNat` argume
 arithmetic modulo `2^256`, which `simp`'s `Nat` simprocs evaluate when the arguments are numerals.
 On symbolic arguments they do nothing.
 
-Note on precedence: `>>>`, `<<<`, `&&&`, `|||` bind tighter than `%`, so the statements bracket
-`(a % 2 ^ 256)` explicitly.
+Note on precedence: `>>>` and `<<<` bind tighter than `%`, while `&&&`, `|||` and `^^^` bind looser,
+so the statements bracket `(a % 2 ^ 256)` explicitly either way.
 
 EVMYulLean computes `exp` by squaring in a private helper, `powAux`; it is opened here with
 `open private` to prove that the result is the power modulo `2 ^ 256`.
