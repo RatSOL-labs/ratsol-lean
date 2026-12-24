@@ -1,20 +1,17 @@
 import RatsolTest.Tally.Spec
 import RatsolTest.Vault.Spec
-import RatsolTest.Range.Spec
 import Ratsol.VC.Meets
 import Ratsol.Axioms
 
 /-!
 # `vc_meets` on specifications with invariants
 
-Range's specification with an invariant (`Invariants/Range.spec`): Range keeps `low <= high`, which
-`include` assumed as a `requires` before. The specifications of Token, Tally and Vault have their
-invariants in ratsol-examples itself: the balances add up to the total supply, the counts to the
-total, and Vault's balances are what was deposited and not withdrawn, with two ghost variables
-(`Token/VC.lean`, `Tally/VC.lean`, `Vault/VC.lean`). `vc_meets` proves that every function keeps its
-invariant, from the facts that `vc_sum_facts` adds about the sums after each write. That Range's
-constructor establishes its invariant is a separate statement (`Checked.initStatement`), not proved
-here.
+The examples' specifications have their invariants in ratsol-examples itself: the balances add up to
+the total supply, the counts to the total, Vault's balances are what was deposited and not
+withdrawn, with two ghost variables, and Range keeps `low <= high` (`Token/VC.lean`, `Tally/VC.lean`,
+`Vault/VC.lean`, `Range/VC.lean`). `vc_meets` proves that every function keeps its invariant; an
+invariant over a sum is kept by the facts that `vc_sum_facts` adds about the sums after each write.
+This file keeps the controls.
 
 Controls: an invariant that a function does not keep is reported open, on that function only, with
 the half that asks for the invariant: Vault without the update of `withdrawn` in `withdraw`, and
@@ -24,14 +21,6 @@ Tally with counts that add up to twice the total.
 namespace RatsolTest.VC.Invariants
 
 open Ratsol.Spec
-
-set_option maxHeartbeats 4000000 in
-/-- Every function of Range keeps `low <= high`. -/
-theorem range_keeps_invariant :
-    Meets RatsolTest.Range.interface RatsolTest.Range.rangeCode (include_str "Invariants/Range.spec") := by
-  vc_meets
-
-#assert_proved range_keeps_invariant
 
 -- `withdraw` lowers the sum of the balances, and without an update of `withdrawn` nothing makes up
 -- for it
