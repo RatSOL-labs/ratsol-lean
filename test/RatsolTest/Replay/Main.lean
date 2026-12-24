@@ -20,14 +20,14 @@ hand from what the mutant gets wrong, and checks that `Ratsol.Replay.replay` con
 violates its contract's specification on that call, in the expected way. The same call on the
 correct contract must not be a violation. A few more calls check the other verdicts: a call the
 statement is not about, and one on which a `forall` cannot be decided. Specifications with an
-invariant over a sum (`test/RatsolTest/VC/Invariants/`, and a smaller one of Vault's withdrawals
-written here) check that the sum is computed from the storage before and after the call, and that a
-storage with a slot the replay cannot name leaves it unknown. Then, for every mutant, the
-model cvc5 gave for a query of one of its open goals (`Ratsol.VC.Smt.query`) is read into a call
-(`Ratsol.Verify.counterexample`), and the replay must confirm it too. Last, a model's entry of a
-mapping inside a mapping must be read as the entry of the inner mapping at the slot keccak256 gives
-for it, and a model's sum over a mapping larger than the entries it reads must be made up with
-entries for addresses the call does not use.
+invariant over a sum (Token's, and a smaller one of Vault's withdrawals written here) check that the
+sum is computed from the storage before and after the call, that a storage in which the invariant
+does not hold is not a call the statement is about, and that a storage with a slot the replay cannot
+name leaves the sum unknown. Then, for every mutant, the model cvc5 gave for a query of one of its
+open goals (`Ratsol.VC.Smt.query`) is read into a call (`Ratsol.Verify.counterexample`), and the
+replay must confirm it too. Last, a model's entry of a mapping inside a mapping must be read as the
+entry of the inner mapping at the slot keccak256 gives for it, and a model's sum over a mapping
+larger than the entries it reads must be made up with entries for addresses the call does not use.
 
 Each specification is read from its snapshot, `test/RatsolTest/<Contract>/<Contract>.spec`, and
 checked against the contract's interface, so run this from the root of ratsol-lean. Exits non-zero
@@ -117,9 +117,6 @@ def main : IO UInt32 := do
   let tally ← checked "Tally" RatsolTest.Tally.handWritten
   let token ← checked "Token" RatsolTest.Token.handWritten
   let range ← checked "Range" RatsolTest.Range.handWritten
-  let invariantSpec (name : String) (e : Ratsol.Solc.Expected) : IO Checked := do
-    checkedText name (← IO.FS.readFile s!"test/RatsolTest/VC/Invariants/{name}.spec") e
-  let tokenInv ← invariantSpec "Token" RatsolTest.Token.handWritten
   let withdrawals ← checkedText "Vault" (vaultWithGhosts true) RatsolTest.Vault.handWritten
   let withdrawalsNoUpdate ← checkedText "Vault" (vaultWithGhosts false)
     RatsolTest.Vault.handWritten
@@ -187,13 +184,9 @@ def main : IO UInt32 := do
     -- the getter keeps every balance: true for the candidates, unknown for the rest
     ⟨"Vault balances", vaultCode, vault, "balances(address)",
       { withdrawCx with args := [alice] }, "unknown"⟩,
-    -- with `sum(balanceOf) == totalSupply`: alice's 10 tokens are the whole supply, so the
-    -- invariant holds before the call, and the mint is caught by `ensures` as before
-    ⟨"TokenBuggy transfer, invariant", tokenBuggyCode, tokenInv, "transfer(address,uint256)",
-      transferCx, "violated: ensures fails"⟩,
     -- with a total supply of 11, the balances do not add up to it: not a call the statement is
     -- about
-    ⟨"TokenBuggy transfer, invariant broken before", tokenBuggyCode, tokenInv,
+    ⟨"TokenBuggy transfer, invariant broken before", tokenBuggyCode, token,
       "transfer(address,uint256)",
       { transferCx with storage := [(.entry 0 alice, 10), (.slot 1, 11)] }, "not a call"⟩,
     -- alice withdraws her 1 wei, of 1 deposited: the sum after the call is 0, and 1 withdrawn
