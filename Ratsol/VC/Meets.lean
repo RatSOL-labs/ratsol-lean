@@ -164,7 +164,9 @@ elab "meets_goals" : tactic => do
     the specification asks for, `c.initStatement params deploy` for the checked specification `c`,
     unfolded: under the keccak256 hypothesis if the specification has one, for any caller, value
     and constructor arguments, a deployment that ends with storage `σ` leaves the invariant true in
-    `σ`, with the ghost variables at their initial values. -/
+    `σ`, with the ghost variables at their initial values. The constructor parameters' types
+    `params` are taken from the goal as they are: nothing compares them with the contract's
+    constructor. The new goal keeps the name of the one it replaces. -/
 elab "establishes_goal" : tactic => do
   let g ← getMainGoal
   g.withContext do
@@ -173,7 +175,7 @@ elab "establishes_goal" : tactic => do
     | throwError "the goal is not `Establishes interface params deploy text`:{indentExpr ty}"
   let (_, cE, h) ← checkedSpec i text
   let m ← mkFreshExprSyntheticOpaqueMVar (mkApp2 (mkApp (mkConst ``Checked.initStatement) cE) params
-    deploy)
+    deploy) (← g.getTag)
   g.assign (mkAppN (mkConst ``establishes_of_checkText) #[i, params, deploy, text, cE, h, m])
   replaceMainGoal [m.mvarId!]
   evalTactic (← `(tactic|

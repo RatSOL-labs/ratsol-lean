@@ -11,7 +11,7 @@ with a mapping, a ghost variable and a constructor parameter (`ledgerText`), the
 collision freedom, quantifies over the caller, the value and the argument, and asks for the
 invariant with the ghost variable at its initial value; without an invariant there is nothing to
 show. A specification that does not check, one that depends on local variables, and a goal that is
-not `Establishes` are errors; the other goals stay.
+not `Establishes` are errors; the other goals stay, and the goal keeps its name.
 
 The proofs about the examples' creation code are in `<Example>/Constructor.lean`.
 -/
@@ -92,12 +92,13 @@ error: the goal is not `Establishes interface params deploy text`:
 example : True := by
   establishes_goal
 
--- the other goals stay
+-- the other goals stay, and the goal keeps its name
 example (deploy : AccountAddress → UInt256 → List Nat → Outcome) :
     Establishes plainIface [] deploy "spec C { function f() { } }" ∧ True := by
-  refine ⟨?_, ?_⟩
+  refine ⟨?deployment, ?_⟩
   establishes_goal
-  · intros
+  case deployment =>
+    intros
     trivial
   trivial
 
