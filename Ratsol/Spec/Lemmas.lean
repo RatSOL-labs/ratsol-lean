@@ -86,6 +86,16 @@ theorem meets_of_checkText {i : Interface} {code : Ast.YulContract} {text : Stri
   rintro _ ⟨f, hf, rfl⟩
   exact hs f hf
 
+/-- `Establishes` from the checked specification and a proof of its statement about a
+deployment. -/
+theorem establishes_of_checkText {i : Interface} {params : List Ratsol.Abi.SolType}
+    {deploy : AccountAddress → UInt256 → List Nat → Outcome} {text : String} {c : Checked}
+    (h : checkText i text = .ok c) (hs : c.initStatement params deploy) :
+    Establishes i params deploy text := by
+  unfold Establishes
+  rw [h]
+  exact hs
+
 /-- Not `Meets`, from one translated statement that fails. -/
 theorem not_meets_of_translate {i : Interface} {code : Ast.YulContract} {text : String}
     {ts : List (String × Prop)} (h : translate i code text = .ok ts) {t : String × Prop} (ht : t ∈ ts)
