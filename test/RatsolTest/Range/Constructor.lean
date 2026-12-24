@@ -1,4 +1,5 @@
 import RatsolTest.Range.Code
+import RatsolTest.Range.Spec
 import Ratsol
 
 /-!
@@ -16,6 +17,9 @@ any caller and any `start`: the deployment `Ratsol.Yul.deployStateWith` describe
   payable).
 - `rangeDeployStartReverts`: with a `start` of `2 ^ 128` or more, the deployment reverts: the
   argument is not a `uint128`, and the ABI decoder rejects it.
+- `rangeDeployEstablishes`: the deployment establishes the invariant of `Range.spec`, that the range
+  is not empty: by `rangeDeployValueReverts` a deployment that ends normally had no value, and by
+  `rangeDeployStorage` it leaves `low` and `high` both at `start`.
 
 `codesize()`, `datasize` and `dataoffset` read the numbers `rangeObjects` gives; that they are the
 ones `Ratsol.Yul.solcObjects` takes from `solc`'s bytecode is checked by the kernel
@@ -271,5 +275,34 @@ theorem rangeDeployStartReverts (caller : AccountAddress) (value start : UInt256
   · exact rangeDeployValueReverts caller value start hv
 
 #assert_proved rangeDeployStartReverts
+
+/-- The deployment establishes the invariant of `Range.spec`. -/
+theorem rangeDeployEstablishes :
+    Ratsol.Spec.Establishes interface [.uint 128]
+      (fun caller value args => rangeDeploy caller value (.ofNat (args.getD 0 0))) rangeSpec := by
+  establishes_goal
+  intro caller value x hx σ hσ
+  -- a deployment with a value reverts, so it leaves no storage
+  have hv : value = ⟨0⟩ := by
+    by_contra hv
+    have h := rangeDeployValueReverts caller value (.ofNat x) hv
+    rw [Ratsol.Spec.callReverted_of_storageAfter hσ] at h
+    exact Bool.false_ne_true h
+  subst hv
+  have hx' : (UInt256.ofNat x).toNat = x := Ratsol.Spec.toNat_ofNat_lt (by omega)
+  -- slot 0 holds `start` as both `low` and `high`
+  have h0 := rangeDeployStorage caller (.ofNat x) (.ofNat 0) (by rw [hx']; exact hx)
+  rw [ite_eq_left rfl, hx'] at h0
+  rw [Ratsol.Spec.slotWord_of_slotAfter hσ h0, Ratsol.Spec.toNat_ofNat_lt (by omega)]
+  -- both fields read `x`
+  have hlow : (x * 2 ^ 128 + x) / 2 ^ (8 * 0) % 2 ^ (8 * 16) = x := by
+    rw [show 8 * 0 = 0 from rfl, Nat.pow_zero, Nat.div_one, show 8 * 16 = 128 from rfl, Nat.add_comm,
+      Nat.add_mul_mod_self_right, Nat.mod_eq_of_lt hx]
+  have hhigh : (x * 2 ^ 128 + x) / 2 ^ (8 * 16) % 2 ^ (8 * 16) = x := by
+    rw [show 8 * 16 = 128 from rfl, Nat.add_comm, Nat.add_mul_div_right _ _ (Nat.two_pow_pos 128),
+      Nat.div_eq_of_lt hx, Nat.zero_add, Nat.mod_eq_of_lt hx]
+  rw [hlow, hhigh]
+
+#assert_proved rangeDeployEstablishes
 
 end RatsolTest.Range
