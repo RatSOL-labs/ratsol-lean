@@ -22,6 +22,11 @@ the parameters.
 If the specification does not check (an unknown name, a function missing from it, ...), the tactic
 fails with `checkText`'s message, which gives the line and column in the text.
 
+`establishes_goal` does the same for `Establishes i params deploy text`, the statement that a
+deployment establishes the invariant: one goal, `c.initStatement params deploy` unfolded, through
+`establishes_of_checkText`. It only states the goal; the proof is about the contract's creation code
+and is left to the caller.
+
 `vc_meets` proves the goals: for each function it introduces the call (storage `σ`, `caller`,
 `value` as `ofNat value` with `hvalue : value < 2 ^ 256`, the arguments under the parameters' names
 with their bounds, the `requires` as `hrequires`, and `hinj` for the keccak256 hypothesis of a
@@ -94,16 +99,11 @@ def nameArgs : Expr → List String → Expr
     else .forallE n t (nameArgs b (a :: as)) bi
   | e, _ => e
 
-/-- Replaces the goal `Meets i code text` by one goal per function of the specification, in the
-    order written: `c.statement code f`, unfolded. Each goal is tagged with the function's
-    signature.
-    Returns the checked specification, the code and, for each function, its goal; the goal list of
-    the tactic state is left as it was. -/
-def meetsGoals (g : MVarId) : TacticM (Checked × Expr × List (FunSpec × MVarId)) :=
-    g.withContext do
-  let ty ← whnfR (← instantiateMVars (← g.getType))
-  let_expr Ratsol.Spec.Meets i code text := ty
-    | throwError "the goal is not `Meets interface code text`:{indentExpr ty}"
+/-- The specification written in `text`, checked against the interface `i`: the value `c` of
+    `checkText i text`, as data and as a term, and a proof of `checkText i text = .ok c`, which
+    the kernel checks by evaluating `checkText` again. Fails with `checkText`'s message if the
+    specification does not check. -/
+def checkedSpec (i text : Expr) : MetaM (Checked × Expr × Expr) := do
   let checked := mkApp2 (mkConst ``checkText) i text
   if checked.hasFVar || checked.hasMVar then
     throwError
@@ -118,6 +118,19 @@ def meetsGoals (g : MVarId) : TacticM (Checked × Expr × List (FunSpec × MVarI
   let okE := mkApp3 (mkConst ``Except.ok [0, 0]) (mkConst ``String) (mkConst ``Checked) cE
   -- checked by the kernel, which evaluates `checkText` again
   let h ← mkExpectedTypeHint (mkApp2 (mkConst ``Eq.refl [1]) exceptTy okE) (← mkEq checked okE)
+  return (c, cE, h)
+
+/-- Replaces the goal `Meets i code text` by one goal per function of the specification, in the
+    order written: `c.statement code f`, unfolded. Each goal is tagged with the function's
+    signature.
+    Returns the checked specification, the code and, for each function, its goal; the goal list of
+    the tactic state is left as it was. -/
+def meetsGoals (g : MVarId) : TacticM (Checked × Expr × List (FunSpec × MVarId)) :=
+    g.withContext do
+  let ty ← whnfR (← instantiateMVars (← g.getType))
+  let_expr Ratsol.Spec.Meets i code text := ty
+    | throwError "the goal is not `Meets interface code text`:{indentExpr ty}"
+  let (c, cE, h) ← checkedSpec i text
   let funTy := mkConst ``FunSpec
   let P := mkApp2 (mkConst ``Checked.statement) cE code
   let mut goals := #[]
@@ -146,6 +159,30 @@ def meetsGoals (g : MVarId) : TacticM (Checked × Expr × List (FunSpec × MVarI
 elab "meets_goals" : tactic => do
   let (_, _, goals) ← meetsGoals (← getMainGoal)
   replaceMainGoal (goals.map (·.2))
+
+/-- Replaces the goal `Establishes i params deploy text` by the statement about a deployment that
+    the specification asks for, `c.initStatement params deploy` for the checked specification `c`,
+    unfolded: under the keccak256 hypothesis if the specification has one, for any caller, value
+    and constructor arguments, a deployment that ends with storage `σ` leaves the invariant true in
+    `σ`, with the ghost variables at their initial values. The constructor parameters' types
+    `params` are taken from the goal as they are: nothing compares them with the contract's
+    constructor. The new goal keeps the name of the one it replaces. -/
+elab "establishes_goal" : tactic => do
+  let g ← getMainGoal
+  g.withContext do
+  let ty ← whnfR (← instantiateMVars (← g.getType))
+  let_expr Ratsol.Spec.Establishes i params deploy text := ty
+    | throwError "the goal is not `Establishes interface params deploy text`:{indentExpr ty}"
+  let (_, cE, h) ← checkedSpec i text
+  let m ← mkFreshExprSyntheticOpaqueMVar (mkApp2 (mkApp (mkConst ``Checked.initStatement) cE) params
+    deploy) (← g.getTag)
+  g.assign (mkAppN (mkConst ``establishes_of_checkText) #[i, params, deploy, text, cE, h, m])
+  replaceMainGoal [m.mvarId!]
+  evalTactic (← `(tactic|
+    simp only [Ratsol.Spec.Checked.initStatement, Ratsol.Spec.forallArgs, Ratsol.Spec.Formula.holds,
+      Ratsol.Spec.Term.eval, Ratsol.Spec.Env.storage, Ratsol.Abi.SolType.bound, List.map,
+      List.getD_cons_zero, List.getD_cons_succ, Nat.cast_ofNat, Nat.cast_zero, Nat.cast_one,
+      Ratsol.Layout.Field.get, Ratsol.Layout.bits, Ratsol.Spec.cond_eq_if, Int.toNat_natCast]))
 
 /-- The names the proof of a function's statement gives the call's parts. -/
 def reservedNames : List String :=
