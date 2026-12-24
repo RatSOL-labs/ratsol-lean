@@ -125,6 +125,40 @@ set_option linter.unusedSimpArgs false in
   show ((UInt256.ofNat a).val.val ||| (UInt256.ofNat b).val.val) % UInt256.size = _
   rw [val_ofNat, val_ofNat, val_ofNat, size_eq]
 
+@[simp] theorem xor_ofNat (a b : Nat) :
+    (UInt256.ofNat a).xor (UInt256.ofNat b) = UInt256.ofNat ((a % 2 ^ 256) ^^^ (b % 2 ^ 256)) := by
+  apply ext'
+  show ((UInt256.ofNat a).val.val ^^^ (UInt256.ofNat b).val.val) % UInt256.size = _
+  rw [val_ofNat, val_ofNat, val_ofNat, size_eq]
+
+/-- `byte(i, x)`: byte `i` of `x`, counted from the most significant byte; zero when `i > 31`.
+EVMYulLean masks with `0xff`; here the mask is `% 256`. -/
+@[simp] theorem byteAt_ofNat (i x : Nat) :
+    (UInt256.ofNat i).byteAt (UInt256.ofNat x)
+      = if 31 < i % 2 ^ 256 then UInt256.ofNat 0
+        else UInt256.ofNat (((x % 2 ^ 256) >>> ((31 - i % 2 ^ 256) * 8)) % 256) := by
+  unfold UInt256.byteAt
+  have hgt : (UInt256.ofNat i > ⟨31⟩) ↔ 31 < i % 2 ^ 256 := by
+    show (31 : Fin UInt256.size).val < (UInt256.ofNat i).val.val ↔ _
+    rw [val_ofNat]; exact Iff.rfl
+  by_cases h : 31 < i % 2 ^ 256
+  · rw [ite_eq_left (hgt.mpr h), ite_eq_left h]; rfl
+  · rw [ite_eq_right (fun h' => h (hgt.mp h')), ite_eq_right h]
+    have hs : ¬ (UInt256.ofNat ((31 - (UInt256.ofNat i).toNat) * 8)).val ≥ 256 := by
+      show ¬ 256 ≤ (UInt256.ofNat _).val.val
+      rw [val_ofNat, toNat_ofNat]; omega
+    show UInt256.land (UInt256.shiftRight _ _) _ = _
+    unfold UInt256.shiftRight
+    rw [ite_eq_right hs]
+    apply ext'
+    show (((UInt256.ofNat x).val.val >>> (UInt256.ofNat ((31 - (UInt256.ofNat i).toNat) * 8)).val.val)
+      % UInt256.size &&& 255) % UInt256.size = _
+    rw [val_ofNat, val_ofNat, toNat_ofNat, val_ofNat, size_eq,
+      Nat.mod_eq_of_lt (a := (31 - i % 2 ^ 256) * 8) (by omega)]
+    have h255 : (255 : Nat) = 2 ^ 8 - 1 := rfl
+    rw [h255, Nat.and_two_pow_sub_one_eq_mod, Nat.mod_mod_of_dvd _ (by decide : 2 ^ 8 ∣ 2 ^ 256)]
+    rfl
+
 @[simp] theorem add_ofNat (a b : Nat) :
     (UInt256.ofNat a).add (UInt256.ofNat b) = UInt256.ofNat ((a + b) % 2 ^ 256) := by
   apply ext'
@@ -218,5 +252,11 @@ example : (UInt256.ofNat (2 ^ 256 + 8)).div (UInt256.ofNat 2) = UInt256.ofNat 4 
 example : (UInt256.ofNat 7).mod (UInt256.ofNat 4) = UInt256.ofNat 3 := by simp
 example : (UInt256.ofNat 7).mod (UInt256.ofNat 0) = UInt256.ofNat 0 := by simp
 example : (UInt256.ofNat 7).mod (UInt256.ofNat (2 ^ 256)) = UInt256.ofNat 0 := by simp
+example : (UInt256.ofNat 0b1100).xor (UInt256.ofNat 0b1010) = UInt256.ofNat 0b0110 := by simp
+example : (UInt256.ofNat (2 ^ 256 - 1)).xor (UInt256.ofNat 0xff) = UInt256.ofNat (2 ^ 256 - 256) := by simp
+example : (UInt256.ofNat 31).byteAt (UInt256.ofNat 0x1234) = UInt256.ofNat 0x34 := by simp
+example : (UInt256.ofNat 30).byteAt (UInt256.ofNat 0x1234) = UInt256.ofNat 0x12 := by simp
+example : (UInt256.ofNat 0).byteAt (UInt256.ofNat (0xab * 2 ^ 248 + 0xcd)) = UInt256.ofNat 0xab := by simp
+example : (UInt256.ofNat 32).byteAt (UInt256.ofNat (2 ^ 256 - 1)) = UInt256.ofNat 0 := by simp
 
 end Ratsol.UInt256
