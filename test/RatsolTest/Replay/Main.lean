@@ -20,8 +20,8 @@ hand from what the mutant gets wrong, and checks that `Ratsol.Replay.replay` con
 violates its contract's specification on that call, in the expected way. The same call on the
 correct contract must not be a violation. A few more calls check the other verdicts: a call the
 statement is not about, and one on which a `forall` cannot be decided. Specifications with an
-invariant over a sum (Tally's, Token's and Vault's, Vault's again without the update of `withdrawn`
-(from `test/RatsolTest/VC/Invariants/`), and a smaller one of Vault's withdrawals written here)
+invariant over a sum (Tally's, Token's and Vault's, Vault's again without the update of `withdrawn`,
+and a smaller one of Vault's withdrawals written here)
 check that the sum is computed from the storage before and after the call, that a storage in which
 the invariant does not hold is not a call the statement is about, and that a storage with a slot the
 replay cannot name leaves the sum unknown. Then, for every mutant, the model cvc5 gave for a query
@@ -122,9 +122,9 @@ def main : IO UInt32 := do
   let withdrawals ← checkedText "Vault" (vaultWithGhosts true) RatsolTest.Vault.handWritten
   let withdrawalsNoUpdate ← checkedText "Vault" (vaultWithGhosts false)
     RatsolTest.Vault.handWritten
-  -- Vault's specification with the ghost variables, without the update of `withdrawn`, and the
-  -- constants of the query of its open goal in `withdraw`
-  let vaultLines := (← IO.FS.readFile "test/RatsolTest/VC/Invariants/Vault.spec").splitOn "\n"
+  -- Vault's specification without the update of `withdrawn`, and the constants of the query of
+  -- its open goal in `withdraw`
+  let vaultLines := (← IO.FS.readFile "test/RatsolTest/Vault/Vault.spec").splitOn "\n"
   let vaultNoUpdate ← checkedText "Vault"
     ("\n".intercalate (vaultLines.filter fun l => (l.splitOn "update withdrawn").length == 1))
     RatsolTest.Vault.handWritten
