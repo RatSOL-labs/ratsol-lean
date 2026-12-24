@@ -7,6 +7,11 @@ package «ratsol-lean» where
   -- Lake warns once per Mathlib import in every module and the build traces grow very large.
   allowNonModules := true
 
+-- SMT solver whose proofs are rebuilt in Lean (lean-smt, with cvc5 through lean-cvc5). It comes
+-- before the semantics: Lake takes the version of a package both require (Mathlib) from the later
+-- requirement, the semantics'.
+require smt from git "https://github.com/ufmg-smite/lean-smt" @ "412049cbdcb2c2c099462254dcecb7b7ae20d55e"
+
 -- Pinned Yul/EVM semantics: RatSOL-labs fork of Nethermind's EVMYulLean (Apache-2.0).
 -- `ratsol-v0.6` = upstream 047f630 + kernel-provable zero padding + switch runs only the matching case
 -- + port to Lean and Mathlib v4.37.1 + a block stops at break, continue and leave + a switch without
