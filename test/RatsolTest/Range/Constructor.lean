@@ -14,6 +14,8 @@ any caller and any `start`: the deployment `Ratsol.Yul.deployStateWith` describe
   halves of slot 0 and the caller in slot 1, and nothing else.
 - `rangeDeployValueReverts`: with any value, the deployment reverts (the constructor is not
   payable).
+- `rangeDeployStartReverts`: with a `start` of `2 ^ 128` or more, the deployment reverts: the
+  argument is not a `uint128`, and the ABI decoder rejects it.
 
 `codesize()`, `datasize` and `dataoffset` read the numbers `rangeObjects` gives; that they are the
 ones `Ratsol.Yul.solcObjects` takes from `solc`'s bytecode is checked by the kernel
@@ -245,5 +247,29 @@ theorem rangeDeployValueReverts (caller : AccountAddress) (value start : UInt256
   vc_prove
 
 #assert_proved rangeDeployValueReverts
+
+/-- The `uint128` check fails for an argument of `2 ^ 128` or more. -/
+private theorem eq_land_uint128_mask_of_ge (start : UInt256) (hs : 2 ^ 128 ≤ start.toNat) :
+    start.eq (start.land (UInt256.ofNat 340282366920938463463374607431768211455)) = UInt256.ofNat 0 := by
+  obtain ⟨v, hv, rfl⟩ := Ratsol.UInt256.exists_ofNat start
+  rw [Ratsol.UInt256.toNat_ofNat, Nat.mod_eq_of_lt hv] at hs
+  rw [Ratsol.UInt256.land_ofNat, Nat.mod_eq_of_lt hv,
+    show 340282366920938463463374607431768211455 % 2 ^ 256 = 2 ^ 128 - 1 from rfl,
+    Nat.and_two_pow_sub_one_eq_mod, Ratsol.UInt256.eq_ofNat, Nat.mod_eq_of_lt hv,
+    Nat.mod_eq_of_lt (Nat.lt_trans (Nat.mod_lt _ (Nat.two_pow_pos 128)) (by decide : 2 ^ 128 < 2 ^ 256))]
+  exact ite_eq_right (by have := Nat.mod_lt v (Nat.two_pow_pos 128); omega)
+
+/-- An argument that is not a `uint128` reverts, with or without value. -/
+theorem rangeDeployStartReverts (caller : AccountAddress) (value start : UInt256)
+    (hs : 2 ^ 128 ≤ start.toNat) :
+    callReverted (rangeDeploy caller value start) = true := by
+  by_cases hv : value = UInt256.ofNat 0
+  · subst hv
+    simp only [callReverted, rangeDeploy, deployStateWith, rangeObjects]
+    rw [rangeCreation.eq_def]
+    deploy_exec [rangeCreationBytes_size, mload_start, eq_land_uint128_mask_of_ge start hs]
+  · exact rangeDeployValueReverts caller value start hv
+
+#assert_proved rangeDeployStartReverts
 
 end RatsolTest.Range
