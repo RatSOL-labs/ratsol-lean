@@ -4,7 +4,7 @@ The trusted core of Ratsol, written in Lean 4.
 
 Ratsol aims to give Solidity smart contracts, including contracts written by AI, a machine-checked proof that they meet their specification. It verifies the Yul IR that `solc` produces (via-IR pipeline), without a new programming language and without replacing `solc`.
 
-> **Status:** early. What works today: `lake exe ratsol-core`, which verifies a contract compiled by `solc` against its specification, or finds a counterexample, and writes the result as JSON (the Lean side of `ratsol verify` in [`ratsol-cli`](https://github.com/RatSOL-labs/ratsol-cli), see "Verifying a contract" below), the Yul semantics dependency, a Yul parser that reads `solc`'s output, a `yul_exec` tactic for symbolic execution, an axiom-policy checker, Solidity's storage layout rule and function selectors in Lean, cross-checked against `solc`'s output, and machine-checked proofs about the whole runtime dispatcher of five examples, Owner, Vault (a mapping, so storage slots computed with keccak256, and an addition checked for overflow), Tally (Yul functions, including an early return with `leave`), Token (an ERC-20-style `transfer`: `require` with a message, checked subtraction, revert data) and Range (packed storage, `if/else` and `assert`), with symbolic storage and caller, every theorem that runs the code proved by symbolic execution alone (`vc_prove`, see below), and a first version of the specification language: a specification of each of the five examples, translated into Lean statements that are proved for the contract (by `vc_meets`, symbolic execution with no reasoning specific to the contract) and disproved for its mutants (see "Specifications").
+> **Status:** early. What works today: `lake exe ratsol-core`, which verifies a contract compiled by `solc` against its specification, or finds a counterexample, and writes the result as JSON (the Lean side of `ratsol verify` in [`ratsol-cli`](https://github.com/RatSOL-labs/ratsol-cli), see "Verifying a contract" below), the Yul semantics dependency, a Yul parser that reads `solc`'s output, a `yul_exec` tactic for symbolic execution, an axiom-policy checker, Solidity's storage layout rule and function selectors in Lean, cross-checked against `solc`'s output, and machine-checked proofs about the whole runtime dispatcher of five examples, Owner, Vault (a mapping, so storage slots computed with keccak256, and an addition checked for overflow), Tally (Yul functions, including an early return with `leave`), Token (an ERC-20-style `transfer`: `require` with a message, checked subtraction, revert data) and Range (packed storage, `if/else` and `assert`), with symbolic storage and caller, every theorem that runs the code proved by symbolic execution alone (`vc_prove`, see below), and a first version of the specification language: a specification of each of the five examples, translated into Lean statements that are proved for the contract (by `vc_meets`, symbolic execution with no reasoning specific to the contract) and disproved for its mutants (see "Specifications"). Four of those specifications, Vault's, Tally's, Token's and Range's, have an invariant (Vault's over two ghost variables): `vc_meets` proves that every function keeps it, and a proof about each contract's creation code shows that the deployment establishes it (see "Creation code and deployment"). `ratsol-core` proves Owner and, with `cvc5`, disproves each mutant with a counterexample, but reports the four contracts with an invariant as `UNKNOWN`, because it does not yet prove the deployment part on its own.
 
 ## What lives here
 
@@ -372,6 +372,13 @@ so the kernel can run them.
    specific to the contract (`<Example>/VC.lean`).
 3. The same specification is proved false for each mutant (`ownerBuggy_fails`, ...): it catches
    every bug the mutants were written for.
+4. For the four specifications with an invariant, a separate theorem proves that the deployment
+   establishes it (`vaultDeployEstablishes`, `tallyDeployEstablishes`, `tokenDeployEstablishes`,
+   `rangeDeployEstablishes` in `<Example>/Constructor.lean`), stated with `Establishes`: after
+   `establishes_goal`, it follows from the storage the deployment leaves and from a deployment
+   with a value reverting (`*DeployStorage`, `*DeployValueReverts`, see "Creation code and
+   deployment"). With step 2, the invariant holds after the deployment and after every specified
+   call.
 
 | Example | Functions | Mutants that do not meet it |
 |---|---|---|
@@ -548,6 +555,8 @@ lake exe ratsol-core verify --solc-output out.json --contract Owner --spec Owner
 5. If the result is `UNKNOWN` and `--cvc5` is given, looks for a counterexample to each open function (`Ratsol/Verify/Disprove.lean`, see [Counterexamples](#counterexamples)): it gives the SMT query of each open goal to `cvc5`, with a time limit of 10 seconds, reads the call from the model and replays it. The first call the replay confirms is the function's counterexample, and the result is `DISPROVED`. A query without a model (`unsat`, `unknown`, out of time) is skipped. If `cvc5` cannot be run, the search stops, and the reason says why; a counterexample found before is kept. The queries are written into `work/` too.
 
 The result is written to `result.json` in the form of `schema/verify-result.v1.schema.json`. `schema/README.md` describes every field. Owner takes about 9 seconds and up to 2.3 GB of memory.
+
+On the examples in `ratsol-examples`, with the default heartbeat limit, Owner is `PROVED`. Vault, Tally, Token and Range are `UNKNOWN`: every function is proved, the invariant included, but the reason says that the deployment is not shown to establish the invariant. The theorems `*DeployEstablishes` in `test/` prove that part by hand (see "Specifications"); until `ratsol-core` proves it on its own, a specification with an invariant is never `PROVED`. With `--cvc5`, each of the six mutants that has a specification is `DISPROVED`.
 
 ## Counterexamples
 
