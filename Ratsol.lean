@@ -39,6 +39,7 @@ import Ratsol.Spec.Resolve
 import Ratsol.Spec.Statement
 import Ratsol.Spec.Lemmas
 import Ratsol.Spec.Verified
+import Ratsol.Replay.Sum
 import Ratsol.Replay.Eval
 import Ratsol.Replay.Replay
 import Ratsol.VC.Omega
