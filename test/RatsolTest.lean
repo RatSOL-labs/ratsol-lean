@@ -13,6 +13,7 @@ import RatsolTest.Owner.AccessCheck
 import RatsolTest.Owner.AccessCheckAny
 import RatsolTest.Semantics.Switch
 import RatsolTest.Semantics.Jumps
+import RatsolTest.Semantics.Arithmetic
 import RatsolTest.Semantics.Deploy
 import RatsolTest.Deployment
 import RatsolTest.Owner.Dispatcher

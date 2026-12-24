@@ -52,7 +52,7 @@ macro_rules
     EvmYul.Yul.State.sharedState, EvmYul.Yul.State.insert, EvmYul.Yul.State.multifill,
     EvmYul.Yul.State.lookup!, EvmYul.Yul.State.store, EvmYul.Yul.State.toMachineState,
     EvmYul.Yul.State.setSharedState, EvmYul.Yul.State.setMachineState, EvmYul.Yul.State.toState,
-    EvmYul.Yul.execBinOp, EvmYul.Yul.execUnOp, EvmYul.Yul.executionEnvOp, EvmYul.Yul.unaryStateOp,
+    EvmYul.Yul.execBinOp, EvmYul.Yul.execUnOp, EvmYul.Yul.execTriOp, EvmYul.Yul.executionEnvOp, EvmYul.Yul.unaryStateOp,
     EvmYul.Yul.binaryStateOp, EvmYul.Yul.binaryMachineStateOp, EvmYul.Yul.binaryMachineStateOp',
     EvmYul.State.sload, EvmYul.State.lookupAccount, EvmYul.State.addAccessedStorageKey,
     EvmYul.Account.lookupStorage, RBTree.RBMap.findD, GetElem.getElem, Finmap.lookup_insert,
