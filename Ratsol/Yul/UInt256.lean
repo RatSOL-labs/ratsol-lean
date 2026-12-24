@@ -138,6 +138,40 @@ set_option linter.unusedSimpArgs false in
   show ((UInt256.size - (UInt256.ofNat b).val.val) + (UInt256.ofNat a).val.val) % UInt256.size = _
   rw [val_ofNat, val_ofNat, val_ofNat, size_eq, Nat.add_comm, Nat.mod_mod]
 
+@[simp] theorem mul_ofNat (a b : Nat) :
+    (UInt256.ofNat a).mul (UInt256.ofNat b) = UInt256.ofNat ((a * b) % 2 ^ 256) := by
+  apply ext'
+  show ((UInt256.ofNat a).val.val * (UInt256.ofNat b).val.val) % UInt256.size = _
+  rw [val_ofNat, val_ofNat, val_ofNat, size_eq, ← Nat.mul_mod, Nat.mod_mod]
+
+/-- Division by zero gives zero, as `Nat` division does. -/
+@[simp] theorem div_ofNat (a b : Nat) :
+    (UInt256.ofNat a).div (UInt256.ofNat b) = UInt256.ofNat ((a % 2 ^ 256) / (b % 2 ^ 256)) := by
+  apply ext'
+  show (UInt256.ofNat a).val.val / (UInt256.ofNat b).val.val = _
+  rw [val_ofNat, val_ofNat, val_ofNat, Nat.mod_eq_of_lt
+    (Nat.lt_of_le_of_lt (Nat.div_le_self _ _) (Nat.mod_lt _ (by decide)))]
+
+/-- `mod(a, 0)` is zero, unlike `a % 0` on `Nat`, hence the case split. -/
+@[simp] theorem mod_ofNat (a b : Nat) :
+    (UInt256.ofNat a).mod (UInt256.ofNat b)
+      = if b % 2 ^ 256 = 0 then UInt256.ofNat 0 else UInt256.ofNat ((a % 2 ^ 256) % (b % 2 ^ 256)) := by
+  unfold UInt256.mod
+  have hb : ((UInt256.ofNat b).val == 0) = decide (b % 2 ^ 256 = 0) := by
+    show decide ((UInt256.ofNat b).val = (0 : Fin UInt256.size)) = _
+    congr 1
+    apply propext
+    rw [Fin.ext_iff, val_ofNat]
+    exact Iff.rfl
+  rw [hb]
+  by_cases h : b % 2 ^ 256 = 0
+  · simp only [h, decide_true, ite_true]; rfl
+  · simp only [h, decide_false, ite_false, Bool.false_eq_true]
+    apply ext'
+    show (UInt256.ofNat a).val.val % (UInt256.ofNat b).val.val = _
+    rw [val_ofNat, val_ofNat, val_ofNat, Nat.mod_eq_of_lt
+      (Nat.lt_of_le_of_lt (Nat.mod_le _ _) (Nat.mod_lt _ (by decide)))]
+
 /-- `iszero` of a comparison result: push it into both branches, where `isZero_ofNat` evaluates it. -/
 @[simp] theorem isZero_ite (p : Prop) [Decidable p] (a b : UInt256) :
     (if p then a else b).isZero = if p then a.isZero else b.isZero := by
@@ -175,5 +209,14 @@ example : (flip UInt256.shiftLeft (UInt256.ofNat 160) (UInt256.ofNat 1)).sub (UI
 example : (UInt256.ofNat 330252341 = UInt256.ofNat 0x8da5cb5b) = False := by simp
 example : ((UInt256.ofNat 36).add (UInt256.ofNat 3).lnot).slt (UInt256.ofNat 32) = UInt256.ofNat 0 := by
   simp
+example : (UInt256.ofNat 6).mul (UInt256.ofNat 7) = UInt256.ofNat 42 := by simp
+example : (UInt256.ofNat (2 ^ 255)).mul (UInt256.ofNat 2) = UInt256.ofNat 0 := by simp
+example : (UInt256.ofNat (2 ^ 255 + 3)).mul (UInt256.ofNat 2) = UInt256.ofNat 6 := by simp
+example : (UInt256.ofNat 7).div (UInt256.ofNat 2) = UInt256.ofNat 3 := by simp
+example : (UInt256.ofNat 7).div (UInt256.ofNat 0) = UInt256.ofNat 0 := by simp
+example : (UInt256.ofNat (2 ^ 256 + 8)).div (UInt256.ofNat 2) = UInt256.ofNat 4 := by simp
+example : (UInt256.ofNat 7).mod (UInt256.ofNat 4) = UInt256.ofNat 3 := by simp
+example : (UInt256.ofNat 7).mod (UInt256.ofNat 0) = UInt256.ofNat 0 := by simp
+example : (UInt256.ofNat 7).mod (UInt256.ofNat (2 ^ 256)) = UInt256.ofNat 0 := by simp
 
 end Ratsol.UInt256
