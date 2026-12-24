@@ -34,7 +34,8 @@ def vaultCode : YulContract := yul_runtime% vaultYul
 
 theorem vaultCode_read : Ratsol.Yul.readRuntime vaultYul = .ok vaultCode := by kernel_rfl
 
-/-- Creation code of object `Vault_42`: no constructor, the runtime object returned. -/
+/-- Creation code of object `Vault_42`: no constructor, only the check that no value is sent, then
+    the runtime object returned. -/
 def vaultCreation : YulContract := yul_creation% vaultYul
 
 theorem vaultCreation_read : Ratsol.Yul.readCreation vaultYul = .ok vaultCreation := by kernel_rfl
