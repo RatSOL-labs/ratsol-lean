@@ -20,14 +20,15 @@ hand from what the mutant gets wrong, and checks that `Ratsol.Replay.replay` con
 violates its contract's specification on that call, in the expected way. The same call on the
 correct contract must not be a violation. A few more calls check the other verdicts: a call the
 statement is not about, and one on which a `forall` cannot be decided. Specifications with an
-invariant over a sum (`test/RatsolTest/VC/Invariants/`, and a smaller one of Vault's withdrawals
-written here) check that the sum is computed from the storage before and after the call, and that a
-storage with a slot the replay cannot name leaves it unknown. Then, for every mutant, the
-model cvc5 gave for a query of one of its open goals (`Ratsol.VC.Smt.query`) is read into a call
-(`Ratsol.Verify.counterexample`), and the replay must confirm it too. Last, a model's entry of a
-mapping inside a mapping must be read as the entry of the inner mapping at the slot keccak256 gives
-for it, and a model's sum over a mapping larger than the entries it reads must be made up with
-entries for addresses the call does not use.
+invariant over a sum (Tally's, those in `test/RatsolTest/VC/Invariants/`, and a smaller one of
+Vault's withdrawals written here) check that the sum is computed from the storage before and after
+the call, that a storage in which the invariant does not hold is not a call the statement is about,
+and that a storage with a slot the replay cannot name leaves the sum unknown. Then, for every
+mutant, the model cvc5 gave for a query of one of its open goals (`Ratsol.VC.Smt.query`) is read
+into a call (`Ratsol.Verify.counterexample`), and the replay must confirm it too. Last, a model's
+entry of a mapping inside a mapping must be read as the entry of the inner mapping at the slot
+keccak256 gives for it, and a model's sum over a mapping larger than the entries it reads must be
+made up with entries for addresses the call does not use.
 
 Each specification is read from its snapshot, `test/RatsolTest/<Contract>/<Contract>.spec`, and
 checked against the contract's interface, so run this from the root of ratsol-lean. Exits non-zero
@@ -142,7 +143,8 @@ def main : IO UInt32 := do
   let depositCx : Counterexample :=
     { caller := addr alice, value := .ofNat 1, args := [],
       storage := [(.entry 0 alice, 2 ^ 256 - 1)] }
-  -- TallyBuggy adds the larger of x and cap: alice adds 10 with a cap of 5.
+  -- TallyBuggy adds the larger of x and cap: alice adds 10 with a cap of 5. Every count and the
+  -- total are 0, so the counts add up to the total before the call.
   let addCx : Counterexample :=
     { caller := addr alice, value := .ofNat 0, args := [10], storage := [(.slot 2, 5)] }
   -- TokenBuggy mints on a transfer to oneself: alice sends 3 of her 10 tokens to herself.
@@ -166,6 +168,10 @@ def main : IO UInt32 := do
     ⟨"TallyBuggy add", tallyBuggyCode, tally, "add(uint256)", addCx, "violated: ensures fails"⟩,
     -- the correct contract: `ensures` has a `forall` over addresses, true for every candidate
     ⟨"Tally add", tallyCode, tally, "add(uint256)", addCx, "unknown"⟩,
+    -- with a total of 1 and every count 0, the counts do not add up to the total: not a call the
+    -- statement is about
+    ⟨"TallyBuggy add, invariant broken before", tallyBuggyCode, tally, "add(uint256)",
+      { addCx with storage := [(.slot 1, 1), (.slot 2, 5)] }, "not a call"⟩,
     ⟨"TokenBuggy transfer", tokenBuggyCode, token, "transfer(address,uint256)", transferCx,
       "violated: ensures fails"⟩,
     ⟨"Token transfer", tokenCode, token, "transfer(address,uint256)", transferCx, "unknown"⟩,
