@@ -1,4 +1,5 @@
 import RatsolTest.Token.Code
+import RatsolTest.Token.Spec
 import Ratsol
 
 /-!
@@ -17,6 +18,10 @@ for any caller and any `supply`: the deployment `Ratsol.Yul.deployStateWith` des
   leave `supply` there.
 - `tokenDeployValueReverts`: with any value, the deployment reverts (the constructor is not
   payable).
+- `tokenDeployEstablishes`: the deployment establishes the invariant of `Token.spec`, that the
+  balances add up to `totalSupply`: by `tokenDeployValueReverts` a deployment that ends normally had
+  no value, and by `tokenDeployStorage` the deployer's balance is then the only one that is not 0,
+  under the specification's collision freedom hypothesis.
 
 `codesize()`, `datasize` and `dataoffset` read the numbers `tokenObjects` gives; that they are the
 ones `Ratsol.Yul.solcObjects` takes from `solc`'s bytecode is checked by the kernel
@@ -178,5 +183,24 @@ theorem tokenDeployValueReverts (caller : AccountAddress) (value supply : UInt25
   vc_prove
 
 #assert_proved tokenDeployValueReverts
+
+/-- The deployment, with the constructor argument as the word it is encoded as, establishes the
+    invariant of `Token.spec`. -/
+theorem tokenDeployEstablishes :
+    Ratsol.Spec.Establishes interface [.uint 256]
+      (fun caller value args => tokenDeploy caller value (.ofNat (args.getD 0 0))) tokenSpec := by
+  establishes_goal
+  intro hinj caller value supply _ σ hσ
+  have hv : value = ⟨0⟩ := by
+    by_contra hv
+    have h := tokenDeployValueReverts caller value (.ofNat supply) hv
+    rw [Ratsol.Spec.callReverted_of_storageAfter hσ] at h
+    exact Bool.false_ne_true h
+  subst hv
+  exact balancesAddUp_of_single hinj (addr_lt caller) fun k => by
+    rw [Ratsol.Spec.slotWord_of_slotAfter hσ (tokenDeployStorage caller _ k)]
+    split <;> rfl
+
+#assert_proved tokenDeployEstablishes
 
 end RatsolTest.Token

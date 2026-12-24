@@ -6,7 +6,8 @@ import RatsolTest.VC.Loop
 /-!
 # Token example: the specification by symbolic execution
 
-`tokenCode` meets `Token.spec` by `vc_meets` alone (`token_meets`). In `transfer`, the receiver's
+`tokenCode` meets `Token.spec` by `vc_meets` alone (`token_meets`), invariant included: every call
+that does not revert keeps the balances adding up to `totalSupply`. In `transfer`, the receiver's
 balance is read after the caller's is written: the collision freedom hypothesis
 (`hinj : MappingSlotsInjective 2`) turns the comparison of the two slots into a comparison of the
 addresses, and the proof splits on whether the receiver is the caller.
@@ -29,7 +30,7 @@ theorem token_meets : Meets interface tokenCode tokenSpec := by
 #assert_proved token_meets
 
 /--
-transfer(address,uint256): when reverts_if does not hold, the call must end normally, return a value of type bool and ensures must hold; 2 goals left open:
+transfer(address,uint256): when reverts_if does not hold, the call must end normally, return a value of type bool and ensures and the invariant must hold; 2 goals left open:
 -/
 #guard_msgs (substring := true) in
 set_option maxHeartbeats 4000000 in
