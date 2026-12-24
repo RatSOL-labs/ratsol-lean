@@ -25,9 +25,9 @@ Everything that decides what is proved happens in Lean: reading the output, chec
 
 | Status | Meaning |
 |---|---|
-| `PROVED` | The Lean kernel accepted the theorem below, its proof depends on the standard axioms only (`propext`, `Classical.choice`, `Quot.sound`), Lean exited with code 0, and every function of the specification was proved. |
+| `PROVED` | The Lean kernel accepted the theorem below, its proof depends on the standard axioms only (`propext`, `Classical.choice`, `Quot.sound`), Lean exited with code 0, every function of the specification was proved, and `leanchecker` accepted the proof when it replayed it through the kernel in a process that does not load the SMT solver's library. |
 | `DISPROVED` | The theorem was not proved, and a function of the specification has a counterexample: a call that `ratsol-core` replayed on the semantics and found to break the function's statement (see [Counterexamples](#counterexamples)). |
-| `UNKNOWN` | The theorem was neither proved nor disproved: goals were left open and no counterexample was found, the proof ran out of heartbeats, or Lean failed. Also when every function was proved but the specification has an invariant: that the deployment establishes it is not proved automatically yet. This says nothing either way about whether the contract meets its specification. |
+| `UNKNOWN` | The theorem was neither proved nor disproved: goals were left open and no counterexample was found (the reason then says, for each function, why the SMT solver did not close its goals), the proof ran out of heartbeats, Lean failed, or `leanchecker` did not accept the proof. Also when every function was proved but the specification has an invariant: that the deployment establishes it is not proved automatically yet. This says nothing either way about whether the contract meets its specification. |
 | `UNSUPPORTED` | The contract or its Yul is outside the supported subset, for example a base contract, a type the subset does not have, a library, or a Yul builtin the parser does not read. |
 | `ERROR` | The input cannot be verified as given: `solc` reported errors, the contract was compiled with another compiler version or settings, the specification does not check against the contract, Lean's storage layout or selectors differ from `solc`'s, or a file cannot be read. |
 
@@ -58,7 +58,7 @@ The Yul and the bytecode come from one `solc` run. That is what ties the proof t
 
 There is one entry per function of the specification, in the order written. `status` is `proved`, `open` or `notTried`. `notTried` means the function was not attempted because an earlier function ran out of heartbeats.
 
-For an `open` function, `open` lists each half of its statement that is not proved, under `requirement`, with the goals Lean left open on it, one per path through the code. A goal whose conclusion is `False` describes a call on which the contract does not do what the specification asks, if all its hypotheses can hold. `error` gives the error the function's proof stopped with, if it stopped with one. `counterexample` is a call that breaks the function's statement, or `null`.
+For an `open` function, `open` lists each half of its statement that is not proved, under `requirement`, with the goals Lean left open on it, one per path through the code: those that neither symbolic execution nor the SMT solver closed (see "Closing open goals with an SMT solver" in the repository's README). A goal whose conclusion is `False` describes a call on which the contract does not do what the specification asks, if all its hypotheses can hold. `error` gives the error the function's proof stopped with, if it stopped with one. `counterexample` is a call that breaks the function's statement, or `null`.
 
 ### Counterexamples
 
