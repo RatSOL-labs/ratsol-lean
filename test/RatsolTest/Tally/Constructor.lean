@@ -16,9 +16,10 @@ any caller and any `cap`: the deployment `Ratsol.Yul.deployStateWith` describes.
 - `tallyDeployValueReverts`: with any value, the deployment reverts (the constructor is not
   payable).
 - `tallyDeployEstablishes`: the deployment establishes the invariant of `Tally.spec`, that the counts
-  add up to the total: from the two theorems above, every count and the total start at 0. Like the
-  specification, it assumes `MappingSlotsInjective 3`: the sum reads every address's slot, and none
-  of them may be `cap`'s.
+  add up to the total: by `tallyDeployValueReverts` a deployment that does not revert has no value,
+  and by `tallyDeployStorage` every count and the total then start at 0. Like the specification, it
+  assumes `MappingSlotsInjective 3`: the sum reads every address's slot, and none of them may be
+  `cap`'s.
 
 `codesize()`, `datasize` and `dataoffset` read the numbers `tallyObjects` gives; that they are the
 ones `Ratsol.Yul.solcObjects` takes from `solc`'s bytecode is checked by the kernel
