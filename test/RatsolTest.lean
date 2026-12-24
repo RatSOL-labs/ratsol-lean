@@ -21,6 +21,7 @@ import RatsolTest.Vault.Withdraw
 import RatsolTest.Vault.Deposit
 import RatsolTest.Vault.Getter
 import RatsolTest.Vault.Calldata
+import RatsolTest.Vault.Constructor
 import RatsolTest.Tally.Code
 import RatsolTest.Tally.Functions
 import RatsolTest.Tally.Add
