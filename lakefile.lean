@@ -22,6 +22,13 @@ require evmyul from git "https://github.com/RatSOL-labs/EVMYulLean" @ "ratsol-v0
 @[default_target]
 lean_lib Ratsol
 
+-- The solver `vc_meets` can close open goals with (lean-smt and cvc5), outside `Ratsol`: importing
+-- it costs every module that imports `Ratsol`, and an executable cannot link it next to Lean's
+-- runtime (both carry CaDiCaL). Lean files that use it import it, and `lean` loads cvc5's library.
+@[default_target]
+lean_lib RatsolSolver where
+  roots := #[`Ratsol.VC.Solver]
+
 -- Snapshots of `solc`'s Yul output that tests read with `include_str`. Lake does not see such
 -- reads, so the test library depends on the snapshots explicitly: changing one rebuilds the tests.
 input_dir yulSnapshots where

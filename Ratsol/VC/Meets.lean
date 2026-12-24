@@ -54,6 +54,10 @@ register_option ratsol.vc.jsonReport : Bool := {
   descr := "vc_meets also logs the result of each function of the specification as a JSON object"
 }
 
+/-- Closes the main goal with an SMT solver whose proof is rebuilt in Lean, or fails with the
+    reason it could not. Defined in `Ratsol.VC.Solver`; without that module it has no meaning. -/
+syntax (name := vcSolver) "vc_solver" : tactic
+
 namespace Ratsol.VC
 
 open Lean Meta Elab Tactic Ratsol.Spec
