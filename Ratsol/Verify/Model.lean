@@ -80,11 +80,46 @@ def answer (out : String) : Except String (Option (List (String × Int))) := do
 def innerSlot (p : Nat) (keys : List Nat) : Nat :=
   keys.foldl (fun s k => (Ratsol.Layout.mappingSlot (.ofNat s) (.ofNat k)).toNat) p
 
+/-- At most this many entries are added to make up a sum (`fillSums`). -/
+def fillerLimit : Nat := 16
+
+/-- The sum of the words of the entries of the mapping at slot `p` in `storage`, for address keys,
+    each key once with its last word. -/
+def entriesSum (storage : List (Replay.Place × Nat)) (p : Nat) : Nat :=
+  let last := storage.foldl (init := ([] : List (Nat × Nat))) fun acc (place, w) =>
+    match place with
+    | .entry q k => if q == p && k < 2 ^ 160 then (k, w % 2 ^ 256) :: acc.filter (·.1 != k) else acc
+    | .slot _ => acc
+  (last.map (·.2)).sum
+
+/-- `cx` with entries of the mapping at slot `p` added, for addresses it does not use, so that the
+    sum of the mapping's entries is `total`: words of at most `2 ^ 256 - 1`, at the largest unused
+    addresses. Unchanged if the sum is already `total` or more, or if more than `fillerLimit`
+    entries would be needed. -/
+def fillSum (cx : Counterexample) (p total : Nat) : Counterexample := Id.run do
+  let rest := total - entriesSum cx.storage p
+  if rest = 0 || rest > fillerLimit * (2 ^ 256 - 1) then return cx
+  let used := cx.candidates
+  let mut rest := rest
+  let mut a := 2 ^ 160 - 1
+  let mut added : List (Replay.Place × Nat) := []
+  for _ in [0:fillerLimit + used.length] do
+    if rest = 0 then break
+    if !used.contains a then
+      let w := min rest (2 ^ 256 - 1)
+      added := added ++ [(.entry p a, w)]
+      rest := rest - w
+    a := a - 1
+  return { cx with storage := cx.storage ++ added }
+
 /-- The call a model describes. A constant the model does not give is 0. The caller is taken
     modulo `2^160` and the value modulo `2^256`, which the query's bounds already ensure; arguments
     and words are as given, which the query's bounds keep within their types too. An entry of a
     mapping inside a mapping is the entry, for its last key, of the inner mapping, whose slot
-    keccak256 gives (`innerSlot`); the other keys become witnesses, so that `forall` tries them. -/
+    keccak256 gives (`innerSlot`); the other keys become witnesses, so that `forall` tries them. The
+    ghost variables are as the model gives them, and each sum over a mapping before the call is made
+    up with entries for other addresses (`fillSum`), as the query allows: it only bounds a sum from
+    below by the entries it reads. -/
 def counterexample (q : VC.Smt.Query) (model : List (String × Int)) : Counterexample :=
   let val (c : String) : Nat := ((model.lookup c).getD 0).toNat
   let opt (c : Option String) : Nat := (c.map val).getD 0
@@ -93,12 +128,15 @@ def counterexample (q : VC.Smt.Query) (model : List (String × Int)) : Counterex
   let outerKeys := q.storage.flatMap fun
     | (.entry _ keys, _) => (keys.map val).dropLast
     | _ => []
-  { caller := ⟨opt q.caller % AccountAddress.size, Nat.mod_lt _ (by decide)⟩
-    value := .ofNat (opt q.value)
-    args := q.args.map opt
-    storage := q.storage.map fun (p, w) => match p with
-      | .slot n => (.slot n, val w)
-      | .entry p keys => (entry p (keys.map val), val w)
-    witnesses := q.witnesses.map val ++ outerKeys }
+  let cx : Counterexample :=
+    { caller := ⟨opt q.caller % AccountAddress.size, Nat.mod_lt _ (by decide)⟩
+      value := .ofNat (opt q.value)
+      args := q.args.map opt
+      storage := q.storage.map fun (p, w) => match p with
+        | .slot n => (.slot n, val w)
+        | .entry p keys => (entry p (keys.map val), val w)
+      witnesses := q.witnesses.map val ++ outerKeys
+      ghosts := q.ghosts.map fun c => ((c.bind fun c => model.lookup c).getD 0) }
+  q.sums.foldl (init := cx) fun cx (p, c) => fillSum cx p (val c)
 
 end Ratsol.Verify

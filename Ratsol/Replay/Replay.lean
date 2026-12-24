@@ -127,7 +127,8 @@ inductive Violation where
   | badReturn
   /-- `reverts_if` does not hold, and `ensures` does not hold after the call. -/
   | ensuresFails
-  /-- `reverts_if` and `ensures` hold, but the invariant does not after the call. -/
+  /-- `reverts_if` does not hold and the call returned, but the invariant does not hold after it
+      (and `ensures` is not false). -/
   | invariantBroken
 
 inductive Verdict where
@@ -164,21 +165,23 @@ def Counterexample.env (cx : Counterexample) : Env :=
   ⟨cx.storageBefore, cx.storageBefore, cx.caller, cx.value, cx.args, [], 0, cx.ghosts⟩
 
 /-- The verdict on a call that did not revert, ended with storage `σ'` and returned `res`: whether
-    `ensures` holds, and then whether the invariant `inv` holds after the call. -/
-def ensuresVerdict (slots : Nat) (inv : Formula) (f : FunSpec) (cx : Counterexample) (σ' : Storage) (res : Nat) :
-    Verdict :=
+    `ensures` and the invariant `inv` hold after the call. Both must, so a call after which one of
+    them is false breaks the statement even if the other cannot be decided, as `ensures` with a
+    `forall` over addresses often cannot: `ensures` is judged first. -/
+def ensuresVerdict (slots : Nat) (inv : Formula) (f : FunSpec) (cx : Counterexample) (σ' : Storage)
+    (res : Nat) : Verdict :=
   let env' := { cx.env with post := σ', result := res }
-  match f.ensures.truth? slots cx.candidates env' with
-  | some true =>
+  let ens := f.ensures.truth? slots cx.candidates env'
+  if ens = some false then .violated .ensuresFails
+  else
     match f.updates.mapM (·.value? slots cx.candidates env') with
     | none => .unknown "the ghost variables cannot be updated on this call"
     | some gs =>
       match inv.truth? slots cx.candidates { env' with ghosts := gs } with
-      | some true => .holds
       | some false => .violated .invariantBroken
+      | some true =>
+        if ens = some true then .holds else .unknown "ensures cannot be evaluated on this call"
       | none => .unknown "the invariant cannot be evaluated after this call"
-  | some false => .violated .ensuresFails
-  | none => .unknown "ensures cannot be evaluated on this call"
 
 /-- Runs the call of `cx` to `f` on `code` and judges it against `f`'s statement, for the
     specification `c`. -/
@@ -267,18 +270,17 @@ theorem ensuresVerdict_violated {slots : Nat} (hinj : MappingSlotsInjective slot
   unfold ensuresVerdict at h
   dsimp only at h
   split at h
+  · rename_i he'
+    exact absurd he (by simpa using Formula.truth?_sound _ _ hinj _ _ _ he')
   · split at h
     · cases h
     · rename_i gs hgs
       rw [map_eval_of_mapM hinj _ _ hgs] at hi
       split at h
-      · cases h
       · rename_i hi'
         exact absurd hi (by simpa using Formula.truth?_sound _ _ hinj _ _ _ hi')
+      · split at h <;> cases h
       · cases h
-  · rename_i he'
-    exact absurd he (by simpa using Formula.truth?_sound _ _ hinj _ _ _ he')
-  · cases h
 
 /-- A `violated` verdict is right: the statement of `f` is false, under the collision freedom of
     keccak256 that `c`'s theorems assume. -/

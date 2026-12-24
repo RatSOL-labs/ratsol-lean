@@ -1,4 +1,5 @@
 import Ratsol.Spec.Term
+import Ratsol.Ghost.Sum
 
 /-!
 # An open goal as an SMT query
@@ -31,8 +32,15 @@ What it knows:
   function `ms`, with the collision freedom the theorem assumes (`MappingSlotsInjective n`) stated
   for the slots the goal mentions; like the theorem, it says nothing of the entries of a mapping
   inside a mapping, whose slot is no static slot;
+- sums over a mapping (`mappingSum`): before the call, a constant at least the sum of the distinct
+  address-keyed entries of the mapping the goal reads (a model gives its value, and the program
+  that reads the model adds entries for other addresses to make up the rest); after the call's
+  writes, the sum before plus what each write to an entry of the mapping adds, the word written
+  less the word it replaces (a write to a static slot or to another mapping's entry adds nothing,
+  and one the collision freedom says nothing of adds an unknown amount);
 - propositions: `True`, `False`, `∧`, `∨`, `¬`, `→`, `↔`, `=` and `≠` on numbers, words,
   addresses and `Bool`, the orders on numbers, `if`;
+- the ghost variables' values before the call, which a model gives;
 - in the conclusion, `∀ x, P x`: a model gives a value to `x` for which `P x` fails, a witness;
   and the returned word `∃ res < B, v.toByteArray = (UInt256.ofNat res).toByteArray ∧ Q res`
   (without `∧ Q res` for a function with no `ensures`), whose only candidate is `v`.
@@ -66,6 +74,11 @@ structure Query where
   storage : List (Place × String)
   /-- Constants for the variables of a `forall` in the conclusion. -/
   witnesses : List String
+  /-- One constant per ghost variable, in the order they are declared (`none` if the goal has no
+      such variable). -/
+  ghosts : List (Option String) := []
+  /-- The sums over a mapping before the call, by the slot of the mapping, with their constants. -/
+  sums : List (Nat × String) := []
   deriving Repr, DecidableEq
 
 /-- The roles of the call's values in a goal of `vc_meets`, by the names it gives them. -/
@@ -74,6 +87,7 @@ structure Roles where
   caller : Name := `caller
   value : Name := `value
   args : List Name
+  ghosts : List Name := []
 
 structure State where
   /-- Next fresh constant. -/
@@ -96,6 +110,8 @@ structure State where
   usesSw : Bool := false
   usesMs : Bool := false
   witnesses : Array String := #[]
+  /-- The constants of the sums over the mapping at each slot before the call. -/
+  sums : Array (Nat × String) := #[]
 
 abbrev M := ReaderT Roles (StateT State MetaM)
 
@@ -247,6 +263,7 @@ partial def natE (e : Expr) : M String := do
   | (``ite, #[_, c, _, a, b]) => return s!"(ite {← propE c} {← natE a} {← natE b})"
   | (``Bool.toNat, #[b]) => return s!"(ite {← boolE b} 1 0)"
   | (``Ratsol.Spec.slotWord, #[σ, k]) => slotRead e σ k
+  | (``Ratsol.Ghost.mappingSum, #[w, p]) => sumE e w p
   | _ => atom e "Int" true
 
 /-- An integer. -/
@@ -338,6 +355,79 @@ partial def slotRead (e σ k : Expr) : M String := do
     modify fun s => { s with reads := s.reads.push (place, w) }
   return w
 
+/-- Is `st` the storage before the call? -/
+partial def isPreStorage (st : Expr) : M Bool := do
+  let some pre := (← get).storage | return false
+  if let .fvar fv := st.consumeMData then return fv == pre
+  withTransparency .default <| isDefEq st (mkFVar pre)
+
+/-- The constant of the sum over the mapping at slot `p` before the call. -/
+partial def sumBefore (p : Nat) : M String := do
+  if let some (_, c) := (← get).sums.find? (·.1 == p) then return c
+  let c ← fresh "Int" true
+  modify fun s => { s with sums := s.sums.push (p, c) }
+  return c
+
+/-- The account `a` after writes: the account they start from, and each write's slot and word,
+    the first first. -/
+partial def writesOf (a : Expr) (acc : List (Expr × Expr) := []) : Expr × List (Expr × Expr) :=
+  let a := a.consumeMData
+  if a.isAppOfArity ``EvmYul.Account.updateStorage 4 then
+    writesOf (a.getArg! 1) ((a.getArg! 2, a.getArg! 3) :: acc)
+  else (a, acc)
+
+/-- `mappingSum w p`, the sum over the mapping at the literal slot `p` of the storage `w` reads: the
+    sum before the call, or after writes to it, that sum and what each write adds. -/
+partial def sumE (e w pE : Expr) : M String := do
+  let some p ← natLit? pE | atom e "Int" true
+  let (``Ratsol.Spec.slotWord, #[st]) := w.consumeMData.getAppFnArgs | atom e "Int" true
+  if ← isPreStorage st then return ← sumBefore p
+  -- `a.storage` is `a.toPersistentAccountState.storage`
+  let (``EvmYul.PersistentAccountState.storage, #[τ, ps]) := st.consumeMData.getAppFnArgs
+    | atom e "Int" true
+  let (``EvmYul.Account.toPersistentAccountState, #[τ', a]) := ps.consumeMData.getAppFnArgs
+    | atom e "Int" true
+  let (base, writes) := writesOf a
+  if writes.isEmpty then return ← atom e "Int" true
+  let baseSt := mkApp2 st.consumeMData.getAppFn τ (mkApp2 ps.consumeMData.getAppFn τ' base)
+  unless ← isPreStorage baseSt do return ← atom e "Int" true
+  let some pre := (← get).storage | atom e "Int" true
+  let n := (← get).slotCount.getD 0
+  let mut total ← sumBefore p
+  -- the earlier writes' slots and words, the latest first
+  let mut done : List (String × String) := []
+  for (k, v) in writes do
+    let slot ← wordE k
+    let word ← wordE v
+    -- the word the write replaces: the latest earlier write to the same slot, or the storage before
+    let atStart ← slotRead (mkApp2 (mkConst ``Ratsol.Spec.slotWord) (mkFVar pre) k) (mkFVar pre) k
+    let before := done.reverse.foldl (init := atStart)
+      fun acc (s', w') => s!"(ite (= {slot} {s'}) {w'} {acc})"
+    let added ← match k.consumeMData.getAppFnArgs with
+      | (``Ratsol.Layout.mappingSlot, #[q, x]) =>
+        match q.consumeMData.getAppFnArgs with
+        | (``EvmYul.UInt256.ofNat, #[qE]) =>
+          match ← natLit? qE with
+          | some q =>
+            let x ← wordE x
+            if q == p then
+              -- an entry of the mapping, for an address; for another key the hypothesis says
+              -- nothing of the slot
+              pure s!"(ite (< {x} {two160}) (- {word} {before}) {← fresh "Int"})"
+            else if q < n then pure s!"(ite (< {x} {two160}) 0 {← fresh "Int"})"
+            else fresh "Int"
+          | none => fresh "Int"
+        | _ => fresh "Int"
+      | (``EvmYul.UInt256.ofNat, #[jE]) =>
+        match ← natLit? jE with
+        | some j => if j < n then pure "0" else fresh "Int"
+        | none => fresh "Int"
+      | _ => fresh "Int"
+    total := s!"(+ {total} {added})"
+    -- a later write reads the slot through the ones before it, the latest first
+    done := (slot, word) :: done
+  return total
+
 /-- An address, as the number it is. -/
 partial def finE (e : Expr) : M String := do
   let e := e.consumeMData
@@ -410,6 +500,25 @@ def slotAxioms : M Unit := do
     for j in [i+1:s.slots.size] do
       let (p', k', m') := s.slots[j]!
       assertSmt s!"(=> (and {ok p k} {ok p' k'} (= {m} {m'})) (and (= {p} {p'}) (= {k} {k'})))"
+
+/-- Each sum before the call is at least the sum of the entries of its mapping the goal reads, for
+    distinct address keys. -/
+def sumBounds : M Unit := do
+  let s ← get
+  for (p, c) in s.sums do
+    let keyed := s.reads.toList.filterMap fun
+      | (.entry q [k], w) => if q == p then some (k, w) else none
+      | _ => none
+    let mut terms : Array String := #[]
+    for i in [0:keyed.length] do
+      let (k, w) := keyed[i]!
+      let conds := s!"(< {k} {two160})" :: (keyed.take i).map fun (k', _) => s!"(not (= {k} {k'}))"
+      let cond := if conds.length == 1 then conds.head! else s!"(and {" ".intercalate conds})"
+      terms := terms.push s!"(ite {cond} {w} 0)"
+    match terms.toList with
+    | [] => pure ()
+    | [t] => assertSmt s!"(>= {c} {t})"
+    | ts => assertSmt s!"(>= {c} (+ {" ".intercalate ts}))"
 
 /-- Is `t` the type of a value a model can give: a number, a word or an address? -/
 def isValueType (t : Expr) : MetaM Bool := do
@@ -504,7 +613,7 @@ partial def conclusionE (e : Expr) (pos : Bool) : M String := do
 /-- The SMT query for the open goal `g` of a function whose call's values have the names in
     `roles`. -/
 def query (g : MVarId) (roles : Roles) : MetaM Query := g.withContext do
-  let run : M (Option String × Option String × List (Option String)) := do
+  let run : M (Option String × Option String × List (Option String) × List (Option String)) := do
     -- the call's values first, so that every one of them has a constant and its bounds
     let lctx ← getLCtx
     let role (n : Name) : M (Option String) := do
@@ -516,6 +625,7 @@ def query (g : MVarId) (roles : Roles) : MetaM Query := g.withContext do
     let caller ← role roles.caller
     let value ← role roles.value
     let args ← roles.args.mapM role
+    let ghosts ← roles.ghosts.mapM role
     for d in lctx do
       if d.isImplementationDetail then continue
       if ← isProp d.type then
@@ -529,9 +639,10 @@ def query (g : MVarId) (roles : Roles) : MetaM Query := g.withContext do
         assertSmt (← propE t)
     assertSmt s!"(not {← conclusionE (← instantiateMVars (← g.getType)) true})"
     slotAxioms
-    return (caller, value, args)
-  let ((caller, value, args), s) ← (run.run roles).run {}
-  let named := ([caller, value] ++ args).filterMap id ++
+    sumBounds
+    return (caller, value, args, ghosts)
+  let ((caller, value, args, ghosts), s) ← (run.run roles).run {}
+  let named := ([caller, value] ++ args ++ ghosts).filterMap id ++ s.sums.toList.map (·.2) ++
     (s.reads.toList.flatMap fun (p, w) => match p with
       | .slot _ => [w]
       | .entry _ keys => keys ++ [w]) ++ s.witnesses.toList
@@ -543,7 +654,7 @@ def query (g : MVarId) (roles : Roles) : MetaM Query := g.withContext do
   let footer := #["(check-sat)"] ++ (if named.isEmpty then #[] else #[s!"(get-value ({names}))"])
   let lines := header ++ s.decls ++ s.asserts.toList.toArray ++ footer
   let script := "\n".intercalate lines.toList ++ "\n"
-  return Query.mk script caller value args s.reads.toList s.witnesses.toList
+  return Query.mk script caller value args s.reads.toList s.witnesses.toList ghosts s.sums.toList
 
 def Place.toJson : Place × String → Json
   | (.slot n, w) => .mkObj [("slot", n), ("word", w)]
@@ -555,7 +666,9 @@ def Query.toJson (q : Query) : Json :=
   .mkObj [("script", q.script), ("caller", opt q.caller), ("value", opt q.value),
     ("args", .arr (q.args.map opt).toArray),
     ("storage", .arr (q.storage.map Place.toJson).toArray),
-    ("witnesses", .arr (q.witnesses.map Json.str).toArray)]
+    ("witnesses", .arr (q.witnesses.map Json.str).toArray),
+    ("ghosts", .arr (q.ghosts.map opt).toArray),
+    ("sums", .arr (q.sums.map fun (p, c) => Json.mkObj [("mapping", p), ("sum", c)]).toArray)]
 
 def Place.fromJson? (j : Json) : Except String (Place × String) := do
   let word ← j.getObjValAs? String "word"
@@ -579,15 +692,20 @@ def Query.fromJson? (j : Json) : Except String Query := do
   let args ← (← arr "args").mapM opt
   let storage ← (← arr "storage").mapM Place.fromJson?
   let witnesses ← (← arr "witnesses").mapM (·.getStr?)
-  return Query.mk script caller value args storage witnesses
+  let ghosts ← ((arr "ghosts").toOption.getD []).mapM opt
+  let sums ← ((arr "sums").toOption.getD []).mapM fun s => do
+    return ((← s.getObjValAs? Nat "mapping"), (← s.getObjValAs? String "sum"))
+  return Query.mk script caller value args storage witnesses ghosts sums
 
-/-- Logs the SMT query for the main goal, whose call's values are named `caller`, `value` and, for
-    the arguments, the given names; the goal is left as it is. -/
-syntax "smt_query" (ppSpace ident)* : tactic
+/-- Logs the SMT query for the main goal, whose call's values are named `caller`, `value`, for the
+    ghost variables the names in brackets, if any, and for the arguments the other names; the goal
+    is left as it is. -/
+syntax "smt_query" (" [" (ppSpace ident)* "]")? (ppSpace ident)* : tactic
 
 elab_rules : tactic
-  | `(tactic| smt_query $args*) => do
-    let q ← query (← Elab.Tactic.getMainGoal) { args := args.toList.map (·.getId) }
+  | `(tactic| smt_query $[[$ghosts*]]? $args*) => do
+    let ghosts := (ghosts.getD #[]).toList.map (·.getId)
+    let q ← query (← Elab.Tactic.getMainGoal) { args := args.toList.map (·.getId), ghosts }
     logInfo q.script
 
 end Ratsol.VC.Smt

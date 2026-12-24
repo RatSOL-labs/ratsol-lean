@@ -252,11 +252,67 @@ example (hinj : MappingSlotsInjective 1) (σ : Storage) (caller : AccountAddress
   smt_query o
   sorry
 
+/-- The entry of `a` in the mapping at slot 0. -/
+local notation "entryOf " a:max => mappingSlot (UInt256.ofNat 0) (UInt256.ofNat (Fin.val a))
+
+-- a ghost variable and a sum over a mapping, before and after a write to an entry of it: the sum
+-- before is at least the entry read, and the sum after adds what the write adds
+/--
+info: (set-logic ALL)
+(set-option :produce-models true)
+(declare-fun sw (Int) Int)
+(declare-fun ms (Int Int) Int)
+(declare-const v0 Int)
+(assert (>= v0 0))
+(assert (< v0 1461501637330902918203684832716283019655932542976))
+(declare-const v1 Int)
+(assert (>= v1 0))
+(declare-const v2 Int)
+(assert (>= v2 0))
+(declare-const v3 Int)
+(declare-const v4 Int)
+(declare-const v5 Int)
+(assert (>= v5 0))
+(declare-const v6 Int)
+(assert (>= v6 0))
+(assert (< v6 115792089237316195423570985008687907853269984665640564039457584007913129639936))
+(declare-const v7 Int)
+(assert (>= v7 0))
+(assert (< v7 115792089237316195423570985008687907853269984665640564039457584007913129639936))
+(declare-const v8 Int)
+(assert (>= v8 0))
+(assert (< v8 115792089237316195423570985008687907853269984665640564039457584007913129639936))
+(declare-const v9 Int)
+(assert (< v2 115792089237316195423570985008687907853269984665640564039457584007913129639936))
+(assert (= (+ v5 v4) v3))
+(assert (= v6 (ms 0 (mod v0 115792089237316195423570985008687907853269984665640564039457584007913129639936))))
+(assert (= v7 (mod v0 115792089237316195423570985008687907853269984665640564039457584007913129639936)))
+(assert (= v8 (sw v6)))
+(assert (<= v2 v8))
+(assert (not (= (+ (+ v5 (ite (< (mod v0 115792089237316195423570985008687907853269984665640564039457584007913129639936) 1461501637330902918203684832716283019655932542976) (- (mod (ite (>= v8 v2) (- v8 v2) 0) 115792089237316195423570985008687907853269984665640564039457584007913129639936) v8) v9)) v4) v3)))
+(assert (=> (and (< 0 1) (< (mod v0 115792089237316195423570985008687907853269984665640564039457584007913129639936) 1461501637330902918203684832716283019655932542976)) (>= v6 1)))
+(assert (>= v5 (ite (< v7 1461501637330902918203684832716283019655932542976) v8 0)))
+(check-sat)
+(get-value (v0 v1 v2 v3 v4 v5 v7 v8))
+-/
+#guard_msgs (info, drop warning) in
+open Ratsol.Ghost in
+example (hinj : MappingSlotsInjective 1) (σ : Storage) (caller : AccountAddress) (value : Nat)
+    (deposited withdrawn : Int) (amount : Nat) (hamount : amount < 2 ^ 256)
+    (hinvariant : (mappingSum (slotWord σ) 0 : Int) + withdrawn = deposited)
+    (h : amount ≤ slotWord σ (entryOf caller)) :
+    (mappingSum (slotWord ({ (default : Account .Yul) with storage := σ }.updateStorage
+        (entryOf caller) (.ofNat (slotWord σ (entryOf caller) - amount))).storage) 0 : Int)
+      + withdrawn = deposited := by
+  smt_query [deposited withdrawn] amount
+  sorry
+
 -- a query reads back from its JSON
 open Ratsol.VC.Smt in
 #guard
   let q : Query := Query.mk "(check-sat)\n" "v0" none [some "v1", none]
     [(.slot 2, "v2"), (.entry 0 ["v3"], "v4"), (.entry 1 ["v6", "v7"], "v8")] ["v5"]
+    [some "v9", none] [(0, "v10")]
   Query.fromJson? q.toJson == .ok q
 
 -- a mapping entry has a key

@@ -26,7 +26,8 @@ storage with a slot the replay cannot name leaves it unknown. Then, for every mu
 model cvc5 gave for a query of one of its open goals (`Ratsol.VC.Smt.query`) is read into a call
 (`Ratsol.Verify.counterexample`), and the replay must confirm it too. Last, a model's entry of a
 mapping inside a mapping must be read as the entry of the inner mapping at the slot keccak256 gives
-for it.
+for it, and a model's sum over a mapping larger than the entries it reads must be made up with
+entries for addresses the call does not use.
 
 Each specification is read from its snapshot, `test/RatsolTest/<Contract>/<Contract>.spec`, and
 checked against the contract's interface, so run this from the root of ratsol-lean. Exits non-zero
@@ -122,6 +123,15 @@ def main : IO UInt32 := do
   let withdrawals ← checkedText "Vault" (vaultWithGhosts true) RatsolTest.Vault.handWritten
   let withdrawalsNoUpdate ← checkedText "Vault" (vaultWithGhosts false)
     RatsolTest.Vault.handWritten
+  -- Vault's specification with the ghost variables, without the update of `withdrawn`, and the
+  -- constants of the query of its open goal in `withdraw`
+  let vaultLines := (← IO.FS.readFile "test/RatsolTest/VC/Invariants/Vault.spec").splitOn "\n"
+  let vaultNoUpdate ← checkedText "Vault"
+    ("\n".intercalate (vaultLines.filter fun l => (l.splitOn "update withdrawn").length == 1))
+    RatsolTest.Vault.handWritten
+  let vaultNoUpdateQuery : Ratsol.VC.Smt.Query :=
+    .mk "" "v0" "v1" [some "v2"] [(.entry 0 ["v7"], "v8"), (.entry 0 ["v11"], "v12")] ["v9"]
+      [some "v3", some "v4"] [(0, "v5")]
   -- OwnerBuggy has no access check: bob sets the owner although alice is the owner.
   let ownerCx : Counterexample :=
     { caller := addr bob, value := .ofNat 0, args := [bob], storage := [(.slot 0, alice)] }
@@ -204,34 +214,51 @@ def main : IO UInt32 := do
   let max := 2 ^ 256 - 1
   let solved : List Case := [
     ⟨"OwnerBuggy setOwner, solver", ownerBuggyCode, owner, "setOwner(address)",
-      model (.mk "" "v0" "v1" [some "v2"] [(.slot 0, "v3")] [])
+      model (.mk "" "v0" "v1" [some "v2"] [(.slot 0, "v3")] [] [] [])
         [("v0", 0), ("v1", 0), ("v2", 0), ("v3", 1)],
       "violated: not reverted"⟩,
     ⟨"VaultBuggy withdraw, solver", vaultBuggyCode, vault, "withdraw(uint256)",
-      model (.mk "" "v0" "v1" [some "v2"] [(.entry 0 ["v4"], "v5")] [])
+      model (.mk "" "v0" "v1" [some "v2"] [(.entry 0 ["v4"], "v5")] [] [] [])
         [("v0", 0), ("v1", 0), ("v2", 1), ("v4", 0), ("v5", 0)],
       "violated: not reverted"⟩,
     ⟨"VaultUncheckedDeposit deposit, solver", vaultUncheckedDepositCode, vault, "deposit()",
-      model (.mk "" "v0" "v1" [] [(.entry 0 ["v3"], "v4")] [])
+      model (.mk "" "v0" "v1" [] [(.entry 0 ["v3"], "v4")] [] [] [])
         [("v0", 0), ("v1", max), ("v3", 0), ("v4", 1)],
       "violated: not reverted"⟩,
     ⟨"TallyBuggy add, solver", tallyBuggyCode, tally, "add(uint256)",
       model (.mk "" "v0" "v1" [some "v2"]
           [(.entry 0 ["v4"], "v5"), (.slot 1, "v6"), (.slot 2, "v7"), (.entry 0 ["v10"], "v11")]
-          ["v8"])
+          ["v8"] [] [])
         [("v0", 0), ("v1", 0), ("v2", 1), ("v4", 0), ("v5", 0), ("v6", 0), ("v7", 0),
           ("v10", 2 ^ 160), ("v11", 0), ("v8", 2 ^ 160)],
       "violated: ensures fails"⟩,
     ⟨"TokenBuggy transfer, solver", tokenBuggyCode, token, "transfer(address,uint256)",
       model (.mk "" "v0" "v1" [some "v2", some "v3"]
-          [(.entry 0 ["v5"], "v6"), (.entry 0 ["v8"], "v9"), (.entry 0 ["v12"], "v13")] ["v10"])
+          [(.entry 0 ["v5"], "v6"), (.entry 0 ["v8"], "v9"), (.entry 0 ["v12"], "v13")] ["v10"]
+          [] [])
         [("v0", 0), ("v1", 0), ("v2", 0), ("v3", 1), ("v5", 0), ("v6", 1), ("v8", 0),
           ("v9", 1), ("v12", 2 ^ 160), ("v13", 0), ("v10", 2 ^ 160)],
       "violated: ensures fails"⟩,
     ⟨"RangeBuggy include, solver", rangeBuggyCode, range, "include(uint128)",
-      model (.mk "" "v0" "v1" [some "v2"] [(.slot 0, "v3"), (.slot 1, "v4")] [])
+      model (.mk "" "v0" "v1" [some "v2"] [(.slot 0, "v3"), (.slot 1, "v4")] [] [] [])
         [("v0", 0), ("v1", 0), ("v2", 0), ("v3", 2 ^ 128), ("v4", 0)],
-      "violated: ensures fails"⟩]
+      "violated: ensures fails"⟩,
+    -- Vault without the update of `withdrawn`, against the correct contract: the model gives the
+    -- ghost variables and the sum before the call, and `ensures` has a `forall` that cannot be
+    -- decided, but the invariant is false after the call
+    ⟨"Vault withdraw without the update, solver", vaultCode, vaultNoUpdate, "withdraw(uint256)",
+      model vaultNoUpdateQuery
+        [("v0", 0), ("v1", 0), ("v2", 1), ("v3", 1), ("v4", 0), ("v5", 1), ("v7", 0), ("v8", 1),
+          ("v11", 1), ("v12", 0), ("v9", 1)],
+      "violated: invariant broken"⟩,
+    -- the same with 3 deposited and a sum of 3 before the call: 2 more than the entry it reads, for
+    -- another address
+    ⟨"Vault withdraw without the update, solver, sum made up", vaultCode, vaultNoUpdate,
+      "withdraw(uint256)",
+      model vaultNoUpdateQuery
+        [("v0", 0), ("v1", 0), ("v2", 1), ("v3", 3), ("v4", 0), ("v5", 3), ("v7", 0), ("v8", 1),
+          ("v11", 1), ("v12", 0), ("v9", 1)],
+      "violated: invariant broken"⟩]
   let cases := cases ++ solved
   let mut failures := 0
   for k in cases do
@@ -239,7 +266,7 @@ def main : IO UInt32 := do
   IO.println s!"{cases.length - failures}/{cases.length} replays as expected"
   -- `m[5][6] = 9` for the mapping `m` at slot 0: the entry for 6 of the mapping at the slot of
   -- `m[5]`, with 5 a value for `forall` to try
-  let nested := model (.mk "" "v0" "v1" [] [(.entry 0 ["v2", "v3"], "v4")] [])
+  let nested := model (.mk "" "v0" "v1" [] [(.entry 0 ["v2", "v3"], "v4")] [] [] [])
     [("v2", 5), ("v3", 6), ("v4", 9)]
   let inner := Ratsol.Layout.mappingSlot (.ofNat 0) (.ofNat 5)
   let nestedOk := nested.witnesses == [5] &&
@@ -247,7 +274,14 @@ def main : IO UInt32 := do
       [(Ratsol.Layout.mappingSlot inner (.ofNat 6), 9)] &&
     Ratsol.Verify.innerSlot 0 [5] == inner.toNat
   IO.println s!"{if nestedOk then "PASS" else "FAIL"} a nested mapping's entry, from a model"
-  return if failures == 0 && nestedOk then 0 else 1
+  -- a sum of 3 over entries of 1: an entry of 2 for the largest address the call does not use
+  let madeUp := model vaultNoUpdateQuery
+    [("v0", 0), ("v2", 1), ("v3", 3), ("v5", 3), ("v7", 0), ("v8", 1), ("v11", 1), ("v12", 0),
+      ("v9", 1)]
+  let madeUpOk := madeUp.ghosts == [3, 0] &&
+    madeUp.storage == [(.entry 0 0, 1), (.entry 0 1, 0), (.entry 0 (2 ^ 160 - 1), 2)]
+  IO.println s!"{if madeUpOk then "PASS" else "FAIL"} a sum made up with another address's entry"
+  return if failures == 0 && nestedOk && madeUpOk then 0 else 1
 
 end RatsolTest.Replay.Main
 

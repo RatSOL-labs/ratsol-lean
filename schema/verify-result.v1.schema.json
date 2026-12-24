@@ -201,7 +201,7 @@
     },
     "counterexample": {
       "type": "object",
-      "required": ["requirement", "violation", "caller", "value", "args", "storage", "witnesses", "revertData"],
+      "required": ["requirement", "violation", "caller", "value", "args", "storage", "witnesses", "revertData", "ghosts"],
       "additionalProperties": false,
       "properties": {
         "requirement": {
@@ -278,6 +278,23 @@
         "revertData": {
           "description": "The revert data, if the call reverted, in lowercase hexadecimal with 0x.",
           "oneOf": [{ "type": "null" }, { "type": "string", "pattern": "^0x([0-9a-f]{2})*$" }]
+        },
+        "ghosts": {
+          "description": "The ghost variables' values before the call, in the order they are declared; empty for a specification without ghost variables.",
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["name", "value"],
+            "additionalProperties": false,
+            "properties": {
+              "name": { "type": "string" },
+              "value": {
+                "description": "An integer in decimal, as a string.",
+                "type": "string",
+                "pattern": "^(0|-?[1-9][0-9]*)$"
+              }
+            }
+          }
         }
       }
     },
