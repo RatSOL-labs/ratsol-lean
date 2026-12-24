@@ -9,9 +9,10 @@ import Ratsol.Axioms
 # `vc_meets` on specifications with invariants
 
 The examples' specifications with an invariant each (`Invariants/<Example>.spec`): Token's balances
-add up to its total supply, Tally's counts to its total, Vault's balances are what was deposited and
-not withdrawn (two ghost variables), and Range keeps `low <= high`, which `include` assumed as a
-`requires` before. `vc_meets` proves that every function keeps its invariant, from the facts that
+add up to its total supply, Vault's balances are what was deposited and not withdrawn (two ghost
+variables), and Range keeps `low <= high`, which `include` assumed as a `requires` before. Tally's
+specification has its invariant, that the counts add up to the total, in ratsol-examples itself
+(`Tally/VC.lean`). `vc_meets` proves that every function keeps its invariant, from the facts that
 `vc_sum_facts` adds about the sums after each write. That the constructors establish the invariants
 is a separate statement (`Checked.initStatement`), not proved here.
 
@@ -31,12 +32,6 @@ theorem token_keeps_invariant :
   vc_meets
 
 set_option maxHeartbeats 4000000 in
-/-- Every function of Tally keeps `sum(counts) == total`. -/
-theorem tally_keeps_invariant :
-    Meets RatsolTest.Tally.interface RatsolTest.Tally.tallyCode (include_str "Invariants/Tally.spec") := by
-  vc_meets
-
-set_option maxHeartbeats 4000000 in
 /-- Every function of Vault keeps `sum(balances) + withdrawn == deposited`. -/
 theorem vault_keeps_invariant :
     Meets RatsolTest.Vault.interface RatsolTest.Vault.vaultCode (include_str "Invariants/Vault.spec") := by
@@ -49,7 +44,6 @@ theorem range_keeps_invariant :
   vc_meets
 
 #assert_proved token_keeps_invariant
-#assert_proved tally_keeps_invariant
 #assert_proved vault_keeps_invariant
 #assert_proved range_keeps_invariant
 
