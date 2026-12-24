@@ -148,7 +148,8 @@ def trustedDisproved : List String := [
     the replay as defined. The solver that proposed the call is not trusted.",
   "The Lean kernel, which checked Ratsol.Replay.replay_violated when ratsol-lean was built.",
   "keccak256 does not collide on the storage slots of the mapping keys a function's theorem names: \
-    the counterexample refutes the function's statement, and the theorem as long as this holds.",
+    the counterexample refutes the function's statement and the theorem as long as this holds (the \
+    value of a sum over a mapping, as the replay computes it, relies on it too).",
   "Gas is not modelled: the call may need more gas than a transaction can give.",
   "solc's translation of the verified Yul into bytecode, optimizer included.",
   "That the Yul and the bytecode come from the same solc run, which ratsol-cli makes."]
