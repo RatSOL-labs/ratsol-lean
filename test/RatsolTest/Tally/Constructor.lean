@@ -1,4 +1,5 @@
 import RatsolTest.Tally.Code
+import RatsolTest.Tally.Spec
 import Ratsol
 
 /-!
@@ -14,6 +15,10 @@ any caller and any `cap`: the deployment `Ratsol.Yul.deployStateWith` describes.
   else: every count and the total start at 0.
 - `tallyDeployValueReverts`: with any value, the deployment reverts (the constructor is not
   payable).
+- `tallyDeployEstablishes`: the deployment establishes the invariant of `Tally.spec`, that the counts
+  add up to the total: from the two theorems above, every count and the total start at 0. Like the
+  specification, it assumes `MappingSlotsInjective 3`: the sum reads every address's slot, and none
+  of them may be `cap`'s.
 
 `codesize()`, `datasize` and `dataoffset` read the numbers `tallyObjects` gives; that they are the
 ones `Ratsol.Yul.solcObjects` takes from `solc`'s bytecode is checked by the kernel
@@ -149,5 +154,33 @@ theorem tallyDeployValueReverts (caller : AccountAddress) (value cap : UInt256)
   vc_prove
 
 #assert_proved tallyDeployValueReverts
+
+open Ratsol.Layout Ratsol.Spec Ratsol.Ghost in
+/-- The deployment establishes the invariant of `Tally.spec`: the counts add up to the total. -/
+theorem tallyDeployEstablishes :
+    Establishes interface [.uint 256]
+      (fun caller value args => tallyDeploy caller value (.ofNat (args.getD 0 0))) tallySpec := by
+  establishes_goal
+  intro hinj caller value x hx σ hσ
+  -- a deployment with a value reverts, so it leaves no storage
+  have hv : value = ⟨0⟩ := by
+    by_contra hv
+    have h := tallyDeployValueReverts caller value (.ofNat x) hv
+    rw [callReverted_of_storageAfter hσ] at h
+    exact Bool.false_ne_true h
+  subst hv
+  have hw (k : UInt256) : slotWord σ k = if k = .ofNat 2 then (UInt256.ofNat x).toNat else 0 := by
+    rw [slotWord_of_slotAfter hσ (tallyDeployStorage caller _ k)]
+    split <;> rfl
+  -- no count is in slot 2, so every count is 0
+  have hsum : mappingSum (slotWord σ) 0 = 0 := mappingSum_eq_zero fun a ha => by
+    rw [entry, hw, ite_eq_right]
+    intro h
+    have := hinj.2 (.ofNat 0) (.ofNat a) (by decide) (by rw [toNat_ofNat_lt (by omega)]; exact ha)
+    rw [h] at this
+    exact absurd this (by decide)
+  rw [hsum, hw, ite_eq_right (by decide)]
+
+#assert_proved tallyDeployEstablishes
 
 end RatsolTest.Tally
