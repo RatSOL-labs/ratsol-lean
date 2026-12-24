@@ -10,6 +10,8 @@ any caller and any `start`: the deployment `Ratsol.Yul.deployStateWith` describe
 
 - `rangeDeployCode`: without value and with a `start` below `2 ^ 128`, the creation code returns
   exactly `solc`'s runtime bytecode (`rangeRuntimeBytes`), the code the account holds afterwards.
+- `rangeDeployStorage`: under the same conditions, the storage afterwards holds `start` in both
+  halves of slot 0 and the caller in slot 1, and nothing else.
 
 `codesize()`, `datasize` and `dataoffset` read the numbers `rangeObjects` gives; that they are the
 ones `Ratsol.Yul.solcObjects` takes from `solc`'s bytecode is checked by the kernel
@@ -180,5 +182,57 @@ theorem rangeDeployCode (caller : AccountAddress) (start : UInt256) (hs : start.
   exact readWithPadding_self _ (by rw [rangeRuntimeBytes_size]; decide)
 
 #assert_proved rangeDeployCode
+
+/-- The word the constructor writes to slot 0: `start` as `low` (bits 0 to 127) and as `high`
+    (bits 128 to 255). -/
+private theorem pack_start (start : UInt256) (hs : start.toNat < 2 ^ 128) :
+    start.lor ((start.shiftLeft (UInt256.ofNat 128)).land (UInt256.ofNat
+      115792089237316195423570985008687907852929702298719625575994209400481361428480))
+      = UInt256.ofNat (start.toNat * 2 ^ 128 + start.toNat) := by
+  obtain ⟨v, hv, rfl⟩ := Ratsol.UInt256.exists_ofNat start
+  rw [Ratsol.UInt256.toNat_ofNat, Nat.mod_eq_of_lt hv] at hs ⊢
+  have hb : v * 2 ^ 128 < 2 ^ 256 := by
+    have := Nat.mul_lt_mul_of_pos_right hs (Nat.two_pow_pos 128); simpa [← Nat.pow_add] using this
+  rw [Ratsol.UInt256.shiftLeft_ofNat, ite_eq_right (by decide), Ratsol.UInt256.land_ofNat,
+    Ratsol.UInt256.lor_ofNat, Nat.mod_eq_of_lt hv, Nat.shiftLeft_eq,
+    show (128 : Nat) % 2 ^ 256 = 128 from rfl, Nat.mod_eq_of_lt hb, Nat.mod_eq_of_lt hb,
+    show 115792089237316195423570985008687907852929702298719625575994209400481361428480 % 2 ^ 256
+      = (2 ^ 128 - 1) * 2 ^ 128 from rfl, Ratsol.VC.and_run, Nat.mul_div_cancel _ (Nat.two_pow_pos _),
+    Nat.mod_eq_of_lt hs, Nat.mod_eq_of_lt hb, Nat.or_comm,
+    Ratsol.VC.or_sep _ _ 128 (Nat.mul_mod_left _ _) hs]
+
+/-- The storage after the deployment: `start` in both halves of slot 0 (`low` and `high`), the
+    caller in slot 1 (`keeper`, with `frozen` clear), nothing else. -/
+theorem rangeDeployStorage (caller : AccountAddress) (start k : UInt256) (hs : start.toNat < 2 ^ 128) :
+    slotAfter k (rangeDeploy caller ⟨0⟩ start)
+      = some (if k = .ofNat 0 then .ofNat (start.toNat * 2 ^ 128 + start.toNat)
+        else if k = .ofNat 1 then .ofNat caller.val else ⟨0⟩) := by
+  simp only [slotAfter, storageAfter, rangeDeploy, deployStateWith, rangeObjects]
+  rw [rangeCreation.eq_def]
+  deploy_exec [rangeCreationBytes_size, mload_start, land_uint128_mask start hs, eq_refl_word]
+  -- `sstore(1, or(and(sload(1), not(sub(shl(160, 1), 1))), caller()))` on an empty slot 1
+  have hcaller : ∀ o : Option UInt256, o = none →
+      ((o.getD (UInt256.ofNat 0)).land (UInt256.ofNat
+        115792089237316195423570985007226406215939081747436879206741300988257197096960)).lor
+        (UInt256.ofNat caller.val) = UInt256.ofNat caller.val := by
+    rintro o rfl
+    simp only [Option.getD_none, Ratsol.UInt256.land_ofNat, Ratsol.UInt256.lor_ofNat, Nat.zero_mod,
+      Nat.zero_and, Nat.zero_or, Ratsol.UInt256.ofNat_mod]
+  rw [pack_start start hs,
+    Account.find?_updateStorage_of_ne _ _ (show UInt256.ofNat 1 ≠ UInt256.ofNat 0 by decide),
+    hcaller _ (by rfl), show (340282366920938463463374607431768211456 : Nat) = 2 ^ 128 from rfl]
+  by_cases h1 : k = .ofNat 1
+  · subst h1
+    rw [ite_eq_right (by decide), ite_eq_left rfl]
+    exact Account.getD_find?_updateStorage _ _ _
+  · rw [Account.find?_updateStorage_of_ne _ _ h1]
+    by_cases h0 : k = .ofNat 0
+    · subst h0
+      rw [ite_eq_left rfl]
+      exact Account.getD_find?_updateStorage _ _ _
+    · rw [ite_eq_right h0, ite_eq_right h1, Account.find?_updateStorage_of_ne _ _ h0]
+      rfl
+
+#assert_proved rangeDeployStorage
 
 end RatsolTest.Range
