@@ -63,19 +63,21 @@ def storageWords (cx : Replay.Counterexample) : List StorageWord :=
     | .slot n => { slot := n, word := w % 2 ^ 256 }
     | .entry m k => { slot := m, key := some k, word := w % 2 ^ 256 }
 
-/-- The half of the statement of `f` that a call breaks in the way `v`, as the report says it. -/
-def brokenHalf (f : FunSpec) : Replay.Violation → String
-  | .notReverted => VC.Half.describe f .reverts
-  | _ => VC.Half.describe f .succeeds
+/-- The half of the statement of `f` that a call breaks in the way `v`, as the report says it, in a
+    specification with an invariant if `inv`. -/
+def brokenHalf (f : FunSpec) (inv : Bool := false) : Replay.Violation → String
+  | .notReverted => VC.Half.describe f inv .reverts
+  | _ => VC.Half.describe f inv .succeeds
 
 /-- The counterexample the result reports for the call `cx` to `f`, which breaks its statement in
     the way `v`. Its witnesses are the values a `forall` was tried on (`Counterexample.candidates`)
     that it does not show otherwise, as the caller, an argument or a key in its storage. -/
-def reportCounterexample (f : FunSpec) (cx : Replay.Counterexample) (v : Replay.Violation) :
+def reportCounterexample (f : FunSpec) (cx : Replay.Counterexample) (v : Replay.Violation)
+    (inv : Bool := false) :
     Counterexample :=
   let storage := storageWords cx
   let shown := cx.caller.val :: cx.args ++ storage.filterMap (·.key)
-  { requirement := brokenHalf f v, violation := describeViolation f v, caller := cx.caller.val,
+  { requirement := brokenHalf f inv v, violation := describeViolation f v, caller := cx.caller.val,
     value := cx.value.toNat, args := (f.params.zip cx.args).map fun (p, x) => (p.name, p.type, x),
     storage, witnesses := (cx.candidates.filter (· ∉ shown)).eraseDups,
     revertData := match v with
@@ -108,7 +110,7 @@ def searchFunction (s : Solver) (workDir : System.FilePath) (filePrefix : String
     | .ok (some model) =>
       let cx := counterexample q model
       if let .violated v := Replay.replay code c f cx then
-        return .ok (some (reportCounterexample f cx v))
+        return .ok (some (reportCounterexample f cx v c.hasInvariant))
   return .ok none
 
 /-- `r` with the counterexamples `found` for its functions, of `n`, by signature: `DISPROVED` if

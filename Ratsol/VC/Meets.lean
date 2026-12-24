@@ -149,7 +149,8 @@ elab "meets_goals" : tactic => do
 
 /-- The names the proof of a function's statement gives the call's parts. -/
 def reservedNames : List String :=
-  ["σ", "caller", "value", "hvalue", "hinj", "hrequires", "hreverts_if", "hnot_reverts_if"]
+  ["σ", "caller", "value", "hvalue", "hinj", "hinvariant", "hrequires", "hreverts_if",
+    "hnot_reverts_if"]
 
 /-- The names of a function's arguments and of their bounds: the parameters' names, `h` before them
     for the bounds, or `argI`/`hargI` where those clash with the names of the other parts or of the
@@ -161,6 +162,14 @@ def argNames (f : FunSpec) : List (Name × Name) :=
       names.contains ("h" ++ x) || x.startsWith "vc_"
     if clash then (Name.mkSimple s!"arg{i}", Name.mkSimple s!"harg{i}")
     else (Name.mkSimple x, Name.mkSimple ("h" ++ x))
+
+/-- The names of the ghost variables' values before the call: the ghost variables' names, or
+    `ghostI` where those clash with the names of the call's parts, of the arguments and their
+    bounds, or of the branch conditions (`vc_0`, …). -/
+def ghostNames (c : Checked) (f : FunSpec) : List Name :=
+  let taken := reservedNames ++ (argNames f).flatMap fun (x, hx) => [x.toString, hx.toString]
+  (List.range c.ghosts.length).zip (c.ghosts.map (·.1)) |>.map fun (i, x) =>
+    if taken.contains x || x.startsWith "vc_" then Name.mkSimple s!"ghost{i}" else Name.mkSimple x
 
 set_option hygiene false in
 /-- One half of a function's statement, `p → q` about the call: introduces `p` as `h`, unfolds the
@@ -199,8 +208,17 @@ def proveFun (c : Checked) (f : FunSpec) (g : MVarId) : TacticM (List (Half × L
   if c.slotsHyp.isSome then evalTactic (← `(tactic| intro hinj))
   evalTactic (← `(tactic| intro σ caller value))
   evalTactic (← `(tactic| obtain ⟨value, hvalue, rfl⟩ := Ratsol.UInt256.exists_ofNat value))
+  for x in ghostNames c f do
+    evalTactic (← `(tactic| intro $(mkIdent x):ident))
   for (x, hx) in argNames f do
     evalTactic (← `(tactic| intro $(mkIdent x):ident $(mkIdent hx):ident))
+  -- the invariant before the call is an implication before `requires`, if there is one
+  if c.hasInvariant then
+    evalTactic (← `(tactic| intro hinvariant))
+    evalTactic (← `(tactic| try simp only [not_true_eq_false, not_false_eq_true, Int.toNat_natCast,
+      Ratsol.Spec.cond_eq_if, Ratsol.Layout.Field.get, Ratsol.Layout.bits] at hinvariant))
+    -- an invariant that simplifies to `False` closes the goal
+    if (← getGoals).isEmpty then return []
   -- `requires` is an implication before the two halves, unless the function has none
   if (← whnfR (← getMainTarget)).isArrow then
     evalTactic (← `(tactic| intro hrequires))
@@ -265,14 +283,16 @@ def tidyGoal (g : MVarId) : TacticM MVarId := do
     s.restore
     return g
 
-/-- What a half of the statement of `f` asks of the call, for the report. -/
-def Half.describe (f : FunSpec) : Half → String
+/-- What a half of the statement of `f` asks of the call, for the report, in a specification with
+    an invariant if `inv`. -/
+def Half.describe (f : FunSpec) (inv : Bool := false) : Half → String
   | .reverts => "when reverts_if holds, the call must revert"
   | .succeeds =>
     let ret := match f.returns with
       | some t => s!", return a value of type {t.name}"
       | none => ""
-    s!"when reverts_if does not hold, the call must end normally{ret} and ensures must hold"
+    let post := if inv then "ensures and the invariant must hold" else "ensures must hold"
+    s!"when reverts_if does not hold, the call must end normally{ret} and {post}"
 
 /-- What `vc_meets` could not prove about a function: the goals left open in each half of its
     statement, tidied, or the error its proof stopped with. -/
@@ -284,11 +304,14 @@ inductive Failure where
     try because the proof of an earlier one ran out of heartbeats. -/
 def openReport (code : Expr) (c : Checked) (fails : Array (FunSpec × Failure))
     (skipped : List FunSpec) : MessageData := Id.run do
+  let ghosts := if c.ghosts.isEmpty then "" else ", the ghost variables' values"
+  let inv := if c.hasInvariant then " the invariant before the call (hinvariant)," else ""
   let mut msg := m!"vc_meets: could not prove that {code} meets the specification of \
     {c.contract}.\n\nEach goal below is left open on one path through the code. Its hypotheses are \
-    the call (storage σ, caller, value, the arguments), the clause and the branch conditions on \
-    the path (vc_0, vc_1, …). `⊢ False` means that on this path the call does not do what the \
-    specification asks: if the hypotheses can all hold, they describe a counterexample."
+    the call (storage σ, caller, value{ghosts}, the arguments),{inv} the clause and the branch \
+    conditions on the path (vc_0, vc_1, …). `⊢ False` means that on this path the call does not \
+    do what the specification asks: if the hypotheses can all hold, they describe a \
+    counterexample."
   for (f, r) in fails do
     match r with
     | .error e => msg := msg ++ m!"\n\n{f.signature}: the proof stopped with an error:\n{e}"
@@ -296,7 +319,7 @@ def openReport (code : Expr) (c : Checked) (fails : Array (FunSpec × Failure))
       for (h, gs) in halves do
         if gs.isEmpty then continue
         let n := if gs.length == 1 then "1 goal" else s!"{gs.length} goals"
-        msg := msg ++ m!"\n\n{f.signature}: {h.describe f}; {n} left open:"
+        msg := msg ++ m!"\n\n{f.signature}: {h.describe f c.hasInvariant}; {n} left open:"
         for g in gs do
           msg := msg ++ m!"\n{MessageData.ofGoal g}"
   unless skipped.isEmpty do
@@ -307,7 +330,8 @@ def openReport (code : Expr) (c : Checked) (fails : Array (FunSpec × Failure))
 /-- The result of the proof of `f`, for `ratsol.vc.jsonReport`: `proved` if `failure` is `none`,
     `notTried` if `skipped`, `open` otherwise. Goals are printed in their own context, so this must
     run before the state they live in is restored. -/
-def functionJson (f : FunSpec) (failure : Option Failure) (skipped : Bool) : MetaM Json := do
+def functionJson (c : Checked) (f : FunSpec) (failure : Option Failure) (skipped : Bool) :
+    MetaM Json := do
   let (status, opens, error) ← match skipped, failure with
     | true, _ => pure ("notTried", [], Json.null)
     | false, none => pure ("proved", [], Json.null)
@@ -319,8 +343,8 @@ def functionJson (f : FunSpec) (failure : Option Failure) (skipped : Bool) : Met
         -- a goal that cannot be written, even for lack of heartbeats, has no query
         let queries ← gs.mapM fun g =>
           tryCatchRuntimeEx (return (← Smt.query g roles).toJson) fun _ => return Json.null
-        return Json.mkObj [("requirement", h.describe f), ("goals", Json.arr goals.toArray),
-          ("queries", Json.arr queries.toArray)]
+        return Json.mkObj [("requirement", h.describe f c.hasInvariant),
+          ("goals", Json.arr goals.toArray), ("queries", Json.arr queries.toArray)]
       pure ("open", opens, Json.null)
   return Json.mkObj [("ratsol", "function"), ("signature", f.signature), ("status", status),
     ("open", Json.arr opens.toArray), ("error", error)]
@@ -356,7 +380,7 @@ elab "vc_meets" : tactic => do
   -- printing the goals takes heartbeats, of which a proof that timed out has none left
   let results ← if ratsol.vc.jsonReport.get (← getOptions) then
       withCurrHeartbeats <| goals.mapM fun (f, _) =>
-        functionJson f ((fails.find? (·.1.signature == f.signature)).map (·.2))
+        functionJson c f ((fails.find? (·.1.signature == f.signature)).map (·.2))
           (skipped.any (·.signature == f.signature))
     else pure []
   unless fails.isEmpty do
