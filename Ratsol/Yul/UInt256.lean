@@ -212,6 +212,36 @@ EVMYulLean masks with `0xff`; here the mask is `% 256`. -/
     rw [val_ofNat, val_ofNat, val_ofNat, Nat.mod_eq_of_lt
       (Nat.lt_of_le_of_lt (Nat.mod_le _ _) (Nat.mod_lt _ (by decide)))]
 
+/-- `eq0` of a literal: whether its value is zero. -/
+theorem eq0_ofNat (c : Nat) : (UInt256.ofNat c).eq0 = decide (c % 2 ^ 256 = 0) := by
+  show decide ((UInt256.ofNat c).val = (0 : Fin UInt256.size)) = _
+  congr 1
+  apply propext
+  rw [Fin.ext_iff, val_ofNat]
+  exact Iff.rfl
+
+/-- `addmod(a, b, c)`: the sum is not reduced modulo `2 ^ 256` before `% c`; zero when `c = 0`. -/
+@[simp] theorem addMod_ofNat (a b c : Nat) :
+    (UInt256.ofNat a).addMod (UInt256.ofNat b) (UInt256.ofNat c)
+      = if c % 2 ^ 256 = 0 then UInt256.ofNat 0
+        else UInt256.ofNat ((a % 2 ^ 256 + b % 2 ^ 256) % (c % 2 ^ 256)) := by
+  unfold UInt256.addMod
+  rw [eq0_ofNat]
+  by_cases h : c % 2 ^ 256 = 0
+  · simp only [h, decide_true, ite_true]; rfl
+  · simp only [h, decide_false, ite_false, Bool.false_eq_true]; rfl
+
+/-- `mulmod(a, b, c)`: the product is not reduced modulo `2 ^ 256` before `% c`; zero when `c = 0`. -/
+@[simp] theorem mulMod_ofNat (a b c : Nat) :
+    (UInt256.ofNat a).mulMod (UInt256.ofNat b) (UInt256.ofNat c)
+      = if c % 2 ^ 256 = 0 then UInt256.ofNat 0
+        else UInt256.ofNat ((a % 2 ^ 256) * (b % 2 ^ 256) % (c % 2 ^ 256)) := by
+  unfold UInt256.mulMod
+  rw [eq0_ofNat]
+  by_cases h : c % 2 ^ 256 = 0
+  · simp only [h, decide_true, ite_true]; rfl
+  · simp only [h, decide_false, ite_false, Bool.false_eq_true]; rfl
+
 /-- EVMYulLean's square-and-multiply loop computes `a * c ^ n` modulo `2 ^ 256`. -/
 theorem powAux_val (a c : UInt256) (n : Nat) :
     (powAux a c n).val.val = a.val.val * c.val.val ^ n % 2 ^ 256 := by
@@ -314,5 +344,13 @@ example : (UInt256.ofNat 0).exp (UInt256.ofNat 0) = UInt256.ofNat 1 := by simp
 example : (UInt256.ofNat 2).exp (UInt256.ofNat 255) = UInt256.ofNat (2 ^ 255) := by simp
 example : (UInt256.ofNat 2).exp (UInt256.ofNat 256) = UInt256.ofNat 0 := by simp
 example : (UInt256.ofNat 3).exp (UInt256.ofNat 200) = UInt256.ofNat (3 ^ 200 % 2 ^ 256) := by simp
+example : (UInt256.ofNat 5).addMod (UInt256.ofNat 4) (UInt256.ofNat 7) = UInt256.ofNat 2 := by simp
+example : (UInt256.ofNat (2 ^ 256 - 1)).addMod (UInt256.ofNat 2) (UInt256.ofNat 7)
+    = UInt256.ofNat ((2 ^ 256 + 1) % 7) := by simp
+example : (UInt256.ofNat 5).addMod (UInt256.ofNat 4) (UInt256.ofNat 0) = UInt256.ofNat 0 := by simp
+example : (UInt256.ofNat 5).mulMod (UInt256.ofNat 4) (UInt256.ofNat 7) = UInt256.ofNat 6 := by simp
+example : (UInt256.ofNat (2 ^ 256 - 1)).mulMod (UInt256.ofNat (2 ^ 256 - 1)) (UInt256.ofNat 7)
+    = UInt256.ofNat ((2 ^ 256 - 1) * (2 ^ 256 - 1) % 7) := by simp
+example : (UInt256.ofNat 5).mulMod (UInt256.ofNat 4) (UInt256.ofNat 0) = UInt256.ofNat 0 := by simp
 
 end Ratsol.UInt256
