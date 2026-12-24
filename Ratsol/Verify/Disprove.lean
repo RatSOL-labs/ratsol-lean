@@ -51,8 +51,8 @@ def describeViolation (f : FunSpec) : Replay.Violation → String
       | none => "none"
     s!"reverts_if does not hold, but the call did not return a value of type {t}"
   | .ensuresFails => "reverts_if does not hold and the call returned, but ensures does not hold"
-  | .invariantBroken => "reverts_if does not hold and the call returned with ensures holding, but \
-      the invariant does not hold after it"
+  | .invariantBroken => "reverts_if does not hold and the call returned, but the invariant does not \
+      hold after it"
 
 /-- The storage of a counterexample as the result reports it: one word per place, the last one
     given, without the words that are 0. -/
