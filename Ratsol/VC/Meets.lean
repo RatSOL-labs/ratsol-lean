@@ -47,11 +47,22 @@ per function of the specification, for a program that reads Lean's messages (`le
 `notTried` (not attempted for lack of heartbeats). With each half's `goals` come its `queries`, one
 per goal: the goal as an SMT-LIB query whose models are candidate counterexamples
 (`Ratsol.VC.Smt.query`), or `null` if it could not be written.
+
+With the option `ratsol.vc.solver` set, `vc_meets` first tries to close each goal it leaves open
+with `vc_solver` (`Ratsol.VC.Solver`, which must be imported): an SMT solver whose proof is rebuilt
+in Lean and checked by the kernel. A goal it does not close stays open, with the reason, which the
+report gives after the goal (`solver: …`) and the JSON object in its half's `solver`, one per goal
+(absent without the option).
 -/
 
 register_option ratsol.vc.jsonReport : Bool := {
   defValue := false
   descr := "vc_meets also logs the result of each function of the specification as a JSON object"
+}
+
+register_option ratsol.vc.solver : Bool := {
+  defValue := false
+  descr := "vc_meets tries to close the goals it leaves open with vc_solver (Ratsol.VC.Solver)"
 }
 
 /-- Closes the main goal with an SMT solver whose proof is rebuilt in Lean, or fails with the
@@ -338,7 +349,9 @@ def Half.describe (f : FunSpec) (inv : Bool := false) : Half → String
 /-- What `vc_meets` could not prove about a function: the goals left open in each half of its
     statement, tidied, or the error its proof stopped with. -/
 inductive Failure where
-  | goals (halves : List (Half × List MVarId))
+  /-- For each half, the goals left open, each with why the solver did not close it, if it was
+      tried. -/
+  | goals (halves : List (Half × List (MVarId × Option String)))
   | error (e : MessageData)
 
 /-- The report of `vc_meets` on what it could not prove, by function, and on the functions it did not
@@ -361,8 +374,9 @@ def openReport (code : Expr) (c : Checked) (fails : Array (FunSpec × Failure))
         if gs.isEmpty then continue
         let n := if gs.length == 1 then "1 goal" else s!"{gs.length} goals"
         msg := msg ++ m!"\n\n{f.signature}: {h.describe f c.hasInvariant}; {n} left open:"
-        for g in gs do
+        for (g, note) in gs do
           msg := msg ++ m!"\n{MessageData.ofGoal g}"
+          if let some n := note then msg := msg ++ m!"\nsolver: {n}"
   unless skipped.isEmpty do
     msg := msg ++ m!"\n\nNot tried, for lack of heartbeats (see `maxHeartbeats`): \
       {", ".intercalate (skipped.map (·.signature))}."
@@ -380,15 +394,36 @@ def functionJson (c : Checked) (f : FunSpec) (failure : Option Failure) (skipped
     | false, some (.goals halves) => do
       let roles : Smt.Roles := { args := (argNames f).map (·.1), ghosts := ghostNames c f }
       let opens ← (halves.filter (!·.2.isEmpty)).mapM fun (h, gs) => do
-        let goals ← gs.mapM fun g => return Json.str (toString (← ppGoal g))
+        let goals ← gs.mapM fun (g, _) => return Json.str (toString (← ppGoal g))
         -- a goal that cannot be written, even for lack of heartbeats, has no query
-        let queries ← gs.mapM fun g =>
+        let queries ← gs.mapM fun (g, _) =>
           tryCatchRuntimeEx (return (← Smt.query g roles).toJson) fun _ => return Json.null
-        return Json.mkObj [("requirement", h.describe f c.hasInvariant),
-          ("goals", Json.arr goals.toArray), ("queries", Json.arr queries.toArray)]
+        let solver := if gs.all (·.2.isNone) then [] else
+          [("solver", Json.arr (gs.map fun (_, note) => match note with
+            | some n => Json.str n
+            | none => Json.null).toArray)]
+        return Json.mkObj ([("requirement", Json.str (h.describe f c.hasInvariant)),
+          ("goals", Json.arr goals.toArray), ("queries", Json.arr queries.toArray)] ++ solver)
       pure ("open", opens, Json.null)
   return Json.mkObj [("ratsol", "function"), ("signature", f.signature), ("status", status),
     ("open", Json.arr opens.toArray), ("error", error)]
+
+/-- Tries `vc_solver` on `g`: `none` if it closes `g`, otherwise `g` with why it did not. A missing
+    `Ratsol.VC.Solver` is a reason too. -/
+def trySolver (g : MVarId) : TacticM (Option (MVarId × Option String)) := do
+  let s ← saveState
+  try
+    setGoals [g]
+    evalTactic (← `(tactic| vc_solver))
+    unless (← getGoals).isEmpty do throwError "vc_solver left goals"
+    return none
+  catch e =>
+    s.restore
+    let why ← e.toMessageData.toString
+    let why := if (why.splitOn "has not been implemented").length > 1 then
+        "the solver is not available (Ratsol.VC.Solver is not imported)"
+      else why
+    return some (g, some why)
 
 /-- Proves `Meets interface code text` by symbolic execution: `meets_goals`, then each function's
     statement by `vc_loop`, half by half. If goals are left open, fails with a report that names,
@@ -411,7 +446,10 @@ elab "vc_meets" : tactic => do
     let (r, runtime) ← tryCatchRuntimeEx
       (do
         let halves ← proveFun c f m
-        let halves ← halves.mapM fun (h, gs) => return (h, ← gs.mapM tidyGoal)
+        let solver := ratsol.vc.solver.get (← getOptions)
+        let halves ← halves.mapM fun (h, gs) => do
+          let gs ← if solver then gs.filterMapM trySolver else pure (gs.map (·, none))
+          return (h, ← gs.mapM fun (g, note) => return (← tidyGoal g, note))
         return (Failure.goals halves, false))
       (fun e => return (.error e.toMessageData, e.isMaxHeartbeat))
     outOfTime := runtime

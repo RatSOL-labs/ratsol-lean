@@ -1,4 +1,5 @@
 import Ratsol.VC.Solver
+import Ratsol.Yul.Elab
 import Ratsol.Axioms
 
 /-!
@@ -7,6 +8,12 @@ import Ratsol.Axioms
 `vc_solver` closes goals that `vc_loop` leaves open by asking cvc5 through lean-smt, whose proof is
 rebuilt in Lean and checked by the kernel. Here:
 
+- a contract written by hand, `Square`, whose function returns its `uint128` argument, with a
+  specification that asks `result * result <= type(uint256).max`: a product of two unknowns, which
+  `vc_omega` does not reason about. `vc_meets` alone leaves the goal open; with the option
+  `ratsol.vc.solver`, it proves the specification (`square_meets`), with the standard axioms only.
+  On a false specification (`type(uint128).max`), the report gives the solver's reason after the
+  goal;
 - goals in the form `vc_meets` leaves them: a product of storage words, a mapping entry under the
   collision freedom hypothesis with addresses as keys, and the words of two such entries;
 - goals it does not close, each with its reason: a false goal (a model), and two goals whose proof
@@ -19,6 +26,66 @@ hand needs `--load-dynlib` with it.
 namespace RatsolTest.VC.Solver
 
 open EvmYul Ratsol.Spec Ratsol.Layout
+
+/-- A runtime object written by hand: `square(uint128)` (selector 7) returns its argument, and reverts
+    on a value or an argument wider than 128 bits. -/
+def squareYul : String := "object \"Square\" {
+  code { }
+  object \"Square_deployed\" {
+    code {
+      mstore(64, 128)
+      switch shr(224, calldataload(0))
+      case 7 {
+        if callvalue() { revert(0, 0) }
+        let x := calldataload(4)
+        if gt(x, 0xffffffffffffffffffffffffffffffff) { revert(0, 0) }
+        mstore(128, x)
+        return(128, 32)
+      }
+      default { revert(0, 0) }
+    }
+  }
+}"
+
+def squareCode : EvmYul.Yul.Ast.YulContract := yul_runtime% squareYul
+
+def squareIface : Interface := ⟨"Square", [], [("square(uint128)", 7)]⟩
+
+def squareSpec : String := "spec Square {
+  function square(uint128 x) returns (uint256) {
+    reverts_if msg.value != 0;
+    ensures result * result <= type(uint256).max;
+  }
+}"
+
+-- without the solver, the product is left open
+/--
+error: vc_meets: could not prove that squareCode meets the specification of Square.
+-/
+#guard_msgs (substring := true) in
+example : Meets squareIface squareCode squareSpec := by
+  vc_meets
+
+-- with the solver, the specification is proved
+set_option ratsol.vc.solver true in
+theorem square_meets : Meets squareIface squareCode squareSpec := by
+  vc_meets
+
+#assert_proved square_meets
+
+-- a false specification: the goal stays open, and the report says the solver found a model
+/--
+solver: the solver found a model of the hypotheses and the negated goal
+-/
+#guard_msgs (substring := true) in
+set_option ratsol.vc.solver true in
+example : Meets squareIface squareCode "spec Square {
+  function square(uint128 x) returns (uint256) {
+    reverts_if msg.value != 0;
+    ensures result * result <= type(uint128).max;
+  }
+}" := by
+  vc_meets
 
 -- a product of storage words
 theorem word_product (σ : Storage)

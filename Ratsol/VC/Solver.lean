@@ -11,6 +11,9 @@ solver finds its negation unsatisfiable, lean-smt rebuilds the solver's proof as
 the kernel checks like any other. Nothing the solver says is trusted: a proof that does not check is
 an error, and a proof that leaves steps open does not close the goal.
 
+`vc_meets` runs it on each goal it leaves open when the option `ratsol.vc.solver` is set and this
+module is imported. Without the module, `vc_meets` reports that the solver is not available.
+
 lean-smt reads first-order goals on numbers (`Nat`, `Int`), propositions and functions on them. A
 goal about a call is put in that form first, by steps that only make it stronger, so that a proof
 of the new goal proves the old one:
