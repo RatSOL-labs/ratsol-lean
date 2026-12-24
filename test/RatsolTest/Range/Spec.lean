@@ -8,11 +8,13 @@ import Ratsol.Tactic.KernelRfl
 `Range.spec` is a snapshot of `spec/Range.spec` in ratsol-examples. Its state variables are packed:
 `low` and `high` share slot 0, `keeper` and `frozen` slot 1, and the specification reads each as its
 field (`Ratsol.Layout.Field.get`). The kernel checks that its translation is exactly the statements
-written out below (`rangeSpec_translate`):
+written out below (`rangeSpec_translate`). Each assumes the specification's invariant, that the range
+is not empty (`Ordered`: `low ≤ high`), before the call, and asks for it again after a call that does
+not revert:
 
-- `includeStatement`: for a storage with `low ≤ high` (the specification's `requires`), `include(x)`
-  reverts exactly when `msg.value ≠ 0` or `frozen`; otherwise `low` becomes `x < low ? x : low`,
-  `high` becomes `x > high ? x : high`, and `keeper` and `frozen` are kept;
+- `includeStatement`: `include(x)` reverts exactly when `msg.value ≠ 0` or `frozen`; otherwise `low`
+  becomes `x < low ? x : low`, `high` becomes `x > high ? x : high`, and `keeper` and `frozen` are
+  kept;
 - `setFrozenStatement`: `setFrozen(f)` reverts exactly when `msg.value ≠ 0` or the caller is not the
   keeper; otherwise `frozen` becomes `f` and the other fields are kept;
 - `getterStatement`: each getter reverts exactly when `msg.value ≠ 0`, and otherwise returns its
@@ -20,11 +22,13 @@ written out below (`rangeSpec_translate`):
   0.
 
 `rangeCode` meets the specification by symbolic execution (`range_meets`, in `VC.lean`). Range has
-no mapping, so no statement assumes anything about keccak256. The `requires` of `include` is needed:
-from a storage with `high < x < low`, the contract's assert fails (`includeBrokenRangePanics`).
+no mapping, so no statement assumes anything about keccak256. `include` needs the invariant before
+the call: from a storage with `high < x < low`, the contract's assert fails
+(`includeBrokenRangePanics`).
 
 Control: `rangeBuggy_fails` proves that `RangeBuggy`, which sets `high` whenever `low ≤ x`, does not
-meet the same specification: an `x` inside the range shrinks it (`mutantIncludeInsideShrinks`).
+meet the same specification: an `x` inside the range shrinks it (`mutantIncludeInsideShrinks`), from
+a storage that meets the invariant.
 -/
 
 namespace RatsolTest.Range
@@ -47,6 +51,9 @@ abbrev keeperIn (σ : Storage) : Nat := keeperField.get (slotWord σ (.ofNat 1))
 /-- The `frozen` byte in storage `σ`; `frozen` is true when it is not 0. -/
 abbrev frozenIn (σ : Storage) : Nat := frozenField.get (slotWord σ (.ofNat 1))
 
+/-- The invariant: the range is not empty, in the integers. -/
+abbrev Ordered (σ : Storage) : Prop := (lowIn σ : Int) ≤ highIn σ
+
 /-- Every field is as before. -/
 abbrev Unchanged (σ σ' : Storage) : Prop :=
   (((lowIn σ' : Int) = lowIn σ ∧ (highIn σ' : Int) = highIn σ) ∧ (keeperIn σ' : Int) = keeperIn σ) ∧
@@ -55,35 +62,37 @@ abbrev Unchanged (σ σ' : Storage) : Prop :=
 /-- What the specification asks of `include(uint128)`. -/
 def includeStatement (code : YulContract) : Prop :=
   ∀ (σ : Storage) (caller : AccountAddress) (value : UInt256) (x : Nat), x < 2 ^ 128 →
-    (lowIn σ : Int) ≤ highIn σ →
+    Ordered σ →
     let r := call code σ caller value selInclude [x]
     ((value.toNat : Int) ≠ 0 ∨ (frozenIn σ : Int) ≠ 0 → callReverted r = true) ∧
     (¬((value.toNat : Int) ≠ 0 ∨ (frozenIn σ : Int) ≠ 0) →
       ∃ σ', storageAfter r = some σ' ∧
-        (lowIn σ' : Int) = Ratsol.Spec.cond ((x : Int) < lowIn σ) x (lowIn σ) ∧
-        (highIn σ' : Int) = Ratsol.Spec.cond ((highIn σ : Int) < x) x (highIn σ) ∧
-        (keeperIn σ' : Int) = keeperIn σ ∧ ((frozenIn σ' : Int) ≠ 0 ↔ (frozenIn σ : Int) ≠ 0))
+        (((lowIn σ' : Int) = Ratsol.Spec.cond ((x : Int) < lowIn σ) x (lowIn σ) ∧
+          (highIn σ' : Int) = Ratsol.Spec.cond ((highIn σ : Int) < x) x (highIn σ) ∧
+          (keeperIn σ' : Int) = keeperIn σ ∧ ((frozenIn σ' : Int) ≠ 0 ↔ (frozenIn σ : Int) ≠ 0)) ∧
+          Ordered σ'))
 
 /-- What the specification asks of `setFrozen(bool)`. -/
 def setFrozenStatement (code : YulContract) : Prop :=
-  ∀ (σ : Storage) (caller : AccountAddress) (value : UInt256) (f : Nat), f < 2 →
+  ∀ (σ : Storage) (caller : AccountAddress) (value : UInt256) (f : Nat), f < 2 → Ordered σ →
     let r := call code σ caller value selSetFrozen [f]
     ((value.toNat : Int) ≠ 0 ∨ (caller.val : Int) ≠ keeperIn σ → callReverted r = true) ∧
     (¬((value.toNat : Int) ≠ 0 ∨ (caller.val : Int) ≠ keeperIn σ) →
       ∃ σ', storageAfter r = some σ' ∧
-        ((frozenIn σ' : Int) ≠ 0 ↔ (f : Int) ≠ 0) ∧
-        ((lowIn σ' : Int) = lowIn σ ∧ (highIn σ' : Int) = highIn σ) ∧ (keeperIn σ' : Int) = keeperIn σ)
+        ((((frozenIn σ' : Int) ≠ 0 ↔ (f : Int) ≠ 0) ∧
+          ((lowIn σ' : Int) = lowIn σ ∧ (highIn σ' : Int) = highIn σ) ∧ (keeperIn σ' : Int) = keeperIn σ) ∧
+          Ordered σ'))
 
 /-- What the specification asks of a getter with selector `sel` whose result, below `bound`, is
 related to the storage after the call by `ok`. -/
 def getterStatement (code : YulContract) (sel bound : Nat) (ok : Nat → Storage → Prop) : Prop :=
-  ∀ (σ : Storage) (caller : AccountAddress) (value : UInt256),
+  ∀ (σ : Storage) (caller : AccountAddress) (value : UInt256), Ordered σ →
     let r := call code σ caller value sel []
     ((value.toNat : Int) ≠ 0 → callReverted r = true) ∧
     (¬(value.toNat : Int) ≠ 0 →
       ∃ σ', storageAfter r = some σ' ∧
         ∃ res, res < bound ∧ returnData r = some (UInt256.ofNat res).toByteArray ∧
-          ok res σ' ∧ Unchanged σ σ')
+          ((ok res σ' ∧ Unchanged σ σ') ∧ Ordered σ'))
 
 /-- The translation of the specification is exactly the six statements above, for any code. -/
 theorem rangeSpec_translate (code : YulContract) :
@@ -104,8 +113,8 @@ theorem field_after {r : Outcome} {σ' : Storage} (hσ' : storageAfter r = some 
   simpa using hv
 
 set_option maxRecDepth 100000 in
-/-- `RangeBuggy` does not: with `low = 0` and `high = 2`, `include(1)` should keep `high` at 2 but sets
-it to 1. -/
+/-- `RangeBuggy` does not: with `low = 0` and `high = 2`, which meets the invariant, `include(1)`
+should keep `high` at 2 but sets it to 1. -/
 theorem rangeBuggy_fails : ¬ Meets interface rangeBuggyCode rangeSpec := by
   refine not_meets_of_translate (rangeSpec_translate rangeBuggyCode)
     (t := ("include(uint128)", includeStatement rangeBuggyCode)) (by simp) fun h => ?_
@@ -117,7 +126,7 @@ theorem rangeBuggy_fails : ¬ Meets interface rangeBuggyCode rangeSpec := by
   have hfz : frozenField.get (word σ 1) = 0 := by rw [h1]; decide
   obtain ⟨hm, -⟩ := mutantIncludeInsideShrinks σ 0 1 (by decide) hfz (by omega) (by omega)
   obtain ⟨w, hw, -⟩ := Option.map_eq_some_iff.1 hm
-  obtain ⟨σ', hσ', -, hhi, -⟩ := (h σ 0 ⟨0⟩ 1 (by decide) (by
+  obtain ⟨σ', hσ', ⟨-, hhi, -⟩, -⟩ := (h σ 0 ⟨0⟩ 1 (by decide) (by
     show ((lowField.get (word σ 0) : Nat) : Int) ≤ ((highField.get (word σ 0) : Nat) : Int)
     omega)).2 (by
       rintro (h | h)

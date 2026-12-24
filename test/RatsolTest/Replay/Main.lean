@@ -153,7 +153,8 @@ def main : IO UInt32 := do
   let transferCx : Counterexample :=
     { caller := addr alice, value := .ofNat 0, args := [alice, 3],
       storage := [(.entry 0 alice, 10), (.slot 1, 10)] }
-  -- RangeBuggy narrows the range: include(5) on [2, 8] sets high to 5.
+  -- RangeBuggy narrows the range: include(5) on [2, 8] sets high to 5. The range is not empty, so
+  -- the invariant holds before the call.
   let includeCx : Counterexample :=
     { caller := addr alice, value := .ofNat 0, args := [5],
       storage := [(.slot 0, 2 + 8 * 2 ^ 128)] }
@@ -183,7 +184,7 @@ def main : IO UInt32 := do
     -- an argument that is not an address
     ⟨"OwnerBuggy setOwner, dirty address", ownerBuggyCode, owner, "setOwner(address)",
       { ownerCx with args := [2 ^ 160] }, "not a call"⟩,
-    -- `requires low <= high` does not hold on [8, 2]
+    -- the invariant `low <= high` does not hold on [8, 2]
     ⟨"RangeBuggy include, low > high", rangeBuggyCode, range, "include(uint128)",
       { includeCx with storage := [(.slot 0, 8 + 2 * 2 ^ 128)] }, "not a call"⟩,
     -- a call that reverts as it should, on a mutant
@@ -248,9 +249,10 @@ def main : IO UInt32 := do
         [("v0", 0), ("v1", 0), ("v2", 0), ("v3", 1), ("v4", 1), ("v5", 1), ("v7", 0), ("v8", 1),
           ("v10", 0), ("v11", 1), ("v14", 1), ("v15", 0), ("v12", 1)],
       "violated: ensures fails"⟩,
+    -- the invariant holds before the call: low is 0 and high is 2^128 - 1, and x = 1 is inside
     ⟨"RangeBuggy include, solver", rangeBuggyCode, range, "include(uint128)",
       model (.mk "" "v0" "v1" [some "v2"] [(.slot 0, "v3"), (.slot 1, "v4")] [] [] [])
-        [("v0", 0), ("v1", 0), ("v2", 0), ("v3", 2 ^ 128), ("v4", 0)],
+        [("v0", 0), ("v1", 0), ("v2", 1), ("v3", (2 ^ 128 - 1) * 2 ^ 128), ("v4", 0)],
       "violated: ensures fails"⟩,
     -- Vault without the update of `withdrawn`, against the correct contract: the model gives the
     -- ghost variables and the sum before the call, and `ensures` has a `forall` that cannot be
