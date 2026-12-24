@@ -68,5 +68,6 @@ def hostile : Prepared :=
 -- the proof may close open goals with the solver
 #guard ((source hostile 1).splitOn "import Ratsol.VC.Solver\n").length == 2
 #guard ((source hostile 1).splitOn "set_option ratsol.vc.solver true in\n").length == 2
+#guard ((source hostile 1).splitOn "set_option Elab.async false in\ntheorem contractMeets").length == 2
 
 end RatsolTest.Verify.Source

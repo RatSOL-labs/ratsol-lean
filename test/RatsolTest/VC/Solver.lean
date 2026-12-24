@@ -1,6 +1,8 @@
 import Ratsol.VC.Solver
 import Ratsol.Yul.Elab
 import Ratsol.Axioms
+import RatsolTest.Token.Spec
+import RatsolTest.Range.Spec
 
 /-!
 # `vc_solver` tests
@@ -16,6 +18,12 @@ rebuilt in Lean and checked by the kernel. Here:
   goal, and so it does when the solver runs out of its heartbeats (`ratsol.vc.solverHeartbeats`);
 - goals in the form `vc_meets` leaves them: a product of storage words, a mapping entry under the
   collision freedom hypothesis with addresses as keys, and the words of two such entries;
+- the simp set: lean-smt brings Mathlib's simp lemmas, which would leave goals of Token's `transfer`
+  and Range's `frozen()` open; `vc_meets` runs its steps without them, so both specifications are
+  still proved with the solver imported and asked for, as in the file `ratsol-core` writes, and the
+  file's simp set is the full one again afterwards. It can do so only in a declaration that is not
+  elaborated in parallel with the file, so every `vc_meets` here comes with
+  `set_option Elab.async false`, and without it a theorem gets an error that says so;
 - goals it does not close, each with its reason: a false goal (a model), and two goals whose proof
   lean-smt rebuilds wrongly, which the kernel rejects before the tactic closes anything.
 
@@ -63,11 +71,13 @@ def squareSpec : String := "spec Square {
 error: vc_meets: could not prove that squareCode meets the specification of Square.
 -/
 #guard_msgs (substring := true) in
+set_option Elab.async false in
 example : Meets squareIface squareCode squareSpec := by
   vc_meets
 
 -- with the solver, the specification is proved
 set_option ratsol.vc.solver true in
+set_option Elab.async false in
 theorem square_meets : Meets squareIface squareCode squareSpec := by
   vc_meets
 
@@ -79,6 +89,7 @@ solver: the solver found a model of the hypotheses and the negated goal
 -/
 #guard_msgs (substring := true) in
 set_option ratsol.vc.solver true in
+set_option Elab.async false in
 example : Meets squareIface squareCode "spec Square {
   function square(uint128 x) returns (uint256) {
     reverts_if msg.value != 0;
@@ -95,6 +106,7 @@ square(uint128): when reverts_if does not hold, the call must end normally, retu
 #guard_msgs (substring := true) in
 set_option ratsol.vc.solver true in
 set_option ratsol.vc.solverHeartbeats 1 in
+set_option Elab.async false in
 example : Meets squareIface squareCode squareSpec := by
   vc_meets
 
@@ -104,8 +116,49 @@ solver: the solver ran out of heartbeats (see ratsol.vc.solverHeartbeats and max
 #guard_msgs (substring := true) in
 set_option ratsol.vc.solver true in
 set_option ratsol.vc.solverHeartbeats 1 in
+set_option Elab.async false in
 example : Meets squareIface squareCode squareSpec := by
   vc_meets
+
+-- the steps' simp set has none of the simp lemmas only lean-smt brings, such as Mathlib's
+-- `a % b = 0 ↔ b ∣ a`, which turns a bit test of Range into a divisibility the steps do not read
+run_meta do
+  let some sets ← Ratsol.VC.withoutSmtSimpSet | throwError "lean-smt is not imported"
+  let o : Lean.Meta.Origin := .decl ``EuclideanDomain.mod_eq_zero
+  unless sets.full.1.isLemma o && !sets.steps.1.isLemma o do
+    throwError "the steps' simp set has the lemma"
+
+-- Token and Range, proved with the solver imported and asked for
+set_option maxHeartbeats 4000000 in
+set_option ratsol.vc.solver true in
+set_option Elab.async false in
+theorem token_meets_with_solver :
+    Meets RatsolTest.Token.interface RatsolTest.Token.tokenCode RatsolTest.Token.tokenSpec := by
+  vc_meets
+
+#assert_proved token_meets_with_solver
+
+set_option maxHeartbeats 4000000 in
+set_option ratsol.vc.solver true in
+set_option Elab.async false in
+theorem range_meets_with_solver :
+    Meets RatsolTest.Range.interface RatsolTest.Range.rangeCode RatsolTest.Range.rangeSpec := by
+  vc_meets
+
+#assert_proved range_meets_with_solver
+
+-- elaborated in parallel, the steps cannot run without lean-smt's simp lemmas: an error, not goals
+-- left open in silence
+/--
+error: vc_meets: with lean-smt imported (Ratsol.VC.Solver), the proof must not be elaborated in parallel, so that its steps run without lean-smt's simp lemmas: put `set_option Elab.async false in` before the declaration
+-/
+#guard_msgs in
+set_option Elab.async true in
+theorem square_meets_in_parallel : Meets squareIface squareCode squareSpec := by
+  vc_meets
+
+-- after `vc_meets`, the file's simp set is the full one again
+example (a b : Int) : a % b = 0 ↔ b ∣ a := by simp
 
 -- a product of storage words
 theorem word_product (σ : Storage)

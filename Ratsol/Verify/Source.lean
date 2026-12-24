@@ -13,7 +13,8 @@ bytes the report's hashes are computed from. The file states and proves:
 - `contractMeets`: the code meets the specification, by `vc_meets`, which also logs the result of
   each function as JSON (`ratsol.vc.jsonReport`) and tries to close the goals symbolic execution
   leaves open with an SMT solver whose proof is rebuilt in Lean (`ratsol.vc.solver`,
-  `Ratsol.VC.Solver`);
+  `Ratsol.VC.Solver`). It is elaborated in order with the rest of the file (`Elab.async false`), so
+  that `vc_meets` can run its own steps without the simp lemmas lean-smt brings;
 - `contractVerified`: the Yul text meets the specification (`Ratsol.Spec.Verified`), and
   `#report_axioms` reports the axioms its proof depends on.
 
@@ -91,6 +92,7 @@ theorem contractCode_read : Ratsol.Yul.readRuntime contractYul = .ok contractCod
 set_option maxHeartbeats {maxHeartbeats} in
 set_option ratsol.vc.jsonReport true in
 set_option ratsol.vc.solver true in
+set_option Elab.async false in
 theorem contractMeets : Meets contractInterface contractCode contractSpec := by
   vc_meets
 
