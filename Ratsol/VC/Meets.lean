@@ -337,7 +337,7 @@ def functionJson (c : Checked) (f : FunSpec) (failure : Option Failure) (skipped
     | false, none => pure ("proved", [], Json.null)
     | false, some (.error e) => pure ("open", [], Json.str (← e.toString))
     | false, some (.goals halves) => do
-      let roles : Smt.Roles := { args := (argNames f).map (·.1) }
+      let roles : Smt.Roles := { args := (argNames f).map (·.1), ghosts := ghostNames c f }
       let opens ← (halves.filter (!·.2.isEmpty)).mapM fun (h, gs) => do
         let goals ← gs.mapM fun g => return Json.str (toString (← ppGoal g))
         -- a goal that cannot be written, even for lack of heartbeats, has no query

@@ -204,32 +204,33 @@ def main : IO UInt32 := do
   let max := 2 ^ 256 - 1
   let solved : List Case := [
     ⟨"OwnerBuggy setOwner, solver", ownerBuggyCode, owner, "setOwner(address)",
-      model (.mk "" "v0" "v1" [some "v2"] [(.slot 0, "v3")] [])
+      model (.mk "" "v0" "v1" [some "v2"] [(.slot 0, "v3")] [] [] [])
         [("v0", 0), ("v1", 0), ("v2", 0), ("v3", 1)],
       "violated: not reverted"⟩,
     ⟨"VaultBuggy withdraw, solver", vaultBuggyCode, vault, "withdraw(uint256)",
-      model (.mk "" "v0" "v1" [some "v2"] [(.entry 0 ["v4"], "v5")] [])
+      model (.mk "" "v0" "v1" [some "v2"] [(.entry 0 ["v4"], "v5")] [] [] [])
         [("v0", 0), ("v1", 0), ("v2", 1), ("v4", 0), ("v5", 0)],
       "violated: not reverted"⟩,
     ⟨"VaultUncheckedDeposit deposit, solver", vaultUncheckedDepositCode, vault, "deposit()",
-      model (.mk "" "v0" "v1" [] [(.entry 0 ["v3"], "v4")] [])
+      model (.mk "" "v0" "v1" [] [(.entry 0 ["v3"], "v4")] [] [] [])
         [("v0", 0), ("v1", max), ("v3", 0), ("v4", 1)],
       "violated: not reverted"⟩,
     ⟨"TallyBuggy add, solver", tallyBuggyCode, tally, "add(uint256)",
       model (.mk "" "v0" "v1" [some "v2"]
           [(.entry 0 ["v4"], "v5"), (.slot 1, "v6"), (.slot 2, "v7"), (.entry 0 ["v10"], "v11")]
-          ["v8"])
+          ["v8"] [] [])
         [("v0", 0), ("v1", 0), ("v2", 1), ("v4", 0), ("v5", 0), ("v6", 0), ("v7", 0),
           ("v10", 2 ^ 160), ("v11", 0), ("v8", 2 ^ 160)],
       "violated: ensures fails"⟩,
     ⟨"TokenBuggy transfer, solver", tokenBuggyCode, token, "transfer(address,uint256)",
       model (.mk "" "v0" "v1" [some "v2", some "v3"]
-          [(.entry 0 ["v5"], "v6"), (.entry 0 ["v8"], "v9"), (.entry 0 ["v12"], "v13")] ["v10"])
+          [(.entry 0 ["v5"], "v6"), (.entry 0 ["v8"], "v9"), (.entry 0 ["v12"], "v13")] ["v10"]
+          [] [])
         [("v0", 0), ("v1", 0), ("v2", 0), ("v3", 1), ("v5", 0), ("v6", 1), ("v8", 0),
           ("v9", 1), ("v12", 2 ^ 160), ("v13", 0), ("v10", 2 ^ 160)],
       "violated: ensures fails"⟩,
     ⟨"RangeBuggy include, solver", rangeBuggyCode, range, "include(uint128)",
-      model (.mk "" "v0" "v1" [some "v2"] [(.slot 0, "v3"), (.slot 1, "v4")] [])
+      model (.mk "" "v0" "v1" [some "v2"] [(.slot 0, "v3"), (.slot 1, "v4")] [] [] [])
         [("v0", 0), ("v1", 0), ("v2", 0), ("v3", 2 ^ 128), ("v4", 0)],
       "violated: ensures fails"⟩]
   let cases := cases ++ solved
@@ -239,7 +240,7 @@ def main : IO UInt32 := do
   IO.println s!"{cases.length - failures}/{cases.length} replays as expected"
   -- `m[5][6] = 9` for the mapping `m` at slot 0: the entry for 6 of the mapping at the slot of
   -- `m[5]`, with 5 a value for `forall` to try
-  let nested := model (.mk "" "v0" "v1" [] [(.entry 0 ["v2", "v3"], "v4")] [])
+  let nested := model (.mk "" "v0" "v1" [] [(.entry 0 ["v2", "v3"], "v4")] [] [] [])
     [("v2", 5), ("v3", 6), ("v4", 9)]
   let inner := Ratsol.Layout.mappingSlot (.ofNat 0) (.ofNat 5)
   let nestedOk := nested.witnesses == [5] &&

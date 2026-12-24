@@ -26,7 +26,7 @@ open Ratsol.Verify Ratsol.VC.Smt
 #guard (answer "sat\n(v0 0)").toOption.isNone
 
 /-- The query of OwnerBuggy's open goal (without its script). -/
-def ownerQuery : Query := Query.mk "" "v0" "v1" [some "v2"] [(.slot 0, "v3")] []
+def ownerQuery : Query := Query.mk "" "v0" "v1" [some "v2"] [(.slot 0, "v3")] [] [] []
 
 -- the model cvc5 gives for it: the owner is 1 and the caller 0
 #guard
@@ -36,12 +36,12 @@ def ownerQuery : Query := Query.mk "" "v0" "v1" [some "v2"] [(.slot 0, "v3")] []
 
 -- a constant the model does not give is 0, and so is an argument the goal does not mention
 #guard
-  let cx := counterexample (Query.mk "" "v0" none [none, some "v1"] [] ["v2"]) [("v0", 7)]
+  let cx := counterexample (Query.mk "" "v0" none [none, some "v1"] [] ["v2"] [] []) [("v0", 7)]
   cx.caller.val == 7 && cx.value.toNat == 0 && cx.args == [0, 0] && cx.witnesses == [0]
 
 -- a mapping entry: its key is the value of the key's constant
 #guard
-  let cx := counterexample (Query.mk "" "v0" "v1" [] [(.entry 0 ["v2"], "v3")] [])
+  let cx := counterexample (Query.mk "" "v0" "v1" [] [(.entry 0 ["v2"], "v3")] [] [] [])
     [("v2", 5), ("v3", 9)]
   match cx.storage with
   | [(.entry 0 5, 9)] => true
