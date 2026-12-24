@@ -117,7 +117,7 @@ A result counts as `PROVED` only if the theorem depends on Lean's standard axiom
 | `Ratsol/Verify/Model.lean` | `answer`: the values of a model in what `cvc5` prints; `counterexample`: the call they describe, from the constants a query names, with the ghost variables' values and, for a sum larger than the entries the model gives, entries for unused addresses that make up the rest |
 | `Ratsol/Verify/Disprove.lean` | `disprove`: gives the query of each open goal to `cvc5`, replays the call of each model, and reports the first the replay confirms |
 | `Ratsol/Verify/Main.lean` | `lake exe ratsol-core` |
-| `Ratsol/Spec/Lemmas.lean` | Lemmas that turn the theorems about a dispatcher (revert data, slots after a call) into the form of a translated statement; a slot word after `sstore` (`slotWord_updateStorage`) |
+| `Ratsol/Spec/Lemmas.lean` | Lemmas that turn the theorems about a dispatcher (revert data, slots after a call) into the form of a translated statement; a slot word after `sstore` (`slotWord_updateStorage`); `Meets` and `Establishes` from the checked specification (`meets_of_checkText`, `establishes_of_checkText`) |
 | `Ratsol/Yul/Harness.lean` | `txStateWith`: the state for one call to a contract at `contractAddr`, with any storage, caller, value and calldata; `callReverted`, `revertData`, `returnData`, `storageAfter` and `slotAfter` read the outcome |
 | `test/RatsolTest/*/Interface.lean` | Each example's state variables, the layout the kernel computes from them (the slots its proofs use), and the selector constants its proofs use |
 | `test/RatsolTest/Solc/` | Tests of the JSON reader (the interface, and the Yul, bytecode and metadata) and of the storage comparison, and `lake exe crossCheck` (`Main.lean`) |
@@ -352,7 +352,8 @@ creation code (`Checked.initStatement`); together they say that the invariant ho
 deployment and after every specified call. `Establishes i params deploy text` says that a deployment
 `deploy`, with constructor parameters of the types `params`, establishes the invariant of `text`;
 `establishes_goal` turns it into that statement, unfolded, so that it can be proved from what is
-known about the contract's creation code. `vc_meets` proves the functions' statements with an invariant as
+known about the contract's creation code. `params` is part of the statement, not read from the
+contract: a list that does not match the constructor gives a statement about other arguments. `vc_meets` proves the functions' statements with an invariant as
 it proves the others; for a sum over a mapping after the call, it relates the sum to the one before
 the call, write by write (`vc_sum_facts`), so that an invariant such as `sum(balances) == total` is
 kept by arithmetic. `Meets i code text`
