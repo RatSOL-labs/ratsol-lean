@@ -5,6 +5,7 @@ import RatsolTest.Tally.Interface
 import RatsolTest.Token.Interface
 import RatsolTest.Range.Interface
 import RatsolTest.Listing.Interface
+import RatsolTest.Position.Interface
 
 /-!
 # `lake exe specCheck`
@@ -32,7 +33,8 @@ def cases : List (String × Ratsol.Solc.Expected) := [
   ("Tally", RatsolTest.Tally.handWritten),
   ("Token", RatsolTest.Token.handWritten),
   ("Range", RatsolTest.Range.handWritten),
-  ("Listing", RatsolTest.Listing.handWritten)]
+  ("Listing", RatsolTest.Listing.handWritten),
+  ("Position", RatsolTest.Position.handWritten)]
 
 /-- The file of `name`'s specification: in `dir`, or its snapshot. -/
 def path (dir : Option String) (name : String) : String :=

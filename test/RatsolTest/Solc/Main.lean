@@ -6,6 +6,7 @@ import RatsolTest.Receiver.Interface
 import RatsolTest.Vault.Interface
 import RatsolTest.Tally.Interface
 import RatsolTest.Token.Interface
+import RatsolTest.Position.Interface
 import RatsolTest.Range.Interface
 import RatsolTest.Listing.Interface
 
@@ -48,7 +49,9 @@ def cases : List (String × String × Expected) := [
   ("test/RatsolTest/Listing/Listing.json", "Listing", RatsolTest.Listing.handWritten),
   ("test/RatsolTest/Listing/ListingTruncatedPrice.json", "ListingTruncatedPrice",
     RatsolTest.Listing.handWritten),
-  ("test/RatsolTest/Listing/ListingWrongTag.json", "ListingWrongTag", RatsolTest.Listing.handWritten)]
+  ("test/RatsolTest/Listing/ListingWrongTag.json", "ListingWrongTag", RatsolTest.Listing.handWritten),
+  ("test/RatsolTest/Position/Position.json", "Position", RatsolTest.Position.handWritten),
+  ("test/RatsolTest/Position/PositionBuggy.json", "PositionBuggy", RatsolTest.Position.handWritten)]
 
 /-- The findings for one snapshot, which must hold exactly the contract `name`. -/
 def checkSnapshot (path name : String) (e : Expected) : IO (List Finding) := do
