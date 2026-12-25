@@ -84,6 +84,25 @@ theorem translate_bytes (code : Ast.YulContract) :
               (((⟨0, 0, 4⟩ : Ratsol.Layout.Field).get (slotWord σ' (.ofNat 0)) : Int) = t)))] := by
   kernel_rfl
 
+-- An `int24` has its sign in every bit above the 24, as an argument and as a return value, and a
+-- specification reads the integer it stands for.
+theorem translate_signed (code : Ast.YulContract) :
+    translate ⟨"C", [⟨"tick", .int 24⟩], [("f(int24,int256)", 7)]⟩ code
+      "spec C { function f(int24 t, int256 d) returns (int24) { ensures tick == t + d; } }"
+      = .ok [("f(int24,int256)", ∀ (σ : Storage) (caller : AccountAddress) (value : UInt256),
+          ∀ t < 2 ^ 24, ∀ d < 2 ^ 256,
+          let r := call code σ caller value 7
+            [if t < 2 ^ 23 then t else t + (2 ^ 256 - 2 ^ 24),
+             if d < 2 ^ 255 then d else d + (2 ^ 256 - 2 ^ 256)]
+          (False → callReverted r = true) ∧ (¬False → ∃ σ', storageAfter r = some σ' ∧
+            ∃ res, res < 2 ^ 24 ∧ returnData r = some (UInt256.ofNat
+                (if res < 2 ^ 23 then res else res + (2 ^ 256 - 2 ^ 24))).toByteArray ∧
+              Ratsol.Math.signedValue 24
+                  ((⟨0, 0, 3⟩ : Ratsol.Layout.Field).get (slotWord σ' (.ofNat 0)) : Int).toNat
+                = Ratsol.Math.signedValue 24 (t : Int).toNat
+                  + Ratsol.Math.signedValue 256 (d : Int).toNat))] := by
+  kernel_rfl
+
 def ledgerIface : Interface :=
   ⟨"C", [⟨"m", .mapping .address (.uint 256)⟩, ⟨"t", .uint 256⟩], [("f(uint256)", 7)]⟩
 

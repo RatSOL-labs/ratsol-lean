@@ -235,6 +235,17 @@ theorem decode_encode {t : SolType} (ht : t.WellFormed) {x : Nat} (hx : x < t.bo
   cases t with
   | uint bits =>
     exact Nat.mod_eq_of_lt (Nat.lt_of_lt_of_le hx (Nat.pow_le_pow_right (by decide) ht.2.1))
+  | int bits =>
+    have hle : 2 ^ bits ≤ 2 ^ 256 := Nat.pow_le_pow_right (by decide) ht.2.1
+    have hx : x < 2 ^ bits := hx
+    show signExtend bits x % 2 ^ 256 % 2 ^ bits = x
+    unfold signExtend
+    rw [Nat.mod_mod_of_dvd _ (Nat.pow_dvd_pow 2 ht.2.1)]
+    split
+    · exact Nat.mod_eq_of_lt hx
+    · obtain ⟨k, hk⟩ := Nat.pow_dvd_pow 2 ht.2.1
+      rw [show x + (2 ^ 256 - 2 ^ bits) = x + 2 ^ bits * (k - 1) by rw [Nat.mul_sub, ← hk, Nat.mul_one],
+        Nat.add_mul_mod_self_left, Nat.mod_eq_of_lt hx]
   | fixedBytes size =>
     have hle : 2 ^ (8 * (32 - size)) * 2 ^ (8 * size) = 2 ^ 256 := by
       rw [← Nat.pow_add]

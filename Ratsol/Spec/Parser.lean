@@ -14,7 +14,8 @@ function  := 'function' NAME '(' (type NAME (',' type NAME)*)? ')' ('returns' '(
 ghost     := 'ghost' type NAME '=' NUMBER ';'
 invariant := 'invariant' expr ';'
 clause    := ('requires' | 'reverts_if' | 'ensures') expr ';' | 'update' NAME '=' expr ';'
-type      := 'uint8' | ... | 'uint256' | 'uint' | 'bytes1' | ... | 'bytes32' | 'address' | 'bool'
+type      := 'uint8' | ... | 'uint256' | 'uint' | 'int8' | ... | 'int256' | 'int'
+           | 'bytes1' | ... | 'bytes32' | 'address' | 'bool'
 ```
 
 Expressions, from the loosest to the tightest binding operator:
@@ -30,10 +31,10 @@ Expressions, from the loosest to the tightest binding operator:
 | `+`, `-` | left |
 | `*`, `/`, `%` | left |
 | `**` | right |
-| `!` (prefix), `m[k]` (postfix) | |
+| `!`, `-` (prefix), `m[k]` (postfix) | |
 
 The primary expressions are numbers, `true`, `false`, `msg.sender`, `msg.value`, `result`,
-`old(e)`, `type(T).max`, `sum(m)` for a name `m`, names, `(e)` and `forall (T x) e`, whose body
+`old(e)`, `type(T).max`, `type(T).min`, `sum(m)` for a name `m`, names, `(e)` and `forall (T x) e`, whose body
 extends as far to the right as possible. `sum`, `ghost`, `invariant` and `update` are not keywords:
 `sum` followed by `(` is a sum, and the others only start a declaration or a clause. As in Solidity, `?:` binds looser than `||`, and comparisons looser than arithmetic.
 
@@ -116,13 +117,14 @@ def anyName : P String
   | ⟨.ident n, _⟩ :: ts => .ok (n, ts)
   | ts => fail eof "a name" ts
 
-/-- A type: `uintN` (`uint` is `uint256`), `bytesN`, `address` or `bool`. -/
+/-- A type: `uintN` (`uint` is `uint256`), `intN` (`int` is `int256`), `bytesN`, `address` or `bool`. -/
 def typeName : P SolType
   | ⟨.ident "uint", _⟩ :: ts => .ok (.uint 256, ts)
+  | ⟨.ident "int", _⟩ :: ts => .ok (.int 256, ts)
   | ⟨.ident n, p⟩ :: ts =>
     match SolType.ofElementaryName? n with
     | some t => .ok (t, ts)
-    | none => .error ⟨p, s!"expected a type (uintN, bytesN, address or bool), found '{n}'"⟩
+    | none => .error ⟨p, s!"expected a type (uintN, intN, bytesN, address or bool), found '{n}'"⟩
   | ts => fail eof "a type" ts
 
 mutual
@@ -162,12 +164,15 @@ def climb : Nat → Nat → Expr → P Expr
       | none => .ok (lhs, ts)
     | [] => .ok (lhs, [])
 
-/-- `!e`, or a primary expression followed by indices. -/
+/-- `!e`, `-e` (which is `0 - e`), or a primary expression followed by indices. -/
 def unary : Nat → P Expr
   | 0, ts => fail eof "a less deeply nested expression" ts
   | fuel + 1, ⟨.sym "!", _⟩ :: ts => do
     let (e, ts) ← unary fuel ts
     return (.not e, ts)
+  | fuel + 1, ⟨.sym "-", _⟩ :: ts => do
+    let (e, ts) ← unary fuel ts
+    return (.bin .sub (.num 0) e, ts)
   | fuel + 1, ts => do
     let (e, ts) ← primary fuel ts
     indices fuel e ts
@@ -202,8 +207,10 @@ def primary : Nat → P Expr
       let (t, ts) ← typeName eof ts
       let ((), ts) ← symbol eof ")" ts
       let ((), ts) ← symbol eof "." ts
-      let ((), ts) ← keyword eof "max" ts
-      return (.max t, ts)
+      match ts with
+      | ⟨.ident "max", _⟩ :: ts => return (.max t, ts)
+      | ⟨.ident "min", _⟩ :: ts => return (.min t, ts)
+      | ts => fail eof "'max' or 'min'" ts
     | ⟨.ident "forall", _⟩ :: ts => do
       let ((), ts) ← symbol eof "(" ts
       let (t, ts) ← typeName eof ts

@@ -16,8 +16,8 @@ name may be declared once: a parameter or a `forall` variable cannot reuse the n
 variable, a parameter or an enclosing `forall` variable. A state variable is placed by
 `Ratsol.Layout.layout`, the rule `lake exe crossCheck` compares with `solc`'s `storageLayout`.
 
-Types. Every expression is a number (`uintN` values, `msg.value`, literals, arithmetic), an address
-(`msg.sender`, `address` values), a `bytesN` or a proposition (`bool` values, comparisons,
+Types. Every expression is a number (`uintN` and `intN` values, `msg.value`, literals, arithmetic), an
+address (`msg.sender`, `address` values), a `bytesN` or a proposition (`bool` values, comparisons,
 connectives):
 
 - `+ - *` and `< <= > >=` take numbers; `==` and `!=` take two numbers, two addresses, two `bytesN` of
@@ -25,7 +25,8 @@ connectives):
   takes a proposition and two numbers, two addresses or two `bytesN` of the same `N`;
 - `m[k]` needs a mapping state variable with `address` keys and `uint256` values (the only mappings
   supported so far), and an address `k`;
-- `type(T).max` needs `T = uintN`; `forall (T x) e` ranges over the values of `T`;
+- numbers are integers, so a `uintN` and an `intN` can be added and compared;
+- `type(T).max` and `type(T).min` need `T = uintN` or `T = intN`; `forall (T x) e` ranges over the values of `T`;
 - every clause is a proposition.
 
 Where. `old(e)` and `result` are only allowed in `ensures` and `update`, `result` only for a
@@ -106,9 +107,9 @@ def Checked.hasInvariant (c : Checked) : Bool :=
   | _ => true
 
 /-- The number of values of a type `T`: `forall (T x)` and a parameter of type `T` range over the
-numbers below it. -/
+numbers below it (for `intN`, the integers in two's complement, `Term.signed`). -/
 def _root_.Ratsol.Abi.SolType.bound : SolType → Nat
-  | .uint bits => 2 ^ bits
+  | .uint bits | .int bits => 2 ^ bits
   | .fixedBytes size => 2 ^ (8 * size)
   | .address => 2 ^ 160
   | .bool => 2
@@ -164,6 +165,7 @@ def typed (t : SolType) (term : Term) : Typed :=
   | .address => .addr term
   | .fixedBytes size => .bytes size term
   | .bool => .prop (.isTrue term)
+  | .int bits => .num (.signed bits term)
   | _ => .num term
 
 /-- A state variable of a value type, read before the call if `old`. -/
@@ -241,7 +243,13 @@ def resolve (s : Scope) : Expr → Except String Typed
   | .max t =>
     match t with
     | .uint bits => .ok (.num (.lit (2 ^ bits - 1)))
-    | _ => .error s!"type({t.name}).max needs an unsigned integer type"
+    | .int bits => .ok (.num (.lit (2 ^ (bits - 1) - 1)))
+    | _ => .error s!"type({t.name}).max needs an integer type"
+  | .min t =>
+    match t with
+    | .uint _ => .ok (.num (.lit 0))
+    | .int bits => .ok (.num (.sub (.lit 0) (.lit (2 ^ (bits - 1)))))
+    | _ => .error s!"type({t.name}).min needs an integer type"
   | .not e => do
     match ← resolve s e with
     | .prop p => .ok (.prop (.not p))

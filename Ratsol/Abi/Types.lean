@@ -4,12 +4,13 @@
 The state variables and function parameters Ratsol handles so far have these types:
 
 - `uint8`, `uint16`, ..., `uint256` (`uint` is `uint256`);
+- `int8`, `int16`, ..., `int256` (`int` is `int256`);
 - `bytes1`, `bytes2`, ..., `bytes32`;
 - `address` (as a value: Ratsol does not model calls to it);
 - `bool`;
 - `mapping(K => V)`, where the key `K` is one of the types above and the value `V` is any type here.
 
-Anything else (signed integers, arrays, structs, `bytes`, `string`, `address payable`, ...) is outside
+Anything else (arrays, structs, `bytes`, `string`, `address payable`, ...) is outside
 the subset: reading it from `solc`'s output fails with an error instead of being guessed.
 
 For each type, `name` is the name `solc` prints for it (`typeDescriptions.typeString` in the AST,
@@ -21,15 +22,28 @@ as many bytes as it needs, and a mapping takes a whole slot of its own.
 A value of a value type is a number, and `encode` is the word that stands for it in the ABI. For most
 types that is the number itself. A `bytesN` is the number its `N` bytes write in big-endian order,
 which is what its field in storage holds, but the ABI, like the stack, keeps the bytes at the high end
-of the word, followed by zeros: the word is the number times `2 ^ (8 * (32 - N))`. `decode` reads the
-value back from its word.
+of the word, followed by zeros: the word is the number times `2 ^ (8 * (32 - N))`. An `intN` is
+the number its `N` bits write, the integer in two's complement modulo `2 ^ N`, which is also what its
+field in storage holds; the word is the same integer in two's complement on 256 bits, so for a negative
+one the bits above the `N` are ones. `decode` reads the value back from its word.
 -/
 
 namespace Ratsol.Abi
 
+/-- The word, as a number, that stands for the same integer in two's complement as the `bits`-bit number
+`x`: the bits above the `bits` are copies of its highest bit. -/
+def signExtend (bits x : Nat) : Nat :=
+  if x < 2 ^ (bits - 1) then x else x + (2 ^ 256 - 2 ^ bits)
+
+/-- A word is its own sign extension. -/
+theorem signExtend_word (x : Nat) : signExtend 256 x = x := by
+  unfold signExtend; split <;> simp
+
 inductive SolType where
   /-- An unsigned integer of `bits` bits. -/
   | uint (bits : Nat)
+  /-- A signed integer of `bits` bits. -/
+  | int (bits : Nat)
   /-- `bytesN`, for `N = size`: `size` bytes. -/
   | fixedBytes (size : Nat)
   | address
@@ -41,21 +55,21 @@ namespace SolType
 
 /-- Value types: the types that fit in one word and are stored in place. -/
 def IsValue : SolType → Prop
-  | uint _ | fixedBytes _ | address | bool => True
+  | uint _ | int _ | fixedBytes _ | address | bool => True
   | mapping _ _ => False
 
 instance : DecidablePred IsValue := fun t => by cases t <;> unfold IsValue <;> infer_instance
 
-/-- A type of the subset: `uintN` needs `N` to be a multiple of 8 from 8 to 256, `bytesN` needs
+/-- A type of the subset: `uintN` and `intN` need `N` to be a multiple of 8 from 8 to 256, `bytesN` needs
 `N` from 1 to 32, and a mapping's key must be a value type. -/
 def WellFormed : SolType → Prop
-  | uint bits => 8 ≤ bits ∧ bits ≤ 256 ∧ bits % 8 = 0
+  | uint bits | int bits => 8 ≤ bits ∧ bits ≤ 256 ∧ bits % 8 = 0
   | fixedBytes size => 1 ≤ size ∧ size ≤ 32
   | address | bool => True
   | mapping key value => key.IsValue ∧ key.WellFormed ∧ value.WellFormed
 
 instance decWellFormed : DecidablePred WellFormed
-  | uint _ | fixedBytes _ | address | bool => by unfold WellFormed; infer_instance
+  | uint _ | int _ | fixedBytes _ | address | bool => by unfold WellFormed; infer_instance
   | mapping key value =>
     have := decWellFormed key; have := decWellFormed value
     by unfold WellFormed; infer_instance
@@ -63,6 +77,7 @@ instance decWellFormed : DecidablePred WellFormed
 /-- The name `solc` prints for the type. -/
 def name : SolType → String
   | uint bits => "uint" ++ toString bits
+  | int bits => "int" ++ toString bits
   | fixedBytes size => "bytes" ++ toString size
   | address => "address"
   | bool => "bool"
@@ -70,7 +85,7 @@ def name : SolType → String
 
 /-- Bytes the type takes in storage. -/
 def storageSize : SolType → Nat
-  | uint bits => bits / 8
+  | uint bits | int bits => bits / 8
   | fixedBytes size => size
   | address => 20
   | bool => 1
@@ -78,12 +93,14 @@ def storageSize : SolType → Nat
 
 /-- The ABI word of the value `x` of the type, as a number. -/
 def encode : SolType → Nat → Nat
+  | int bits, x => signExtend bits x
   | fixedBytes size, x => 2 ^ (8 * (32 - size)) * x
   | _, x => x
 
 /-- The value of the type that the ABI word `w` stands for, if it stands for one: a word that does not
 is one whose value `encode` gives another word for. -/
 def decode : SolType → Nat → Nat
+  | int bits, w => w % 2 ^ bits
   | fixedBytes size, w => w / 2 ^ (8 * (32 - size))
   | _, w => w
 
@@ -108,6 +125,9 @@ def ofElementaryName? (s : String) : Option SolType :=
   | 'u' :: 'i' :: 'n' :: 't' :: ds => do
     let bits ← digits? ds
     if (uint bits).WellFormed then some (uint bits) else none
+  | 'i' :: 'n' :: 't' :: ds => do
+    let bits ← digits? ds
+    if (int bits).WellFormed then some (int bits) else none
   | 'b' :: 'y' :: 't' :: 'e' :: 's' :: ds => do
     let size ← digits? ds
     if (fixedBytes size).WellFormed then some (fixedBytes size) else none

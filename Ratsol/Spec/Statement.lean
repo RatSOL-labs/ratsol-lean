@@ -21,14 +21,14 @@ For a function `f(T₁ x₁, ..., Tₙ xₙ)` with selector `sel` and code `code
   (¬ reverts_if → ∃ σ', r ends normally with storage σ' ∧ ensures)
 ```
 
-where `wᵢ` is the ABI word of `xᵢ`: `xᵢ` itself, except for a `bytesN`, whose bytes are at the high
-end of the word (`SolType.encode`). `requires` and `reverts_if` are read in the storage `σ` before
-the call, and `ensures` in `σ'` (and `σ` under `old`). So the call reverts exactly when `reverts_if`
-holds: a function that always reverts fails the second part, one that never does fails the first. A
-call that does not revert must end normally (with `stop`, `return` or the end of the code), not with
-another exception or by running out of fuel. For a function that returns a value of type `T`, it
-must also return one word, the ABI encoding of some `res < bound T`, and `result` in `ensures` is
-`res`.
+where `wᵢ` is the ABI word of `xᵢ`: `xᵢ` itself, except for a negative `intN`, whose sign fills the
+bits above the `N`, and a `bytesN`, whose bytes are at the high end of the word (`SolType.encode`).
+`requires` and `reverts_if` are read in the storage `σ` before the call, and `ensures` in `σ'` (and
+`σ` under `old`). So the call reverts exactly when `reverts_if` holds: a function that always reverts
+fails the second part, one that never does fails the first. A call that does not revert must end
+normally (with `stop`, `return` or the end of the code), not with another exception or by running out
+of fuel. For a function that returns a value of type `T`, it must also return one word, the ABI
+encoding of some `res < bound T`, and `result` in `ensures` is `res`.
 
 The arguments range over the values of their types, encoded as the ABI encodes them: a call with
 other calldata (dirty upper bits, too short, an unknown selector) is not covered. The storage, the
