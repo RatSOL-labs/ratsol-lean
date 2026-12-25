@@ -3,8 +3,8 @@ import Ratsol.Verify.Environment
 /-!
 # Builtins that `ratsol verify` refuses
 
-`checkEnvironment` on small objects in the shape `solc` writes, run by `#guard`. That `prepare` stops
-with `UNSUPPORTED` on contracts `solc` compiled is checked end to end in ratsol-cli's tests.
+`checkEnvironment` on small objects in the shape `solc` writes, run by `#guard`. That `prepare`
+stops with `UNSUPPORTED` on contracts `solc` compiled is checked end to end in ratsol-cli's tests.
 -/
 
 namespace RatsolTest.Verify.Environment
@@ -29,16 +29,19 @@ def calls : List (String × String) := [
   ("origin", "origin()"), ("gasprice", "gasprice()"), ("blobhash", "blobhash(0)"),
   ("gas", "gas()"), ("tload", "tload(0)"), ("address", "address()"), ("balance", "balance(1)"),
   ("selfbalance", "selfbalance()"), ("extcodesize", "extcodesize(1)"),
+  ("extcodecopy", "extcodecopy(1, 0, 0, 32)"), ("extcodehash", "extcodehash(1)"),
   ("call", "call(0, 1, 0, 0, 0, 0, 0)"), ("callcode", "callcode(0, 1, 0, 0, 0, 0, 0)"),
   ("staticcall", "staticcall(0, 1, 0, 0, 0, 0)"),
-  ("delegatecall", "delegatecall(0, 1, 0, 0, 0, 0)"), ("selfdestruct", "selfdestruct(1)")]
+  ("delegatecall", "delegatecall(0, 1, 0, 0, 0, 0)"),
+  ("create", "create(0, 0, 0)"), ("create2", "create2(0, 0, 0, 0)"),
+  ("selfdestruct", "selfdestruct(1)")]
 
 -- every refused builtin has a call above
 #guard calls.map (·.1) == unmodelledBuiltins.map (·.1)
 
-/-- `call` as a statement: `selfdestruct` has no value. -/
+/-- `call` as a statement: `extcodecopy` and `selfdestruct` have no value. -/
 def statement (f call : String) : String :=
-  if f == "selfdestruct" then call else s!"pop({call})"
+  if f == "extcodecopy" || f == "selfdestruct" then call else s!"pop({call})"
 
 -- each is refused on its own, in the runtime code and in the creation code, and named
 #guard calls.all fun (f, call) =>
@@ -47,7 +50,8 @@ def statement (f call : String) : String :=
   ((refused (statement f call) "").map (·.startsWith s!"the creation code uses {f}")) == some true
 
 -- all that are used are named, each once, with their Solidity names
-#guard refused "sstore(0, timestamp())" "sstore(number(), number()) pop(call(gas(), 1, 0, 0, 0, 0, 0))" ==
+#guard refused "sstore(0, timestamp())"
+    "sstore(number(), number()) pop(call(gas(), 1, 0, 0, 0, 0, 0))" ==
   some "the runtime code uses number (block.number), gas (gasleft()), call; \
     the creation code uses timestamp (block.timestamp)"
 

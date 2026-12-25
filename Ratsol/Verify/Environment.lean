@@ -7,12 +7,14 @@ The calls and deployments that theorems and replays are about (`Ratsol.Yul.txSta
 `Ratsol.Yul.deployStateWith`) run in a state that holds one account, at a fixed address, with
 balance 0, and a default block and transaction: the timestamp is 0, for example. A verdict on code
 that reads any of these would be about those values only: a correct contract could be `DISPROVED`
-because its deadline is never reached, and a wrong one `PROVED` because its address is known.
-Calls to other contracts and `selfdestruct` act on accounts the state does not have.
+because the replay runs before its start time, or at an address no deployment has.
+Calls to other contracts, `create` and `selfdestruct` act on accounts the state does not have.
 
 `unmodelled` finds these builtins in the runtime and the creation code, and `prepare` refuses a
-contract that uses one. The parser accepts them: the semantics runs most of them, and the
-differential test compares them with the EVM in the environment they are given.
+contract that uses one. The parser accepts most of them: the semantics runs them, and the
+differential test compares them with the EVM in the environment they are given. It does not accept
+`extcodecopy`, `extcodehash`, `create` and `create2`, but `prepare` parses the creation code only as
+a syntax tree, so they are here too, for constructors.
 
 The caller, the value, the calldata and the storage are not here: the theorems hold for all of them.
 -/
@@ -35,9 +37,10 @@ def unmodelledBuiltins : List (String × Option String) := [
   -- accounts
   ("address", "address(this)"), ("balance", "<address>.balance"),
   ("selfbalance", "address(this).balance"), ("extcodesize", "<address>.code.length"),
-  -- calls to other contracts, and the end of this one
+  ("extcodecopy", "<address>.code"), ("extcodehash", "<address>.codehash"),
+  -- calls to other contracts, new contracts, and the end of this one
   ("call", none), ("callcode", none), ("staticcall", none), ("delegatecall", none),
-  ("selfdestruct", none)]
+  ("create", none), ("create2", none), ("selfdestruct", none)]
 
 mutual
 /-- The names called in an expression, builtins and functions, in the order written. -/
