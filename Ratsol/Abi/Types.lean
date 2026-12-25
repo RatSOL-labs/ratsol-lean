@@ -21,7 +21,8 @@ as many bytes as it needs, and a mapping takes a whole slot of its own.
 A value of a value type is a number, and `encode` is the word that stands for it in the ABI. For most
 types that is the number itself. A `bytesN` is the number its `N` bytes write in big-endian order,
 which is what its field in storage holds, but the ABI, like the stack, keeps the bytes at the high end
-of the word, followed by zeros: the word is the number times `2 ^ (8 * (32 - N))` (its `scale`).
+of the word, followed by zeros: the word is the number times `2 ^ (8 * (32 - N))`. `decode` reads the
+value back from its word.
 -/
 
 namespace Ratsol.Abi
@@ -75,22 +76,16 @@ def storageSize : SolType → Nat
   | bool => 1
   | mapping _ _ => 32
 
-/-- What the ABI word of a value counts in: the place of the last byte of a `bytesN`, whose bytes are
-at the high end of the word, and 1 for the other types. -/
-def scale : SolType → Nat
-  | fixedBytes size => 2 ^ (8 * (32 - size))
-  | _ => 1
-
 /-- The ABI word of the value `x` of the type, as a number. -/
 def encode : SolType → Nat → Nat
   | fixedBytes size, x => 2 ^ (8 * (32 - size)) * x
   | _, x => x
 
-theorem encode_eq (t : SolType) (x : Nat) : t.encode x = t.scale * x := by
-  cases t <;> simp [encode, scale]
-
-theorem scale_pos (t : SolType) : 0 < t.scale := by
-  cases t <;> simp only [scale] <;> first | exact Nat.two_pow_pos _ | exact Nat.one_pos
+/-- The value of the type that the ABI word `w` stands for, if it stands for one: a word that does not
+is one whose value `encode` gives another word for. -/
+def decode : SolType → Nat → Nat
+  | fixedBytes size, w => w / 2 ^ (8 * (32 - size))
+  | _, w => w
 
 theorem storageSize_pos {t : SolType} (h : t.WellFormed) : 0 < t.storageSize := by
   cases t <;> simp [WellFormed, storageSize] at * <;> omega
