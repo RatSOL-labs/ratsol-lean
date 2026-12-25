@@ -50,9 +50,12 @@ structure Prepared where
   iface : Interface
   /-- The signatures of the specified functions, in the order written. -/
   functions : List String
-  /-- Whether the specification has an invariant: the theorem is then only about the functions,
-      and says nothing about the deployment. -/
+  /-- Whether the specification has an invariant: the theorem about the functions then says that
+      they keep it, and a second one is needed, that the deployment establishes it. -/
   invariant : Bool := false
+  /-- The types of the constructor's parameters, or why they are outside the supported subset. Only
+      the theorem about the deployment needs them. -/
+  constructorParams : Except String (List Ratsol.Abi.SolType) := .ok []
 
 /-- How a result starts when the specification has been read. -/
 def initial (spec : String) : Result :=
@@ -118,16 +121,16 @@ def readCompiled (r : Result) (outText name : String) : Except Result (Result ×
     stop r .unsupported "the contract uses a library, which is outside the supported subset"
   return (r, { out, source, name, entry, compiler })
 
-/-- Step 4: the contract's interface, from its declarations. -/
-def readInterface (r : Result) (c : Compiled) : Except Result Interface := do
+/-- Step 4: the contract, and its interface from its declarations. -/
+def readInterface (r : Result) (c : Compiled) : Except Result (Contract × Interface) := do
   let contract ← orStop r .unsupported "the contract is outside the supported subset"
     (readContract c.out c.source c.name)
   let diffs := (check contract).filter (!·.ok)
   unless diffs.isEmpty do
     stop r .error s!"solc's storage layout or selectors differ from Lean's:\n\
       {"\n".intercalate (diffs.map Finding.render)}"
-  return ⟨c.name, contract.decls.vars,
-    contract.decls.functions.map fun f => (f.signature, Ratsol.Abi.selector f.signature)⟩
+  return (contract, ⟨c.name, contract.decls.vars,
+    contract.decls.functions.map fun f => (f.signature, Ratsol.Abi.selector f.signature)⟩)
 
 /-- Reads `solc`'s output `outText` for contract `name` and the specification `spec`. -/
 def prepare (outText : String) (name : String) (spec : String) : Except Result Prepared := do
@@ -137,13 +140,14 @@ def prepare (outText : String) (name : String) (spec : String) : Except Result P
     yul := Ratsol.Spec.Sha256.hashHex artifacts.irOptimized.toUTF8
     creationBytecode := keccak256Hex artifacts.creation
     runtimeBytecode := keccak256Hex artifacts.runtime } }
-  let iface ← readInterface r c
+  let (contract, iface) ← readInterface r c
   let _ ← orStop r .unsupported "the Yul is outside the subset the parser reads"
     (Ratsol.Yul.readRuntime artifacts.irOptimized)
   let checked ← orStop r .error "the specification does not check" (checkText iface spec)
   return { source := c.source, name, compiler := c.compiler, hashes := r.hashes,
            yul := artifacts.irOptimized, spec, iface,
            functions := checked.functions.map FunSpec.signature,
-           invariant := checked.hasInvariant }
+           invariant := checked.hasInvariant,
+           constructorParams := contract.constructorParams }
 
 end Ratsol.Verify
