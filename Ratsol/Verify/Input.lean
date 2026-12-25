@@ -2,6 +2,7 @@ import Ratsol.Solc.CrossCheck
 import Ratsol.Spec.Statement
 import Ratsol.Yul.Lower
 import Ratsol.Verify.Result
+import Ratsol.Verify.Environment
 
 /-!
 # From `solc`'s output and a specification to what Lean is asked to prove
@@ -17,7 +18,9 @@ specification text. In order:
 3. Its Yul, bytecode and metadata are read and hashed for the report.
 4. Its declarations must be in the supported subset (`UNSUPPORTED` otherwise), and Lean's storage
    layout and selectors must agree with `solc`'s (`ERROR` otherwise).
-5. Its Yul must be in the subset the parser reads (`UNSUPPORTED` otherwise).
+5. Its Yul must be in the subset the parser reads, and its runtime and creation code must not use
+   what the model has only a default for, such as the block's timestamp, or other contracts
+   (`checkEnvironment`) (`UNSUPPORTED` otherwise).
 6. The specification must check against the contract's interface (`ERROR` otherwise).
 
 The interface passed on is the declarations from the AST with the selectors Lean computes, which
@@ -143,6 +146,8 @@ def prepare (outText : String) (name : String) (spec : String) : Except Result P
   let (contract, iface) ← readInterface r c
   let _ ← orStop r .unsupported "the Yul is outside the subset the parser reads"
     (Ratsol.Yul.readRuntime artifacts.irOptimized)
+  orStop r .unsupported "the contract depends on what ratsol verify does not model"
+    (checkEnvironment artifacts.irOptimized)
   let checked ← orStop r .error "the specification does not check" (checkText iface spec)
   return { source := c.source, name, compiler := c.compiler, hashes := r.hashes,
            yul := artifacts.irOptimized, spec, iface,
