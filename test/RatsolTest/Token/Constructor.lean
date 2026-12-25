@@ -22,6 +22,8 @@ for any caller and any `supply`: the deployment `Ratsol.Yul.deployStateWith` des
   balances add up to `totalSupply`: by `tokenDeployValueReverts` a deployment that ends normally had
   no value, and by `tokenDeployStorage` the deployer's balance is then the only one that is not 0,
   under the specification's collision freedom hypothesis.
+- `tokenDeploymentEstablishes`: the same for the deployment read from `solc`'s output alone, proved by
+  `vc_deployment`, with none of the theorems above.
 
 `codesize()`, `datasize` and `dataoffset` read the numbers `tokenObjects` gives; that they are the
 ones `Ratsol.Yul.solcObjects` takes from `solc`'s bytecode is checked by the kernel
@@ -202,5 +204,13 @@ theorem tokenDeployEstablishes :
     split <;> rfl
 
 #assert_proved tokenDeployEstablishes
+
+/-- The deployment of `solc`'s output for Token establishes the invariant of `Token.spec`. -/
+theorem tokenDeploymentEstablishes :
+    Ratsol.Spec.DeploymentEstablishes interface [.uint 256] tokenYul tokenCreationBytes
+      tokenRuntimeBytes tokenSpec := by
+  vc_deployment
+
+#assert_proved tokenDeploymentEstablishes
 
 end RatsolTest.Token
