@@ -4,7 +4,7 @@ import Ratsol.Yul.UInt256
 # Signed operations on literals, for `simp`
 
 The EVM reads a word as a signed number in two's complement: a word `x` below `2 ^ 255` is `x`, and
-any other word is `x - 2 ^ 256`. These lemmas do for `sgt`, `signextend` and `sar`
+any other word is `x - 2 ^ 256`. These lemmas do for `sgt`, `signextend`, `sar`, `sdiv` and `smod`
 what `Ratsol.Yul.UInt256` does for the unsigned operations: they rewrite each one on
 `UInt256.ofNat` arguments into `Nat` arithmetic that `simp` evaluates when the arguments are
 numerals. (`slt` is there too, as `slt_ofNat`: `solc` uses it to check the size of the calldata of
@@ -186,6 +186,107 @@ is one. For `k > 31` it is `x`. -/
     congr 1
     rcases Nat.mod_two_eq_zero_or_one (x / 2 ^ p) with h2 | h2 <;> rw [h2] at hlow <;> omega
 
+/-- The distance of the signed value of the word `x` from zero. -/
+@[simp] def magnitude (x : Nat) : Nat := if 2 ^ 255 ≤ x then 2 ^ 256 - x else x
+
+theorem neg_val (a : UInt256) : (a.val * (-1)).val = (2 ^ 256 - a.val.val) % 2 ^ 256 := by
+  have h : a.val.val < 2 ^ 256 := a.val.isLt
+  have h1 : (-1 : Fin UInt256.size).val = 2 ^ 256 - 1 := by decide
+  rw [Fin.val_mul, h1]
+  show a.val.val * (2 ^ 256 - 1) % 2 ^ 256 = _
+  rcases Nat.eq_zero_or_pos a.val.val with h0 | h0
+  · rw [h0, Nat.zero_mul, Nat.sub_zero, Nat.mod_self, Nat.zero_mod]
+  · have : a.val.val * (2 ^ 256 - 1) = (2 ^ 256 - a.val.val) + 2 ^ 256 * (a.val.val - 1) := by
+      obtain ⟨k, hk⟩ : ∃ k, a.val.val = k + 1 := ⟨a.val.val - 1, by omega⟩
+      rw [hk] at h ⊢
+      omega
+    rw [this, Nat.add_mul_mod_self_left]
+
+theorem abs_val (a : UInt256) : a.abs.val.val = magnitude a.val.val := by
+  have h : a.val.val < 2 ^ 256 := a.val.isLt
+  unfold UInt256.abs magnitude
+  rw [toNat_eq]
+  by_cases hs : 2 ^ 255 ≤ a.val.val
+  · rw [ite_eq_left hs, ite_eq_left hs]
+    show (a.val * (-1)).val = _
+    rw [neg_val]
+    exact Nat.mod_eq_of_lt (by omega)
+  · rw [ite_eq_right hs, ite_eq_right hs]
+
+theorem div_val (a b : UInt256) : (a / b).val.val = a.val.val / b.val.val := rfl
+
+/-- `sdiv(a, b)` divides the magnitudes, rounding toward zero, and negates the quotient when the
+signs differ. Division by zero gives zero, and `-2 ^ 255 / -1` gives `-2 ^ 255` again. -/
+@[simp] theorem sdiv_ofNat (a b : Nat) :
+    (UInt256.ofNat a).sdiv (UInt256.ofNat b)
+      = if (2 ^ 255 ≤ a % 2 ^ 256 ↔ 2 ^ 255 ≤ b % 2 ^ 256) then
+          UInt256.ofNat (magnitude (a % 2 ^ 256) / magnitude (b % 2 ^ 256))
+        else UInt256.ofNat (2 ^ 256 - magnitude (a % 2 ^ 256) / magnitude (b % 2 ^ 256)) := by
+  have hlt : ∀ x y : Nat, magnitude (x % 2 ^ 256) / y < 2 ^ 256 := fun x y =>
+    Nat.lt_of_le_of_lt (Nat.div_le_self _ _) (by unfold magnitude; split <;> omega)
+  unfold UInt256.sdiv
+  rw [toNat_ofNat, toNat_ofNat]
+  by_cases ha : 2 ^ 255 ≤ a % 2 ^ 256 <;> by_cases hb : 2 ^ 255 ≤ b % 2 ^ 256 <;>
+    simp only [ha, hb, ite_true, ite_false, iff_true, iff_false, not_true_eq_false] <;>
+    apply ext'
+  · rw [div_val, abs_val, abs_val, val_ofNat, val_ofNat, val_ofNat, Nat.mod_eq_of_lt (hlt _ _)]
+  · show (UInt256.val _ * (-1)).val = _
+    rw [neg_val, div_val, abs_val, val_ofNat, val_ofNat, val_ofNat]
+    simp only [magnitude, hb, ite_false]
+  · show (UInt256.val _ * (-1)).val = _
+    rw [neg_val, div_val, abs_val, val_ofNat, val_ofNat, val_ofNat]
+    simp only [magnitude, ha, ite_false]
+  · rw [div_val, val_ofNat, val_ofNat, val_ofNat]
+    have := hlt a (b % 2 ^ 256)
+    simp only [magnitude, ha, hb, ite_false] at this ⊢
+    rw [Nat.mod_eq_of_lt this]
+
+/-- `smod(a, b)` is the remainder of the magnitudes with the sign of `a`; zero when `b = 0`. -/
+@[simp] theorem smod_ofNat (a b : Nat) :
+    (UInt256.ofNat a).smod (UInt256.ofNat b)
+      = if b % 2 ^ 256 = 0 then UInt256.ofNat 0
+        else if 2 ^ 255 ≤ a % 2 ^ 256 then
+          UInt256.ofNat (2 ^ 256 - magnitude (a % 2 ^ 256) % magnitude (b % 2 ^ 256))
+        else UInt256.ofNat (magnitude (a % 2 ^ 256) % magnitude (b % 2 ^ 256)) := by
+  unfold UInt256.smod
+  rw [toNat_ofNat]
+  by_cases hb : b % 2 ^ 256 = 0
+  · simp only [hb, beq_self_eq_true, ite_true]; rfl
+  have hpos : 0 < magnitude (b % 2 ^ 256) := by unfold magnitude; split <;> omega
+  have hr : ((UInt256.ofNat a).abs % (UInt256.ofNat b).abs).toNat
+      = magnitude (a % 2 ^ 256) % magnitude (b % 2 ^ 256) := by
+    show (UInt256.mod _ _).val.val = _
+    unfold UInt256.mod
+    have h0 : ((UInt256.ofNat b).abs.val == 0) = false := by
+      rw [beq_eq_false_iff_ne]
+      intro h
+      have := congrArg Fin.val h
+      rw [abs_val, val_ofNat] at this
+      exact absurd this (Nat.ne_of_gt hpos)
+    rw [h0]
+    show (UInt256.abs _).val.val % (UInt256.abs _).val.val = _
+    rw [abs_val, abs_val, val_ofNat, val_ofNat]
+  rw [hr]
+  have hb' : (b % 2 ^ 256 == 0) = false := beq_eq_false_iff_ne.2 hb
+  simp only [hb', hb, Bool.false_eq_true, ite_false]
+  unfold UInt256.sgn
+  rw [toNat_ofNat, eq0_ofNat]
+  generalize hm : magnitude (a % 2 ^ 256) % magnitude (b % 2 ^ 256) = r
+  by_cases ha : 2 ^ 255 ≤ a % 2 ^ 256
+  · simp only [ha, ite_true]
+    cases r with
+    | zero => rfl
+    | succ k =>
+      have : (-1 : Int) * ((k + 1 : Nat) : Int) = Int.negSucc k := by omega
+      rw [this]
+      show UInt256.ofNat (UInt256.size - 1 - k) = _
+      rw [size_eq, show 2 ^ 256 - 1 - k = 2 ^ 256 - (k + 1) by omega]
+  · simp only [ha, ite_false]
+    by_cases h0 : a % 2 ^ 256 = 0
+    · have : r = 0 := by rw [← hm, h0]; simp
+      simp only [h0, decide_true, ite_true, this]; rfl
+    · simp only [h0, decide_false, Bool.false_eq_true, ite_false, Int.one_mul]; rfl
+
 /-! Sanity checks. `2 ^ 256 - n` is the word of `-n`. -/
 
 example : (UInt256.ofNat 0).sgt (UInt256.ofNat (2 ^ 256 - 1)) = UInt256.ofNat 1 := by simp
@@ -202,5 +303,15 @@ example : (UInt256.ofNat 1).sar (UInt256.ofNat 7) = UInt256.ofNat 3 := by simp
 example : (UInt256.ofNat 1).sar (UInt256.ofNat (2 ^ 256 - 7)) = UInt256.ofNat (2 ^ 256 - 4) := by simp
 example : (UInt256.ofNat 256).sar (UInt256.ofNat (2 ^ 256 - 7)) = UInt256.ofNat (2 ^ 256 - 1) := by simp
 example : (UInt256.ofNat 256).sar (UInt256.ofNat 7) = UInt256.ofNat 0 := by simp
+example : (UInt256.ofNat 7).sdiv (UInt256.ofNat 2) = UInt256.ofNat 3 := by simp
+example : (UInt256.ofNat (2 ^ 256 - 7)).sdiv (UInt256.ofNat 2) = UInt256.ofNat (2 ^ 256 - 3) := by simp
+example : (UInt256.ofNat 7).sdiv (UInt256.ofNat (2 ^ 256 - 2)) = UInt256.ofNat (2 ^ 256 - 3) := by simp
+example : (UInt256.ofNat (2 ^ 256 - 7)).sdiv (UInt256.ofNat (2 ^ 256 - 2)) = UInt256.ofNat 3 := by simp
+example : (UInt256.ofNat (2 ^ 256 - 7)).sdiv (UInt256.ofNat 0) = UInt256.ofNat 0 := by simp
+example : (UInt256.ofNat (2 ^ 255)).sdiv (UInt256.ofNat (2 ^ 256 - 1)) = UInt256.ofNat (2 ^ 255) := by simp
+example : (UInt256.ofNat 7).smod (UInt256.ofNat (2 ^ 256 - 4)) = UInt256.ofNat 3 := by simp
+example : (UInt256.ofNat (2 ^ 256 - 7)).smod (UInt256.ofNat 4) = UInt256.ofNat (2 ^ 256 - 3) := by simp
+example : (UInt256.ofNat (2 ^ 256 - 8)).smod (UInt256.ofNat 4) = UInt256.ofNat 0 := by simp
+example : (UInt256.ofNat 7).smod (UInt256.ofNat 0) = UInt256.ofNat 0 := by simp
 
 end Ratsol.UInt256
