@@ -22,7 +22,8 @@
       "reason": { "type": "null" },
       "contract": { "type": "object" },
       "compiler": { "type": "object" },
-      "theorem": { "type": "object" }
+      "theorem": { "type": "object" },
+      "deployment": { "properties": { "status": { "const": "proved" } } }
     }
   },
   "else": { "properties": { "reason": { "type": "string" } } },
@@ -32,7 +33,7 @@
       "const": 1
     },
     "status": {
-      "description": "PROVED: the Lean kernel accepted the theorem, with the standard axioms only. DISPROVED: the theorem was not proved, and a function has a counterexample, a call that the replay on the semantics found to break the function's statement. UNKNOWN: the theorem was neither proved nor disproved (goals left open with no counterexample found, out of heartbeats, or Lean failed); this says nothing about whether the contract meets the specification. UNSUPPORTED: the contract or its Yul is outside the supported subset. ERROR: the input cannot be verified as given (solc reported errors, the specification does not check, solc's output disagrees with Lean's storage layout or selectors, a file cannot be read).",
+      "description": "PROVED: the Lean kernel accepted the theorem and, for a specification with an invariant, the one about the deployment, with the standard axioms only. DISPROVED: the theorem was not proved, and a function has a counterexample, a call that the replay on the semantics found to break the function's statement. UNKNOWN: the theorem was neither proved nor disproved (goals left open with no counterexample found, out of heartbeats, or Lean failed); this says nothing about whether the contract meets the specification. UNSUPPORTED: the contract or its Yul is outside the supported subset. ERROR: the input cannot be verified as given (solc reported errors, the specification does not check, solc's output disagrees with Lean's storage layout or selectors, a file cannot be read).",
       "enum": ["PROVED", "DISPROVED", "UNKNOWN", "UNSUPPORTED", "ERROR"]
     },
     "reason": {
@@ -133,6 +134,10 @@
       "type": "array",
       "items": { "$ref": "#/$defs/function" }
     },
+    "deployment": {
+      "description": "For a specification with an invariant, the result of the proof that the deployment establishes it. null if the specification has no invariant, or if Lean did not get to the proof. Absent from results written before this field was added.",
+      "oneOf": [{ "type": "null" }, { "$ref": "#/$defs/deployment" }]
+    },
     "trusted": {
       "description": "What a PROVED result, or a DISPROVED one when the status is DISPROVED, relies on without proof (the trusted computing base and the assumptions of the model).",
       "type": "array",
@@ -196,6 +201,63 @@
         "counterexample": {
           "description": "For an open function, a call that breaks its statement, found by a solver and confirmed by the replay; null if none was found.",
           "oneOf": [{ "type": "null" }, { "$ref": "#/$defs/counterexample" }]
+        }
+      }
+    },
+    "deployment": {
+      "type": "object",
+      "required": ["status", "open", "error", "theorem"],
+      "additionalProperties": false,
+      "properties": {
+        "status": {
+          "description": "proved: Lean proved the statement. open: some goal is left open, or the proof stopped with an error. notTried: a constructor parameter is outside the supported subset, so there is no statement to prove.",
+          "enum": ["proved", "open", "notTried"]
+        },
+        "open": {
+          "description": "Each part of the statement that is not proved, with the goals left open on it, one per path through the creation code. Empty if there is none.",
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["requirement", "goals"],
+            "additionalProperties": false,
+            "properties": {
+              "requirement": {
+                "description": "What this part of the statement asks of the deployment.",
+                "type": "string"
+              },
+              "goals": {
+                "description": "The goals left open, as Lean prints them.",
+                "type": "array",
+                "items": { "type": "string" }
+              }
+            }
+          }
+        },
+        "error": {
+          "description": "The error the proof stopped with, or why it was not tried, if any.",
+          "type": ["string", "null"]
+        },
+        "theorem": {
+          "description": "The theorem about the deployment, and the axioms its proof depends on, as the kernel reports them. null if there is none or Lean did not get to it.",
+          "oneOf": [
+            { "type": "null" },
+            {
+              "type": "object",
+              "required": ["name", "statement", "axioms"],
+              "additionalProperties": false,
+              "properties": {
+                "name": { "type": "string" },
+                "statement": {
+                  "description": "The statement: Ratsol.Spec.DeploymentEstablishes applied to the interface, the types of the constructor's parameters, the Yul text, the creation and runtime bytecode and the specification text.",
+                  "type": "string"
+                },
+                "axioms": {
+                  "type": "array",
+                  "items": { "type": "string" }
+                }
+              }
+            }
+          ]
         }
       }
     },

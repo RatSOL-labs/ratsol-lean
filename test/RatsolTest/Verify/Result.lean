@@ -4,8 +4,8 @@ import Lean.Data.Json.Elab
 /-!
 # The JSON form of a verification result
 
-The fields of `schema/verify-result.v1.schema.json`, and the reading of the objects `vc_meets`
-logs, run by `#guard`. A result of every status is written by `ratsol verify` in ratsol-cli's tests.
+The fields of `schema/verify-result.v1.schema.json`, and the reading of the objects `vc_meets` and
+`vc_deployment` log, run by `#guard`. A result of every status is written by `ratsol verify` in ratsol-cli's tests.
 -/
 
 namespace RatsolTest.Verify.Result
@@ -21,11 +21,11 @@ def keys (j : Json) : List String :=
 
 -- every field of the schema, nothing else, even when almost nothing is known
 #guard keys (Result.toJson { status := .error, reason := some "no" }) ==
-  ["compiler", "contract", "functions", "hashes", "reason", "schemaVersion", "status", "theorem",
+  ["compiler", "contract", "deployment", "functions", "hashes", "reason", "schemaVersion", "status", "theorem",
    "trusted"]
 
 #guard (Result.toJson { status := .error, reason := some "no" }).compress ==
-  "{\"compiler\":null,\"contract\":null,\"functions\":[],\"hashes\":{\"creationBytecode\":null," ++
+  "{\"compiler\":null,\"contract\":null,\"deployment\":null,\"functions\":[],\"hashes\":{\"creationBytecode\":null," ++
   "\"runtimeBytecode\":null,\"specification\":null,\"yul\":null},\"reason\":\"no\"," ++
   "\"schemaVersion\":1,\"status\":\"ERROR\",\"theorem\":null,\"trusted\":" ++
   (Json.arr (trusted.map Json.str).toArray).compress ++ "}"
@@ -53,6 +53,24 @@ def proved : Result where
   json% [{signature: "owner()", status: "proved", "open": [], error: null, counterexample: null}]
 #guard (Result.toJson proved).getObjValD "reason" == Json.null
 #guard (Result.toJson proved).getObjValD "status" == "PROVED"
+
+#guard (Result.toJson proved).getObjValD "deployment" == Json.null
+#guard (Result.toJson proved).getObjValD "trusted" == Json.arr (trusted.map Json.str).toArray
+
+/-- With an invariant, a second theorem, and more to rely on. -/
+def deployed : Result :=
+  { proved with
+    deployment := some { status := "proved",
+                         theoremResult := some { name := "D", statement := "S", axioms := [] } } }
+
+#guard (Result.toJson deployed).getObjValD "deployment" ==
+  json% {status: "proved", "open": [], error: null, "theorem": {name: "D", statement: "S", "axioms": []}}
+#guard (Result.toJson deployed).getObjValD "trusted" ==
+  Json.arr ((trusted ++ trustedDeployment).map Json.str).toArray
+
+#guard DeploymentResult.toJson
+    { status := "open", opens := [{ requirement := "r", goals := ["g"] }], error := some "e" } ==
+  json% {status: "open", "open": [{requirement: "r", goals: ["g"]}], error: "e", "theorem": null}
 
 /-- A counterexample to OwnerBuggy's `setOwner`. -/
 def ownerCounterexample : Counterexample where
@@ -112,6 +130,11 @@ def disproved : Result :=
     "open": [], error: "boom"})).toOption ==
   some ({ signature := "f()", status := "open", error := some "boom" } : FunctionResult)
 #guard (FunctionResult.fromJson? (json% {signature: "f()"})).toOption.isNone
+
+-- the object `vc_deployment` logs
+#guard (DeploymentResult.fromJson? (json% {ratsol: "deployment", status: "open",
+    "open": [{requirement: "r", goals: ["g"]}], error: null})).toOption ==
+  some { status := "open", opens := [{ requirement := "r", goals := ["g"] }] }
 
 -- with the solver's reasons, one per goal (`null` for a goal it was not tried on); they are only
 -- read, not written back
