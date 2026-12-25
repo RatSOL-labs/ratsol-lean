@@ -20,6 +20,8 @@ any caller and any `cap`: the deployment `Ratsol.Yul.deployStateWith` describes.
   and by `tallyDeployStorage` every count and the total then start at 0. Like the specification, it
   assumes `MappingSlotsInjective 3`: the sum reads every address's slot, and none of them may be
   `cap`'s.
+- `tallyDeploymentEstablishes`: the same for the deployment read from `solc`'s output alone, proved by
+  `vc_deployment` with none of the lemmas here.
 
 `codesize()`, `datasize` and `dataoffset` read the numbers `tallyObjects` gives; that they are the
 ones `Ratsol.Yul.solcObjects` takes from `solc`'s bytecode is checked by the kernel
@@ -183,5 +185,13 @@ theorem tallyDeployEstablishes :
   rw [hsum, hw, ite_eq_right (by decide)]
 
 #assert_proved tallyDeployEstablishes
+
+/-- The deployment of `solc`'s output for Tally establishes the invariant of `Tally.spec`. -/
+theorem tallyDeploymentEstablishes :
+    Ratsol.Spec.DeploymentEstablishes interface [.uint 256] tallyYul tallyCreationBytes
+      tallyRuntimeBytes tallySpec := by
+  vc_deployment
+
+#assert_proved tallyDeploymentEstablishes
 
 end RatsolTest.Tally
