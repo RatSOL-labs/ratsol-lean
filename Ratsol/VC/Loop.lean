@@ -202,12 +202,16 @@ elab "vc_split_hyp_ifs" : tactic => do
     statement expects (`errorData (utf8 "…")`, `panicData panicOverflow`), once both are bytes. Fails
     at once on any other goal, where `decide` could only get stuck on a variable, and on one that
     mentions the sum of a mapping, where it would add up `2 ^ 160` values: after a deployment, whose
-    storage starts empty, such a goal may have no variable left. -/
+    storage starts empty, such a goal may have no variable left. Nor does it try a goal with an `∃`,
+    the returned value of a function that returns a constant: `decide` would try the values one by one,
+    and the lemmas of `vc_leaf` give the value. -/
 elab "vc_decide" : tactic => withMainContext do
   let t ← instantiateMVars (← getMainTarget)
   if t.hasFVar || t.hasMVar then throwError "vc_decide: the goal mentions a variable"
   if (t.find? (·.isConstOf ``Ratsol.Ghost.mappingSum)).isSome then
     throwError "vc_decide: the goal mentions the sum of a mapping"
+  if (t.find? (·.isConstOf ``Exists)).isSome then
+    throwError "vc_decide: the goal asks for a value"
   evalTactic (← `(tactic| decide))
 
 /-- Closes a goal with no execution left: the goal is already closed, is decided as a closed term

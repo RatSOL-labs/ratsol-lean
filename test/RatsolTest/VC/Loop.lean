@@ -169,6 +169,15 @@ example (w : Nat) :
         = (EvmYul.UInt256.ofNat (Ratsol.Abi.signExtend 24 res)).toByteArray := by
   vc_leaf
 
+-- a constant returned: there is no variable in the goal, but a value to give
+example : ∃ res, res < 2 ^ 8 ∧ (EvmYul.UInt256.ofNat 18).toByteArray
+    = (EvmYul.UInt256.ofNat res).toByteArray ∧ (res : Int) = 18 := by
+  vc_leaf
+example : ∃ res, res < 2 ^ 8 ∧ (EvmYul.UInt256.ofNat (2 ^ 256 - 128)).toByteArray
+    = (EvmYul.UInt256.ofNat (Ratsol.Abi.signExtend 8 res)).toByteArray ∧
+      Ratsol.Math.signedValue 8 res = -128 := by
+  vc_leaf
+
 -- not the field itself, whose bits above the 24 are 0 when it is negative
 set_option linter.unusedTactic false in
 example : True := by
