@@ -52,6 +52,10 @@ example : ensuresOf "result == x * total / 3 && x % 2 == 0" =
     .ok (.and (.eq .result (.div (.mul (.param 0) (.word false 3)) (.lit 3)))
       (.eq (.mod (.param 0) (.lit 2)) (.lit 0))) := rfl
 
+-- So is a power.
+example : ensuresOf "2 ** result <= x" =
+    .ok (.le (.pow (.lit 2) .result) (.param 0)) := rfl
+
 -- `forall` binds a variable below the type's bound; `bound 0` is the innermost one.
 example : ensuresOf "forall (address b) b != a ==> balances[b] == old(balances[b])" =
     .ok (.all (2 ^ 160) (.imp (.not (.eq (.bound 0) (.param 1)))
@@ -78,6 +82,8 @@ example : err "spec C { function g(uint256 x, address a) { ensures y == 1; } }" 
     "line 1, column 45: unknown name 'y'" := rfl
 example : err "spec C { function g(uint256 x, address a) { ensures a / x == 1; } }" =
     "line 1, column 45: '/' cannot take an address and a number" := rfl
+example : err "spec C { function g(uint256 x, address a) { ensures 2 ** a == 1; } }" =
+    "line 1, column 45: '**' cannot take a number and an address" := rfl
 example : err "spec C { function g(uint256 x, address a) { requires old(total) == 0; } }" =
     "line 1, column 45: old(...) is only allowed in ensures and update" := rfl
 example : err "spec C { function g(uint256 x, address a) { ensures old(old(total)) == 0; } }" =

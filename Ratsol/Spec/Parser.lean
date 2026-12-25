@@ -28,7 +28,8 @@ Expressions, from the loosest to the tightest binding operator:
 | `==`, `!=` | left |
 | `<`, `<=`, `>`, `>=` | left |
 | `+`, `-` | left |
-| `*` | left |
+| `*`, `/`, `%` | left |
+| `**` | right |
 | `!` (prefix), `m[k]` (postfix) | |
 
 The primary expressions are numbers, `true`, `false`, `msg.sender`, `msg.value`, `result`,
@@ -75,6 +76,7 @@ def binOp? : Token → Option (BinOp × Nat)
   | .sym "*" => some (.mul, 8)
   | .sym "/" => some (.div, 8)
   | .sym "%" => some (.mod, 8)
+  | .sym "**" => some (.pow, 9)
   | _ => none
 
 def clauseKind? : String → Option ClauseKind
@@ -153,7 +155,8 @@ def climb : Nat → Nat → Expr → P Expr
             if op = .imp then expr fuel ts'
             else do
               let (r, ts) ← unary fuel ts'
-              climb fuel (prec + 1) r ts
+              -- `a ** b ** c` is `a ** (b ** c)`, as in Solidity
+              climb fuel (if op = .pow then prec else prec + 1) r ts
           climb fuel minPrec (.bin op lhs rhs) ts
         else .ok (lhs, ts)
       | none => .ok (lhs, ts)

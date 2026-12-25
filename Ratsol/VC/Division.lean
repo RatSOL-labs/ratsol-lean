@@ -46,7 +46,7 @@ theorem cond_nonneg {c : Prop} {a b : Int} (ha : 0 ≤ a) (hb : 0 ≤ b) :
   classical rw [Ratsol.Spec.cond_eq_if]; split <;> assumption
 
 /-- A proof of `0 ≤ e`, for an integer `e` built from casts of natural numbers and literals with `+`,
-    `*`, `/`, `%` and conditions. -/
+    `*`, `/`, `%`, powers and conditions. -/
 partial def nonnegProof? (e : Expr) : MetaM (Option Expr) := do
   let bin (thm : Name) (a b : Expr) : MetaM (Option Expr) := do
     let some ha ← nonnegProof? a | return none
@@ -62,6 +62,10 @@ partial def nonnegProof? (e : Expr) : MetaM (Option Expr) := do
   | (``HMod.hMod, #[_, _, _, _, a, b]) =>
     let some ha ← nonnegProof? a | return none
     return some (← mkAppOptM ``emod_nonneg_of_nonneg #[a, b, ha])
+  | (``HPow.hPow, #[_, .const ``Nat _, _, _, a, k]) =>
+    let some ha ← nonnegProof? a | return none
+    return some (← mkExpectedTypeHint (← mkAppOptM ``Int.pow_nonneg #[a, k, ha])
+      (← mkAppM ``LE.le #[mkIntLit 0, e]))
   | (``Ratsol.Spec.cond, #[c, a, b]) =>
     let some ha ← nonnegProof? a | return none
     let some hb ← nonnegProof? b | return none

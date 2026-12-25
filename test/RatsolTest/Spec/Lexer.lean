@@ -33,6 +33,10 @@ example : tokens "a ==> b == c != !d <= e < f && g || h ? i : j" =
 example : tokens "a / b % c /* d */ / e // f" =
     .ok [.ident "a", .sym "/", .ident "b", .sym "%", .ident "c", .sym "/", .ident "e"] := by decide
 
+-- `**` is one token, `* *` is two.
+example : tokens "2 ** a * * b" =
+    .ok [.number 2, .sym "**", .ident "a", .sym "*", .sym "*", .ident "b"] := by decide
+
 -- `=` alone is a symbol too, for `ghost` and `update`.
 example : tokens "x = y == z" = .ok [.ident "x", .sym "=", .ident "y", .sym "==", .ident "z"] := by
   decide

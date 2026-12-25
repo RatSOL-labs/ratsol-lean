@@ -15,7 +15,7 @@ a static slot or the entry of a mapping for one of the `candidates` (`Ratsol.Rep
 its value is right under `MappingSlotsInjective slots`, the collision freedom of keccak256 the
 theorems assume: so are the values and truths that depend on it, and `Term.value?_sound` and
 `Formula.truth?_sound` take that hypothesis. What cannot be computed is a sum over a storage with
-another slot, and `forall (T x) body` over a type with many values, such as an address or a
+another slot, a power too large to write down (`powerFits`), and `forall (T x) body` over a type with many values, such as an address or a
 `uint256`: not every value can be tried. `truth?` tries the values in `candidates` that are values
 of `T` (for a counterexample: the caller, the arguments, a value a solver found). If the body is
 false for one of them, the `forall` is false; otherwise its truth is not known (`none`). Over a type
@@ -104,6 +104,10 @@ def Term.value? (slots : Nat) (candidates : List Nat) (env : Env) : Term → Opt
   | .mod a b => match a.value? slots candidates env, b.value? slots candidates env with
     | some x, some y => some (x.tmod y)
     | _, _ => none
+  -- a power that would take too long to write down is not computed
+  | .pow a b => match a.value? slots candidates env, b.value? slots candidates env with
+    | some x, some y => if powerFits x y.toNat then some (x ^ y.toNat) else none
+    | _, _ => none
   | .ite c a b => match c.truth? slots candidates env with
     | some true => a.value? slots candidates env
     | some false => b.value? slots candidates env
@@ -169,6 +173,15 @@ theorem Term.value?_sound (slots : Nat) (cs : List Nat) (hinj : MappingSlotsInje
     · rename_i x y hx hy
       simp only [Option.some.injEq] at h
       simp [Term.eval, Term.value?_sound slots cs hinj a env x hx, Term.value?_sound slots cs hinj b env y hy, h]
+    · cases h
+  | .pow a b, env, v, h => by
+    simp only [Term.value?] at h
+    split at h
+    · rename_i x y hx hy
+      split at h
+      · simp only [Option.some.injEq] at h
+        simp [Term.eval, Term.value?_sound slots cs hinj a env x hx, Term.value?_sound slots cs hinj b env y hy, h]
+      · cases h
     · cases h
   | .ite c a b, env, v, h => by
     simp only [Term.value?] at h

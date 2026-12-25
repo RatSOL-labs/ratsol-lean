@@ -24,6 +24,14 @@ example (env : Env) : (Term.mod (.lit 7) (.sub (.lit 0) (.lit 2))).eval env = 1 
 example (env : Env) : (Term.div (.lit 7) (.lit 0)).eval env = 0 := rfl
 example (env : Env) : (Term.mod (.lit 7) (.lit 0)).eval env = 7 := by simp [Term.eval]
 
+-- `**` never wraps around; a negative exponent gives 1.
+example (env : Env) : (Term.pow (.lit 2) (.lit 256)).eval env = 2 ^ 256 := by simp [Term.eval]
+example (env : Env) : (Term.pow (.sub (.lit 0) (.lit 2)) (.lit 3)).eval env = -8 := by
+  simp [Term.eval]
+example (env : Env) : (Term.pow (.lit 0) (.lit 0)).eval env = 1 := by simp [Term.eval]
+example (env : Env) : (Term.pow (.lit 2) (.sub (.lit 0) (.lit 1))).eval env = 1 := by
+  simp [Term.eval]
+
 -- `old` reads the storage before the call, otherwise the storage after it.
 example (env : Env) : (Term.word true 2).eval env = (slotWord env.pre (.ofNat 2) : Int) := rfl
 example (env : Env) : (Term.field false ⟨1, 20, 1⟩).eval env

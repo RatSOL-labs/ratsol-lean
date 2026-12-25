@@ -126,7 +126,7 @@ def Typed.describe : Typed → String
   | .prop _ => "a proposition"
 
 def _root_.Ratsol.Spec.Syntax.BinOp.symbol : BinOp → String
-  | .add => "+" | .sub => "-" | .mul => "*" | .div => "/" | .mod => "%"
+  | .add => "+" | .sub => "-" | .mul => "*" | .div => "/" | .mod => "%" | .pow => "**"
   | .eq => "==" | .ne => "!=" | .lt => "<" | .le => "<=" | .gt => ">" | .ge => ">="
   | .and => "&&" | .or => "||" | .imp => "==>"
 
@@ -250,6 +250,7 @@ def resolve (s : Scope) : Expr → Except String Typed
     | .mul, .num x, .num y => .ok (.num (.mul x y))
     | .div, .num x, .num y => .ok (.num (.div x y))
     | .mod, .num x, .num y => .ok (.num (.mod x y))
+    | .pow, .num x, .num y => .ok (.num (.pow x y))
     | .lt, .num x, .num y => .ok (.prop (.lt x y))
     | .le, .num x, .num y => .ok (.prop (.le x y))
     | .gt, .num x, .num y => .ok (.prop (.lt y x))
