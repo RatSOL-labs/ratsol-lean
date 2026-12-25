@@ -7,7 +7,7 @@ import Ratsol.Yul.MulDiv
 Running the body of a function such as OpenZeppelin's `mulDiv` on symbolic words gives a word
 expression that no arithmetic tactic reads as the number it is. `Ratsol/Yul/` proves once what a
 call of such a function does, and symbolic execution uses that theorem in place of the body. This
-module has what the functions share (`Ratsol.VC.MulDiv`):
+module has what the functions share (`Ratsol.VC.MulDiv`, `Ratsol.VC.Sqrt`):
 
 * A property `Has c f` says that the contract `c` has the proved definition as its function `f`. The
   compiled code only proposes the names `f`: the kernel checks each against the contract's function

@@ -1,6 +1,7 @@
 import Lean.Elab.Tactic
 import EvmYul.Yul.Ast
 import Ratsol.VC.MulDiv
+import Ratsol.VC.Sqrt
 
 /-!
 # The contract's code as hypotheses
@@ -11,8 +12,8 @@ dispatcher and function table through the projections `ownerCode.dispatcher` and
 on the projection does not fire. `add_code_eqns` instead adds, for each contract constant in the
 goal, the equations `c.dispatcher = <its statements>` and `c.functions = <its function table>` as
 hypotheses, proved by `rfl`; `simp` rewrites with them where the code is read, and the contract stays
-folded everywhere else in the state. For each function of the contract with the definition of
-`mulDiv` that `Ratsol.Yul.MulDiv` covers it also adds that fact (`Ratsol.VC.MulDiv`).
+folded everywhere else in the state. For each function of the contract with the
+proved definition of `mulDiv` or `sqrt` it also adds that fact (`Ratsol.VC.Library`).
 
 `clear_code_eqns` removes them again, before arithmetic that does not need the code.
 -/
@@ -43,16 +44,17 @@ def codeConsts (e : Expr) : MetaM (Array Expr) := do
   return out
 
 /-- Is `ty` a fact about the code that `add_code_eqns` adds: an equation `c.dispatcher = …` or
-    `c.functions = …`, or `HasMulDiv c f`? -/
+    `c.functions = …`, or `HasMulDiv c f`, or `HasSqrt c f`? -/
 def isCodeEqn (ty : Expr) : Bool :=
   match ty.eq? with
   | some (_, lhs, _) =>
     lhs.getAppNumArgs == 1 && (lhs.isAppOf ``EvmYul.Yul.Ast.YulContract.dispatcher
       || lhs.isAppOf ``EvmYul.Yul.Ast.YulContract.functions)
-  | none => ty.isAppOf ``Ratsol.Yul.MulDiv.HasMulDiv
+  | none => ty.isAppOf ``Ratsol.Yul.MulDiv.HasMulDiv || ty.isAppOf ``Ratsol.Yul.Sqrt.HasSqrt
 
 /-- Adds `c.dispatcher = …` and `c.functions = …` for each contract constant `c` in the goal, and
-    `HasMulDiv c f` for each of its functions `f` that is a proved `mulDiv`. -/
+    `HasMulDiv c f` or `HasSqrt c f` for each of its functions `f` that is a proved `mulDiv` or
+    `sqrt`. -/
 def addCodeEqns (g : MVarId) : MetaM MVarId := g.withContext do
   let t ← instantiateMVars (← g.getType)
   let mut g := g
@@ -64,7 +66,7 @@ def addCodeEqns (g : MVarId) : MetaM MVarId := g.withContext do
       g := g'
       if fld == ``EvmYul.Yul.Ast.YulContract.functions then
         let names := (stringLits rhs).toList
-        for (ty, pf) in ← mulDivFacts c names do
+        for (ty, pf) in (← mulDivFacts c names) ++ (← sqrtFacts c names) do
           let (_, g') ← (← g.assert (← mkFreshUserName `hcode) ty pf).intro1P
           g := g'
   return g
