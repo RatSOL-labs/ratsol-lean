@@ -45,6 +45,7 @@ import RatsolTest.Range.Calldata
 import RatsolTest.Range.Constructor
 import RatsolTest.MulDiv.Code
 import RatsolTest.MulDiv.VC
+import RatsolTest.Sqrt.Code
 import RatsolTest.Parser.Lexer
 import RatsolTest.Parser.Parser
 import RatsolTest.Parser.Print

@@ -10,7 +10,8 @@ snapshot as the example's Lean code. This script runs
 and compares the output with the snapshot byte for byte, except that the snapshot ends with exactly
 one newline (`forge inspect` prints an extra one). Exits non-zero on any difference.
 With --update it writes the current output to the snapshots instead.
-The snapshots in test/RatsolTest/MulDiv are checked by check_mul_div_yul.py.
+The snapshots in test/RatsolTest/MulDiv and test/RatsolTest/Sqrt are checked by
+check_openzeppelin_yul.py.
 """
 import pathlib
 import subprocess

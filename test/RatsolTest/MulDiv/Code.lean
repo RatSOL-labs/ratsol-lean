@@ -8,7 +8,7 @@ import Ratsol.Yul.MulDiv
 # `mulDiv` in contracts compiled by `solc`
 
 Contracts that use OpenZeppelin's `Math.mulDiv` (`*.sol` in this directory), read from
-snapshots of `solc`'s `irOptimized` output (`scripts/check_mul_div_yul.py` compares them with the
+snapshots of `solc`'s `irOptimized` output (`scripts/check_openzeppelin_yul.py` compares them with the
 compiler). For two of them, the kernel checks that the contract's function table holds the
 definition `Ratsol.Yul.MulDiv` is about, so `call_mulDiv` applies to them:
 
