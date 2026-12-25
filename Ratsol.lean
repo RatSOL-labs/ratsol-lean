@@ -52,6 +52,7 @@ import Ratsol.Replay.Eval
 import Ratsol.Replay.Replay
 import Ratsol.VC.Omega
 import Ratsol.VC.Bitwise
+import Ratsol.VC.Library
 import Ratsol.VC.MulDiv
 import Ratsol.VC.Code
 import Ratsol.VC.Step

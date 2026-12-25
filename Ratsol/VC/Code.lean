@@ -63,7 +63,8 @@ def addCodeEqns (g : MVarId) : MetaM MVarId := g.withContext do
       let (_, g') ← (← g.assert (← mkFreshUserName `hcode) (← mkEq lhs rhs) (← mkEqRefl rhs)).intro1P
       g := g'
       if fld == ``EvmYul.Yul.Ast.YulContract.functions then
-        for (ty, pf) in ← mulDivFacts c rhs do
+        let names := (stringLits rhs).toList
+        for (ty, pf) in ← mulDivFacts c names do
           let (_, g') ← (← g.assert (← mkFreshUserName `hcode) ty pf).intro1P
           g := g'
   return g
