@@ -206,4 +206,9 @@ example (x y : Nat) :
   fail_if_success (left; unfold productCheck; vc_loop; done)
   right; trivial
 
+-- the first line of `log2` on its own, which other code may compute too, stays an `if`
+example (x : Nat) (hx : x < 2 ^ 256) (h : 2 ^ 128 ≤ x) :
+    ((EvmYul.UInt256.ofNat x).gt (.ofNat (2 ^ 128 - 1))).shiftLeft (.ofNat 7) = .ofNat 128 := by
+  vc_loop
+
 end RatsolTest.VC
