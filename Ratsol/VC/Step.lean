@@ -43,7 +43,8 @@ arguments first, ends up evaluating the condition of that `if` on symbolic words
 a packed field is written in one branch of an `if`/`else` and read back by the `assert`, the check
 ran out of memory. So `vc_simp` turns `iota` off and reduces matches with `matchEqn`: the
 discriminants first, then the matcher's equation for the alternative, each step with a proof. For
-the same reason `sstore` is not unfolded but rewritten by a lemma (`sstore_eq`).
+the same reason `sstore` and `sload` are not unfolded but rewritten by a lemma each (`sstore_eq`,
+`sload_eq`).
 -/
 
 namespace Ratsol.VC
@@ -124,6 +125,20 @@ theorem sstore_eq (s : EvmYul.State .Yul) (k v : EvmYul.UInt256) :
   dsimp only
   generalize s.accountMap.find! s.executionEnv.codeOwner = a
   cases a
+  cases s.accountMap.find? s.executionEnv.codeOwner <;> rfl
+
+/-- What `sload` reads, as a `match` on the account that `matchEqn` reduces with a proof. Its
+    definition reads through `Option.option`, which `simp` unfolds to that `match` by `rfl`: after a
+    packed field is written to one slot, the kernel, asked to compare the two for a read of the next
+    slot, evaluated the storage with the first write in it until memory ran out. -/
+theorem sload_eq (s : EvmYul.State .Yul) (k : EvmYul.UInt256) :
+    s.sload k = ({ s with
+        substate := s.substate.addAccessedStorageKey (s.executionEnv.codeOwner, k) },
+      match s.accountMap.find? s.executionEnv.codeOwner with
+      | none => ⟨0⟩
+      | some acc => acc.lookupStorage k) := by
+  unfold EvmYul.State.sload EvmYul.State.lookupAccount EvmYul.State.addAccessedStorageKey
+  dsimp only
   cases s.accountMap.find? s.executionEnv.codeOwner <;> rfl
 
 /-- `simp` does not look inside `sstoreRefund`. -/
@@ -244,6 +259,7 @@ macro_rules
         (disch := vc_simp_disch)
         [$extra,*, ↓Ratsol.VC.stopIte, ↓Ratsol.VC.pushMatch, ↓Ratsol.VC.matchEqn,
         ↓Ratsol.VC.mulDivCall, ↓Ratsol.VC.sqrtCall, ↓Ratsol.VC.sstore_eq, ↓Ratsol.VC.keepRefund,
+        ↓Ratsol.VC.sload_eq,
         Ratsol.Yul.mstore_memory_eq, Ratsol.Yul.keccak256_fst, Ratsol.Yul.keccak256_memory,
         Ratsol.Yul.write_empty_64, Ratsol.Yul.write_words_0, Ratsol.Yul.write_words_32,
         Ratsol.Yul.read_words_64, Ratsol.Yul.return_word_at_128, Ratsol.Yul.mload_fst,
