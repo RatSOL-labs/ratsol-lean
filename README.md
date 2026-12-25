@@ -625,10 +625,10 @@ The result is written to `result.json` in the form of `schema/verify-result.v1.s
 
 - block data: `timestamp`, `number`, `chainid`, `coinbase`, `prevrandao`, `gaslimit`, `basefee`, `blobbasefee`, `blockhash`;
 - transaction data: `origin`, `gasprice`, `blobhash`, `gas`, and `tload`, since transient storage keeps what earlier calls of the same transaction wrote;
-- accounts: `balance`, `selfbalance`, `extcodesize`, and `address`, since the contract's address is one fixed number in the model, and a specification could be proved for that number only;
-- `call`, `callcode`, `staticcall`, `delegatecall` and `selfdestruct`.
+- accounts: `balance`, `selfbalance`, `extcodesize`, `extcodecopy`, `extcodehash`, and `address`, since the contract's address is one fixed number in the model, which no deployment has;
+- `call`, `callcode`, `staticcall`, `delegatecall`, `create`, `create2` and `selfdestruct`.
 
-The parser accepts all of them, so the differential test still runs them.
+The parser does not accept `extcodecopy`, `extcodehash`, `create` and `create2`, so in runtime code it refuses them first. It accepts the others, so the differential test can still run them.
 
 ## Starting a specification
 
