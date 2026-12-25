@@ -37,6 +37,7 @@ import RatsolTest.Token.Transfer
 import RatsolTest.Token.Getters
 import RatsolTest.Token.Constructor
 import RatsolTest.Token.Calldata
+import RatsolTest.Position.Code
 import RatsolTest.Range.Code
 import RatsolTest.Range.Fields
 import RatsolTest.Range.Include
@@ -92,6 +93,7 @@ import RatsolTest.Tally.VC
 import RatsolTest.Token.VC
 import RatsolTest.Range.VC
 import RatsolTest.Listing.VC
+import RatsolTest.Position.VC
 import RatsolTest.VC.Meets
 import RatsolTest.VC.Establishes
 import RatsolTest.VC.Deployment
