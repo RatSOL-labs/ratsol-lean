@@ -105,7 +105,10 @@ macro_rules | `(tactic| vc_solver_normalize) => `(tactic| (
   try vc_sum_facts
   try simp (config := { implicitDefEqProofs := false }) (disch := vc_hyp_disch) only
     [Ratsol.VC.exists_returned_word, Ratsol.VC.exists_returned_word_only,
-    Ratsol.VC.exists_returned_scaled_word, Ratsol.VC.exists_returned_scaled_word_only, ne_eq,
+    Ratsol.VC.exists_returned_scaled_word, Ratsol.VC.exists_returned_scaled_word_only,
+    Ratsol.VC.exists_returned_signed_word, Ratsol.VC.exists_returned_signed_word_only,
+    Ratsol.VC.signExtend_mod, Ratsol.VC.signExtend_mod_word, Ratsol.VC.signedValue_signExtend,
+    Ratsol.Math.signedValue, Ratsol.Abi.signExtend, Nat.reduceSub, ne_eq,
     Ratsol.VC.addr_eq_iff, Ratsol.UInt256.land_ofNat, Ratsol.VC.ofUInt256_ofNat_val,
     Ratsol.VC.Solver.slotWord_eq_storageNat, Ratsol.VC.Solver.mappingSlot_toNat,
     Ratsol.VC.Solver.word_eq_iff,

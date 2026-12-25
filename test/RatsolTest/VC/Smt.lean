@@ -241,6 +241,34 @@ example (σ : Storage) (caller : AccountAddress) (t : Nat) (ht : t < 2 ^ 32) :
   smt_query t
   sorry
 
+-- the returned word of an `int24`: it must be the sign extension of its low 24 bits, whose signed
+-- value is compared with that of the argument
+/--
+info: (set-logic ALL)
+(set-option :produce-models true)
+(declare-fun sw (Int) Int)
+(declare-const v0 Int)
+(assert (>= v0 0))
+(assert (< v0 1461501637330902918203684832716283019655932542976))
+(declare-const v1 Int)
+(assert (>= v1 0))
+(declare-const v2 Int)
+(assert (>= v2 0))
+(assert (< v2 115792089237316195423570985008687907853269984665640564039457584007913129639936))
+(assert (< v1 16777216))
+(assert (= v2 (sw 1)))
+(assert (not (and (= (let ((x (mod (mod v2 115792089237316195423570985008687907853269984665640564039457584007913129639936) 16777216))) (ite (< x 8388608) x (+ x 115792089237316195423570985008687907853269984665640564039457584007913112862720))) (mod v2 115792089237316195423570985008687907853269984665640564039457584007913129639936)) (< (mod (mod v2 115792089237316195423570985008687907853269984665640564039457584007913129639936) 16777216) 16777216) (= (let ((x (mod (mod v2 115792089237316195423570985008687907853269984665640564039457584007913129639936) 16777216))) (ite (< x 8388608) x (+ x (- 16777216)))) (let ((x v1)) (ite (< x 8388608) x (+ x (- 16777216))))))))
+(check-sat)
+(get-value (v0 v1 v2))
+-/
+#guard_msgs (info, drop warning) in
+example (σ : Storage) (caller : AccountAddress) (t : Nat) (ht : t < 2 ^ 24) :
+    ∃ res, res < 2 ^ 24 ∧ (UInt256.ofNat (slotWord σ (UInt256.ofNat 1))).toByteArray
+      = (UInt256.ofNat (Ratsol.Abi.signExtend 24 res)).toByteArray ∧
+        Ratsol.Math.signedValue 24 res = Ratsol.Math.signedValue 24 t := by
+  smt_query t
+  sorry
+
 -- an `∃` that is not the one of a returned word is unknown
 /--
 info: (set-logic ALL)

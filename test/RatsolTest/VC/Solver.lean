@@ -184,6 +184,13 @@ theorem entry_words (hinj : MappingSlotsInjective 1) (σ : Storage) (a b : Accou
 
 #assert_proved entry_words
 
+-- the signed value of an `int24`, by the sign, times a number
+theorem signed_product (x y : Nat) (hx : x < 2 ^ 24) (hy : y < 10)
+    (h : Ratsol.Math.signedValue 24 x < 0) : Ratsol.Math.signedValue 24 x * (y : Int) ≤ 0 := by
+  vc_solver
+
+#assert_proved signed_product
+
 -- a false goal: a model
 /--
 error: the solver found a model of the hypotheses and the negated goal (the goal may be false, or the steps that put it in the solver's language lost what proves it)
