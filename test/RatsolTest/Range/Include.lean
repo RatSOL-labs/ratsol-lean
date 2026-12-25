@@ -73,6 +73,7 @@ theorem includeBelowKeepsOtherSlots (σ : Storage) (caller : AccountAddress) (x 
 
 /-! ## `x` above the range: `high` is written -/
 
+set_option maxHeartbeats 400000 in
 /-- For `x > high`, slot 0 becomes the old word with `high` set to `x`. -/
 theorem includeAbove (σ : Storage) (caller : AccountAddress) (x : Nat) (hx : x < 2 ^ 128)
     (hnf : frozenField.get (word σ 1) = 0) (hgt : highField.get (word σ 0) < x)

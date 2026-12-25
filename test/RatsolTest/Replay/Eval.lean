@@ -43,6 +43,10 @@ example : (Formula.iff allFive .tt).truth? 0 [] env = none := rfl
 -- numbers are integers: `3 - 4` is `-1`
 example : (Term.sub (.param 0) (.param 1)).value? 0 [] env = some (-1) := rfl
 example : (Formula.lt (.sub (.param 0) (.param 1)) (.lit 0)).truth? 0 [] env = some true := rfl
+example : (Term.div (.param 1) (.param 0)).value? 0 [] env = some 1 := rfl
+example : (Term.mod (.lit 11) (.param 1)).value? 0 [] env = some 3 := rfl
+example : (Term.div (.param 0) (.lit 0)).value? 0 [] env = some 0 := rfl
+example : (Term.div (.param 0) (.ite allFive (.lit 1) (.lit 2))).value? 0 [] env = none := rfl
 example : (Term.ite allFive (.lit 1) (.lit 2)).value? 0 [] env = none := rfl
 example : (Term.ite (.eq .sender (.lit 7)) (.lit 1) (.lit 2)).value? 0 [] env = some 1 := rfl
 

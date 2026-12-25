@@ -23,7 +23,9 @@ and gives the meaning of each name.
 Expressions are written as in Solidity, plus `old(e)` (the value of `e` before the call), `result`
 (the function's return value), `==>` (implication), `forall (T x) e` and `sum(m)` (the sum of a
 mapping's values over every address). Numbers are mathematical integers: `+`, `-` and `*` never wrap
-around, so `type(uint256).max` is the largest value that does not overflow.
+around, so `type(uint256).max` is the largest value that does not overflow. `a / b` and `a % b` are
+Solidity's quotient and remainder for numbers that are not negative and a `b` that is not 0; no
+expression reverts, so `a / 0` is 0 and `a % 0` is `a`.
 
 A specification can also state invariants, properties of the contract's state that every call keeps,
 and declare ghost variables, numbers that only the specification keeps, each with a value at
@@ -47,7 +49,7 @@ namespace Ratsol.Spec.Syntax
 open Ratsol.Abi
 
 inductive BinOp where
-  | add | sub | mul
+  | add | sub | mul | div | mod
   | eq | ne | lt | le | gt | ge
   | and | or | imp
   deriving DecidableEq, Repr, Inhabited

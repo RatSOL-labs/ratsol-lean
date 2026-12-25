@@ -70,7 +70,7 @@ A result counts as `PROVED` only if the theorem depends on Lean's standard axiom
 | `Ratsol/Abi/Error.lean` | `errorData msg`, the ABI encoding of the error `Error(string)` that `require` with a message reverts with (messages of at most 32 bytes), and `error_H_return`: after `solc`'s four writes from the free memory pointer, `revert(memPtr, 100)` returns the selector, the offset, the length and the message, whatever memory held before |
 | `Ratsol/Abi/Types.lean` | `SolType`, the Solidity types of the supported subset (`uintN`, `address`, `bool`, mappings with a value-type key), with the name `solc` prints for each and its size in storage |
 | `Ratsol/Abi/Selector.lean` | A function's canonical signature (`signature`), the parameters of a public variable's getter (`getterParams`), and `selector`, the first 4 bytes of keccak256 of a signature, computed by native code |
-| `Ratsol/Abi/Calldata.lean` | Static ABI calldata (`calldataOf`) and what a dispatcher reads from it for any arguments: `calldatasize`, `calldataload(4)` (and `calldataload(36)` for a second argument), and the selector of any calldata of at least 4 bytes |
+| `Ratsol/Abi/Calldata.lean` | Static ABI calldata (`calldataOf`) and what a dispatcher reads from it for any arguments: `calldatasize`, `calldataload` of each argument (`calldataload(4)`, `calldataload(36)`, ...), and the selector of any calldata of at least 4 bytes |
 | `Ratsol/Yul/Storage.lean` | `Std.TransCmp` for the storage and account map comparators, so `simp` can read a slot back after `sstore` on symbolic storage; reading the same slot or any other slot after `sstore` of 0 (which erases the slot); `sstore` keeps the account's code, so Yul functions are still found after a write |
 | `Ratsol/Yul/Memory.lean` | The return data of `mstore` followed by `return`: a word written to memory reads back as the same word. The bytes `keccak256(0, 64)` hashes after `mstore(0, k)` and `mstore(32, p)`, the way `solc` computes a mapping slot. The bytes of any memory after `mstore(p, v)` at any offset (`mstore_toList`). `mload(64)` reads back the free memory pointer every call sets first, also after slot computations (`lookupMemory_word2`). Several writes from one offset (`mstore_toList_split`). Memory after `mstore(64, 128)`, as every call starts (`free_pointer_memory`) |
 | `Ratsol/Yul/Checked.lean` | Checked arithmetic: `solc`'s panic block as statements (`panicBlock`), and what running it does (`exec_panicStores`, `exec_panicBlock`) |
@@ -93,9 +93,10 @@ A result counts as `PROVED` only if the theorem depends on Lean's standard axiom
 | `Ratsol/Yul/CodeCopy.lean` | Memory lemmas for creation code: bytes copied from the code past the end of memory (`write_slice_past_end`) are the part of the creation bytecode or of the arguments they come from, reads inside or after a prefix of memory read the prefix or the rest, and `mstore` into memory split into words |
 | `Ratsol/Yul/DeployExec.lean` | `deploy_exec [extra lemmas]`: `yul_exec` that also unfolds `datasize`, `dataoffset` and the copies from the code's bytes |
 | `Ratsol/Tactic/KernelRfl.lean` | `kernel_rfl`: an equality checked by the kernel alone, for claims such as "the parser reads this text as this contract" |
-| `Ratsol/VC/Omega.lean` | `vc_omega`: `omega` with the bounds of the words (`< 2^256`), addresses (`< 2^160`), storage slots and other `Fin n` values in the goal and the hypotheses, also as the discharger of a `simp` rewrite; `proveByOmega?` for simprocs. A building block of `vc_meets` |
+| `Ratsol/VC/Omega.lean` | `vc_omega`: `omega` with the bounds of the words (`< 2^256`), addresses (`< 2^160`), storage slots and other `Fin n` values in the goal and the hypotheses, and with a normal form and simple bounds for products, quotients and remainders of variables; also as the discharger of a `simp` rewrite; `proveByOmega?` for simprocs. A building block of `vc_meets` |
 | `Ratsol/VC/Bitwise.lean` | `andMask` and `orSep`, simprocs that turn `solc`'s packed-storage masks into arithmetic `omega` reads: `x &&& mask` (mask on either side) for a run of ones or a hole as `/`, `%`, `*`, `+`, and `a ||| b` as `a + b` when their bits are apart. They run only when named in `simp only [...]` |
 | `Ratsol/VC/Code.lean` | `add_code_eqns`: the equations `c.dispatcher = …` and `c.functions = …` for each contract constant in the goal, as hypotheses, so `simp` reads the code where the interpreter needs it and the contract stays folded elsewhere; `clear_code_eqns` |
+| `Ratsol/VC/MulDiv.lean` | `mulDivFacts`: which functions of a contract have the definition of `mulDiv` that is proved, each checked by the kernel; `mulDivCall`, the simproc of `vc_simp` that replaces a call of one by its result |
 | `Ratsol/VC/Step.lean` | `vc_simp`: one step of symbolic execution (`yul_exec` with the mapping lemmas) that stops at an `if` on the execution whose condition it cannot decide (`stopIte`, `pushMatch`), with storage reads as `slotWord`, masks as arithmetic, `solc`'s address cleaning (`% 2^160`) dropped when the value is an address, a word returned at `128` or at the free memory pointer as the word itself, the revert data of `solc`'s `Panic` and `Error` as bytes, an address read from a slot (`AccountAddress.ofUInt256`) as the word's low 160 bits, and `solc`'s check that a `bool` argument is clean as a condition on the argument (`eq_ite`). It keeps a proof step for every rewrite by an `rfl` lemma (`implicitDefEqProofs := false`) and reduces a `match` by the matcher's equations rather than by evaluation (`matchEqn`, with `iota` off): without these, the kernel check of the proof can run out of memory (see the module docstring) |
 | `Ratsol/VC/Memory.lean` | The memory lemmas `vc_simp` uses: memory as three words after the free memory pointer and a slot computation, `mload(64)` read from them, and the return of a word written past them; `vc_mem_disch`, which computes the active words for their side conditions |
 | `Ratsol/VC/Revert.lean` | The revert data of `solc`'s `Panic(code)` and `Error("message")` (`panic_H_return`, `error_H_return`) restated for `vc_simp`, with each offset and the shifted selector as a variable and an equation as a side condition, since `vc_simp` has made them literals by then |
@@ -158,7 +159,8 @@ A result counts as `PROVED` only if the theorem depends on Lean's standard axiom
 | `test/RatsolTest/Range/Code.lean`, `Scenarios.lean` | Runtime Yul of the Range example (packed storage) and its mutant, its creation code, and thirteen concrete scenarios (one of them deploys the contract), the same as the Foundry tests in `ratsol-examples` |
 | `test/RatsolTest/Range/Fields.lean` | Range's four packed fields, proved equal to what `layout` gives its declarations (`fields_layout`), and `word`, a slot's word as a number |
 | `test/RatsolTest/Range/Include.lean`, `SetFrozen.lean`, `Getters.lean`, `Calldata.lean` | Proofs about Range's whole runtime dispatcher (see below) |
-| `test/RatsolTest/MulDiv/Code.lean` | Three contracts that use `mulDiv` (their sources and snapshots are next to it): `call_mulDiv` applied to two of them, and a check that the third has another definition |
+| `test/RatsolTest/MulDiv/Code.lean` | The contracts that use `mulDiv` (their sources and snapshots are next to it), `call_mulDiv` applied to two of them, and which of them hold a definition it covers |
+| `test/RatsolTest/MulDiv/VC.lean` | Contracts that call `mulDiv`, rounded down, rounded up and with storage around the call, proved by `vc_meets` against specifications that say `x * y / d`; a specification that rounds the other way is not proved |
 | `test/RatsolTest/*/Spec.lean` | Each example's specification (a snapshot, `<Example>.spec`), its translation checked by the kernel against statements written out in the file, and the proof that each mutant does not meet it (the proof that the contract does is in `VC.lean`) (see "Specifications") |
 | `test/RatsolTest/Spec/` | Tests of the specification language, from SHA-256 to translation, and `lake exe specCheck` (`Main.lean`); `deployment` run on three examples' snapshots, and `DeploymentEstablishes` proved or refuted for small creation codes |
 | `test/RatsolTest/Verify/` | Tests of `ratsol-core`'s steps: the JSON of a result, the stops of `prepare` before hashing, the interface as printed in the generated file, and the status from Lean's messages; the reading of a solver's answer into a call, and the counterexample a confirmed call becomes |
@@ -304,7 +306,20 @@ Symbolic execution on arbitrary words gives the result as a word expression, and
 
 The theorem is about a function definition, not a name. It applies to a contract when the kernel checks that the contract's function table holds that definition, which `test/RatsolTest/MulDiv/Code.lean` does for two contracts compiled by `solc` 0.8.39 with OpenZeppelin Contracts 5.7.0, one for each form the theorem covers: with the check for a zero divisor inlined (`MulDivOnce`), and with a call of `wrapping_div_uint256` (`MulDivTwice`).
 
-Limits: this is a theorem about calls of the function, and `vc_meets` does not use it yet. When every caller passes the same constant divisor, `solc` specializes the function to another definition, which is not covered (`MulDivConstant`, checked to differ from both forms). Other versions or settings of `solc`, and other versions of OpenZeppelin, can also give another definition; the kernel check then fails, and the theorem does not apply.
+`vc_meets` uses the theorem by itself: when a contract's function table holds a covered definition, a call of that function is replaced by its result, and the specification can say `x * y / d`. This covers `mulDiv` with `Rounding.Ceil` too, which calls the same function and adds one when `mulmod` finds a remainder. For example, `MulDivShares` in `test/RatsolTest/MulDiv` is proved against:
+
+```
+function deposit(uint256 amount) returns (uint256) {
+  reverts_if amount * (shares + 1) / (assets + 1) > type(uint256).max;
+  ...
+  ensures result == amount * (old(shares) + 1) / (old(assets) + 1);
+  ...
+}
+```
+
+The arithmetic of `vc_meets` treats `x * y / d` as one number: it knows that it is not negative and at most `x * y`, and that the order of the factors does not matter. A property that needs more, such as that a deposit followed by a withdrawal gives back no more than was deposited, is not proved by it.
+
+Limits: when every caller passes the same constant divisor, as in a fee of `rate / 10000`, `solc` specializes the function to another definition, which is not covered: such a contract is `UNKNOWN` (`MulDivConstant`, checked to differ from both forms). Other versions or settings of `solc`, and other versions of OpenZeppelin, can also give another definition; the kernel check then fails, and the theorem does not apply.
 
 ### Assumption: keccak256
 
@@ -337,15 +352,18 @@ before the call; `reverts_if`, which says exactly when the call reverts (several
 `||`); and `ensures`, which holds after a call that does not revert (several are joined with `&&`).
 Expressions are made of `msg.sender`, `msg.value`, the parameters, the state variables (a packed
 variable is read as its own field), `m[k]` for a mapping from `address` to `uint256`, `old(e)` (the
-value of `e` before the call, in `ensures`), `result` (the single return value),
-`forall (T x) e` (over the values of `uintN`, `address` or `bool`; its body extends as far right as
-possible), `type(uintN).max`, `true`, `false`, `+ - *`, `< <= > >= == !=`,
-`&& || ! ==>` and `c ? a : b`. Arithmetic is on mathematical integers, so `a + b` does not wrap:
-`balances[msg.sender] + msg.value > type(uint256).max` says that the sum overflows. A `bool` is
-true when it is not 0. Not in v0: revert data, events, several return values, other mappings and
-calls. A specification names its contract (`spec Owner`) and specifies every function the
-contract's dispatcher selects, public getters included, exactly once; anything else is an error, so
-an empty specification is not met by every contract.
+value of `e` before the call, in `ensures`), `result` (the single return value), `forall (T x) e`
+(over the values of `uintN`, `address` or `bool`; its body extends as far right as possible),
+`type(uintN).max`, `true`, `false`, `+ - * / %`, `< <= > >= == !=`, `&& || ! ==>` and `c ? a : b`.
+Arithmetic is on mathematical integers, so `a + b` does not wrap: `balances[msg.sender] + msg.value
+> type(uint256).max` says that the sum overflows. On numbers that are not negative `/` and `%` are
+Solidity's, except that an expression never reverts: `a / 0` is 0 and `a % 0` is `a`, so a function
+that reverts on a zero divisor needs a `reverts_if` for it. A negative number, such as `a - b` can
+be, is divided rounding down (`-7 / 2` is `-4`), where Solidity's signed division rounds toward
+zero. A `bool` is true when it is not 0. Not in v0: revert data, events, several return values,
+other mappings and calls. A specification names its contract (`spec Owner`) and specifies every
+function the contract's dispatcher selects, public getters included, exactly once; anything else is
+an error, so an empty specification is not met by every contract.
 
 **Invariants and ghost variables.** `invariant e;`, next to the functions, states a property of the
 storage that every call must keep. `sum(m)` is the sum of a mapping's values over every address,
@@ -631,7 +649,7 @@ No clause is inferred from the code, since the specification would then repeat t
 
 ## Closing open goals with an SMT solver
 
-Symbolic execution (`vc_loop`) closes a path with `vc_omega`, which decides linear arithmetic. A goal that needs more, such as a product of two unknowns, stays open. With the option `ratsol.vc.solver` and `Ratsol/VC/Solver.lean` imported, `vc_meets` gives each such goal to `vc_solver`, which asks cvc5 through the `smt` tactic of lean-smt: when cvc5 finds the negation of the goal unsatisfiable, lean-smt rebuilds its proof as a Lean proof. `vc_solver` checks that proof with the kernel at once, as an auxiliary theorem, and only then closes the goal. Nothing the solver says is trusted: a proof the kernel rejects, or one with steps lean-smt could not rebuild, does not close the goal, and the goal stays open with the reason. `ratsol-core` turns these reasons into the result's `reason`, so an `unsat` answer without a checked proof is `UNKNOWN`, never `PROVED`. cvc5 has 10 seconds for one goal (`ratsol.vc.solverTimeout`), and the steps in Lean have their own heartbeats (`ratsol.vc.solverHeartbeats`), within what is left of `maxHeartbeats`: running out of them leaves the goal open with that reason, and the rest of the proof as it was.
+Symbolic execution (`vc_loop`) closes a path with `vc_omega`, which decides linear arithmetic. Of a product of two unknowns, or a quotient by one, it knows only simple bounds: a goal that needs more stays open. With the option `ratsol.vc.solver` and `Ratsol/VC/Solver.lean` imported, `vc_meets` gives each such goal to `vc_solver`, which asks cvc5 through the `smt` tactic of lean-smt: when cvc5 finds the negation of the goal unsatisfiable, lean-smt rebuilds its proof as a Lean proof. `vc_solver` checks that proof with the kernel at once, as an auxiliary theorem, and only then closes the goal. Nothing the solver says is trusted: a proof the kernel rejects, or one with steps lean-smt could not rebuild, does not close the goal, and the goal stays open with the reason. `ratsol-core` turns these reasons into the result's `reason`, so an `unsat` answer without a checked proof is `UNKNOWN`, never `PROVED`. cvc5 has 10 seconds for one goal (`ratsol.vc.solverTimeout`), and the steps in Lean have their own heartbeats (`ratsol.vc.solverHeartbeats`), within what is left of `maxHeartbeats`: running out of them leaves the goal open with that reason, and the rest of the proof as it was.
 
 lean-smt reads first-order goals on `Nat`, `Int`, propositions and functions on them, so `vc_solver` first puts the goal in that form, by steps that only make it stronger: it simplifies it as `vc_leaf` does, reads storage through a function from slot number to word (`storageNat`) and the slot of a mapping entry through a function of numbers (`entryNat`), adds the bound of each word read and, under `MappingSlotsInjective n`, what collision freedom says of each pair of entries the goal mentions, turns every other term that is not arithmetic (an address, a word) into a variable with its bound, and drops the hypotheses that are still outside the solver's language. Powers of two are written as literals, and addresses and words are never given to lean-smt as `Fin` or `UInt256`, which it does not translate.
 

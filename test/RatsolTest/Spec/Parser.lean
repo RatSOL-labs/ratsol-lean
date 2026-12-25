@@ -59,6 +59,10 @@ example : expr "a + b * c < d == e && f || g" = .ok
 example : expr "a || b ? c : d ==> e" = .ok
     (.bin .imp (.cond (.bin .or (n "a") (n "b")) (n "c") (n "d")) (n "e")) := by decide
 
+-- `/` and `%` have the precedence of `*`, and the three associate to the left.
+example : expr "a + b * c / d % e" = .ok (.bin .add (n "a")
+    (.bin .mod (.bin .div (.bin .mul (n "b") (n "c")) (n "d")) (n "e"))) := by decide
+
 -- Left associativity of `-`, right associativity of `==>` and `?:`.
 example : expr "a - b - c" = .ok (.bin .sub (.bin .sub (n "a") (n "b")) (n "c")) := by decide
 example : expr "a ==> b ==> c" = .ok (.bin .imp (n "a") (.bin .imp (n "b") (n "c"))) := by decide

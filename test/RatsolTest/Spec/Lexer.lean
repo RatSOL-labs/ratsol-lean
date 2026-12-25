@@ -29,6 +29,10 @@ example : tokens "a ==> b == c != !d <= e < f && g || h ? i : j" =
       .sym "<=", .ident "e", .sym "<", .ident "f", .sym "&&", .ident "g", .sym "||", .ident "h",
       .sym "?", .ident "i", .sym ":", .ident "j"] := by decide
 
+-- `/` is a symbol unless it starts a comment.
+example : tokens "a / b % c /* d */ / e // f" =
+    .ok [.ident "a", .sym "/", .ident "b", .sym "%", .ident "c", .sym "/", .ident "e"] := by decide
+
 -- `=` alone is a symbol too, for `ghost` and `update`.
 example : tokens "x = y == z" = .ok [.ident "x", .sym "=", .ident "y", .sym "==", .ident "z"] := by
   decide

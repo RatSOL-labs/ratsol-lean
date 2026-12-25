@@ -47,6 +47,11 @@ example : ensuresOf "total == old(total) + (x < 5 ? x : 5) && result > 0" =
     .ok (.and (.eq (.word false 3) (.add (.word true 3) (.ite (.lt (.param 0) (.lit 5)) (.param 0) (.lit 5))))
       (.lt (.lit 0) .result)) := rfl
 
+-- A quotient and a remainder are numbers.
+example : ensuresOf "result == x * total / 3 && x % 2 == 0" =
+    .ok (.and (.eq .result (.div (.mul (.param 0) (.word false 3)) (.lit 3)))
+      (.eq (.mod (.param 0) (.lit 2)) (.lit 0))) := rfl
+
 -- `forall` binds a variable below the type's bound; `bound 0` is the innermost one.
 example : ensuresOf "forall (address b) b != a ==> balances[b] == old(balances[b])" =
     .ok (.all (2 ^ 160) (.imp (.not (.eq (.bound 0) (.param 1)))
@@ -71,6 +76,8 @@ example : (checkText ⟨"C", [⟨"owner", .address⟩], [("f()", 1)]⟩ "spec C 
 -- Errors, at the clause or the function.
 example : err "spec C { function g(uint256 x, address a) { ensures y == 1; } }" =
     "line 1, column 45: unknown name 'y'" := rfl
+example : err "spec C { function g(uint256 x, address a) { ensures a / x == 1; } }" =
+    "line 1, column 45: '/' cannot take an address and a number" := rfl
 example : err "spec C { function g(uint256 x, address a) { requires old(total) == 0; } }" =
     "line 1, column 45: old(...) is only allowed in ensures and update" := rfl
 example : err "spec C { function g(uint256 x, address a) { ensures old(old(total)) == 0; } }" =

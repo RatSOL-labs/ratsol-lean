@@ -13,8 +13,10 @@ bound variable, or a place in storage given by the storage layout. This module g
 before and after it, the caller, `msg.value`, the arguments and the return value.
 
 Numbers are mathematical integers (`Int`): `+`, `-` and `*` never wrap around, and a negative result
-is just negative. An address is the number it is. A `bool` is a number that is true when it is not
-zero, which is how Solidity reads a stored `bool` byte and how the ABI encodes one (0 or 1).
+is just negative. `/` and `%` are Lean's on `Int`: they agree with Solidity's on numbers that are
+not negative, except that a zero divisor gives a number. An address is the number it is. A `bool` is
+a number that is true when it is not zero, which is how Solidity reads a stored `bool` byte and how
+the ABI encodes one (0 or 1).
 
 Storage is read as the semantics stores it: the word in slot `k` is `σ.find? k`, or 0 if the slot is
 absent (`slotWord`). A state variable that fills its slot is that word; a packed one is its bytes of
@@ -62,6 +64,10 @@ inductive Term where
   | add (a b : Term)
   | sub (a b : Term)
   | mul (a b : Term)
+  /-- `a / b`, rounded down for a positive `b`; `a / 0` is 0. -/
+  | div (a b : Term)
+  /-- `a % b`, so that `a = b * (a / b) + a % b`; `a % 0` is `a`. -/
+  | mod (a b : Term)
   /-- `c ? a : b`. -/
   | ite (c : Formula) (a b : Term)
 
@@ -119,6 +125,8 @@ noncomputable def Term.eval (env : Env) : Term → Int
   | .add a b => a.eval env + b.eval env
   | .sub a b => a.eval env - b.eval env
   | .mul a b => a.eval env * b.eval env
+  | .div a b => a.eval env / b.eval env
+  | .mod a b => a.eval env % b.eval env
   | .ite c a b => cond (c.holds env) (a.eval env) (b.eval env)
 
 noncomputable def Formula.holds (env : Env) : Formula → Prop

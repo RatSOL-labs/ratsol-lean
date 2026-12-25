@@ -73,6 +73,8 @@ def binOp? : Token → Option (BinOp × Nat)
   | .sym "+" => some (.add, 7)
   | .sym "-" => some (.sub, 7)
   | .sym "*" => some (.mul, 8)
+  | .sym "/" => some (.div, 8)
+  | .sym "%" => some (.mod, 8)
   | _ => none
 
 def clauseKind? : String → Option ClauseKind

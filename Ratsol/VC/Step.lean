@@ -2,6 +2,7 @@ import Ratsol.Yul.Exec
 import Ratsol.Spec.Lemmas
 import Ratsol.VC.Bitwise
 import Ratsol.VC.Memory
+import Ratsol.VC.MulDiv
 import Ratsol.VC.Revert
 
 /-!
@@ -22,7 +23,8 @@ them twice. `vc_simp` is `yul_exec` (with the mapping lemmas) that stops there i
 the conditions it leaves are arithmetic that `vc_omega` can decide, and a word returned at `128`, or
 at the free memory pointer read back with `mload(64)`, into the word itself (`return_word_at_128`,
 `Ratsol.VC.Memory`), and the data of `solc`'s `Panic` and `Error` reverts into bytes
-(`Ratsol.VC.Revert`). Its discharger, `vc_simp_disch`, also tries `vc_omega` with the context, so a
+(`Ratsol.VC.Revert`). A call of a proved `mulDiv` becomes its result (`mulDivCall`,
+`Ratsol.VC.MulDiv`). Its discharger, `vc_simp_disch`, also tries `vc_omega` with the context, so a
 rewrite that needs a bound the context gives, such as `mod_addr_of_lt`, applies.
 
 Proofs: `vc_simp` sets `implicitDefEqProofs := false`, so `simp` writes a proof step for every rewrite
@@ -111,6 +113,12 @@ theorem eq_ite (p : Prop) [Decidable p] (a b c : EvmYul.UInt256) :
     a.eq (if p then b else c) = if p then a.eq b else a.eq c := by
   split <;> rfl
 
+/-- `add(a, b)` with `b` a number chosen by a condition, as in a quotient rounded up
+    (`add(q, iszero(iszero(mulmod(x, y, d))))`): one number, that `add_ofNat` adds. -/
+theorem add_ite (p : Prop) [Decidable p] (a : EvmYul.UInt256) (b c : Nat) :
+    a.add (if p then .ofNat b else .ofNat c) = a.add (.ofNat (if p then b else c)) := by
+  split <;> rfl
+
 /-- A condition that `simp` leaves as `if p then True else False`. -/
 theorem ite_true_false (p : Prop) [Decidable p] : (if p then True else False) = p := by
   by_cases h : p <;> simp [h]
@@ -169,6 +177,7 @@ macro_rules
       yul_exec_core (config := { maxSteps := 2000000, implicitDefEqProofs := false, iota := false })
         (disch := vc_simp_disch)
         [$extra,*, ↓Ratsol.VC.stopIte, ↓Ratsol.VC.pushMatch, ↓Ratsol.VC.matchEqn,
+        ↓Ratsol.VC.mulDivCall,
         Ratsol.Yul.mstore_memory_eq, Ratsol.Yul.keccak256_fst, Ratsol.Yul.keccak256_memory,
         Ratsol.Yul.write_empty_64, Ratsol.Yul.write_words_0, Ratsol.Yul.write_words_32,
         Ratsol.Yul.read_words_64, Ratsol.Yul.return_word_at_128, Ratsol.Yul.mload_fst,
@@ -179,7 +188,7 @@ macro_rules
         Ratsol.Spec.getD_find?_eq_slotWord, Ratsol.Spec.slotWord_updateStorage,
         Ratsol.VC.slotWord_mod, Ratsol.VC.addr_val_mod, Ratsol.VC.mod_addr_of_lt, Ratsol.VC.andMask,
         Ratsol.VC.ofUInt256_ofNat_val, Ratsol.VC.selectorOf_mod,
-        Ratsol.VC.eq_ite, Ratsol.VC.ite_ofNat_eq_ofNat, Ratsol.VC.ite_true_false,
+        Ratsol.VC.eq_ite, Ratsol.VC.add_ite, Ratsol.VC.ite_ofNat_eq_ofNat, Ratsol.VC.ite_true_false,
         Ratsol.VC.ite_false_true,
         Nat.shiftRight_eq_div_pow, Nat.shiftLeft_eq, Nat.div_one, Nat.mul_one, Nat.mod_mod_of_dvd])
 

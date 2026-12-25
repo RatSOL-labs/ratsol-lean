@@ -13,6 +13,15 @@ open EvmYul Ratsol.Spec Ratsol.Layout
 
 example (env : Env) : (Term.add (.lit 1) .sender).eval env = 1 + (env.caller.val : Int) := rfl
 
+-- `/` rounds down for a positive divisor and `%` is what is left, also for a negative dividend; a zero
+-- divisor gives 0 and the dividend.
+example (env : Env) : (Term.div (.lit 7) (.lit 2)).eval env = 3 := rfl
+example (env : Env) : (Term.mod (.lit 7) (.lit 2)).eval env = 1 := by simp [Term.eval]
+example (env : Env) : (Term.div (.sub (.lit 0) (.lit 7)) (.lit 2)).eval env = -4 := rfl
+example (env : Env) : (Term.mod (.sub (.lit 0) (.lit 7)) (.lit 2)).eval env = 1 := by simp [Term.eval]
+example (env : Env) : (Term.div (.lit 7) (.lit 0)).eval env = 0 := rfl
+example (env : Env) : (Term.mod (.lit 7) (.lit 0)).eval env = 7 := by simp [Term.eval]
+
 -- `old` reads the storage before the call, otherwise the storage after it.
 example (env : Env) : (Term.word true 2).eval env = (slotWord env.pre (.ofNat 2) : Int) := rfl
 example (env : Env) : (Term.field false ⟨1, 20, 1⟩).eval env
