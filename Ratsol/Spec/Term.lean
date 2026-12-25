@@ -64,9 +64,9 @@ inductive Term where
   | add (a b : Term)
   | sub (a b : Term)
   | mul (a b : Term)
-  /-- `a / b`, rounded down for a positive `b`; `a / 0` is 0. -/
+  /-- `a / b`, rounded toward zero; `a / 0` is 0. -/
   | div (a b : Term)
-  /-- `a % b`, so that `a = b * (a / b) + a % b`; `a % 0` is `a`. -/
+  /-- `a % b`, with the sign of `a`, so that `a = b * (a / b) + a % b`; `a % 0` is `a`. -/
   | mod (a b : Term)
   /-- `c ? a : b`. -/
   | ite (c : Formula) (a b : Term)

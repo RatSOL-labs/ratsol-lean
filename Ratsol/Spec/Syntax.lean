@@ -24,7 +24,8 @@ Expressions are written as in Solidity, plus `old(e)` (the value of `e` before t
 (the function's return value), `==>` (implication), `forall (T x) e` and `sum(m)` (the sum of a
 mapping's values over every address). Numbers are mathematical integers: `+`, `-` and `*` never wrap
 around, so `type(uint256).max` is the largest value that does not overflow. `a / b` and `a % b` are
-Solidity's quotient, rounded toward zero, and remainder, with the sign of `a`; no expression reverts, so `a / 0` is 0 and `a % 0` is `a`.
+Solidity's quotient, rounded toward zero, and remainder, with the sign of `a`; no expression reverts,
+so `a / 0` is 0 and `a % 0` is `a`.
 
 A specification can also state invariants, properties of the contract's state that every call keeps,
 and declare ghost variables, numbers that only the specification keeps, each with a value at
