@@ -89,6 +89,9 @@ def Term.value? (slots : Nat) (candidates : List Nat) (env : Env) : Term → Opt
     | none => none
   | .sum old p => (sumOver? slots candidates (env.storage old) p).map Int.ofNat
   | .ghost i => some (env.ghosts.getD i 0)
+  | .signed bits t => match t.value? slots candidates env with
+    | some v => some (Ratsol.Math.signedValue bits v.toNat)
+    | none => none
   | .add a b => match a.value? slots candidates env, b.value? slots candidates env with
     | some x, some y => some (x + y)
     | _, _ => none
@@ -165,6 +168,13 @@ theorem Term.value?_sound (slots : Nat) (cs : List Nat) (hinj : MappingSlotsInje
     · rename_i x hx
       simp only [Option.some.injEq] at h
       simp [Term.eval, Term.value?_sound slots cs hinj k env x hx, h]
+    · cases h
+  | .signed bits t, env, v, h => by
+    simp only [Term.value?] at h
+    split at h
+    · rename_i x hx
+      simp only [Option.some.injEq] at h
+      simp [Term.eval, Term.value?_sound slots cs hinj t env x hx, h]
     · cases h
   | .add a b, env, v, h | .sub a b, env, v, h | .mul a b, env, v, h
   | .div a b, env, v, h | .mod a b, env, v, h => by
