@@ -16,6 +16,7 @@ specifications are proved in their `Constructor.lean`. Here:
 - creation codes that read constructor arguments: two of them, one that is not used, arguments
   copied elsewhere than to the usual start of the free memory, a `bytes4` and a `bytes32`, and an
   `int24` and an `int256`, whose words are not both their values;
+- a creation code that writes four fields of one slot, from arguments and constants;
 - creation codes that write entries of a mapping with the arguments in memory: one entry, two that
   may be the same, and one in each of two mappings;
 - Owner's constructor, compiled by `solc`, with an invariant about the slot it writes;
@@ -226,6 +227,31 @@ theorem mintsBoth_deploys :
 
 #assert_proved mintsBoth_deploys
 
+def scheduleIface : Interface :=
+  ⟨"C", [⟨"start", .uint 64⟩, ⟨"stop", .uint 64⟩, ⟨"fee", .uint 8⟩, ⟨"active", .bool⟩],
+    [("f()", 7)]⟩
+
+/-- `solc`'s checks that `x` is a `uint64` and `y` a `uint8`, then one write of slot 0: `x`, the
+checked sum `x + 100`, `y` or a constant by `fee`, and `true`. The bits of the constants lie between
+and above those of the arguments. -/
+def packsSchedule (fee : String) : String :=
+  withPair 128 s!"if iszero(eq(x, and(x, 0xffffffffffffffff))) \{ revert(0, 0) }
+    if iszero(eq(y, and(y, 0xff))) \{ revert(0, 0) }
+    let stop := add(x, 100) if gt(stop, 0xffffffffffffffff) \{ revert(0, 0) }
+    let w := or(and(shl(64, stop), shl(64, 0xffffffffffffffff)), x)
+    {fee} sstore(0, or(w, shl(136, 1)))"
+
+-- two paths, with four fields in one word
+set_option maxHeartbeats 1000000 in
+theorem packsSchedule_deploys :
+    DeploymentEstablishes scheduleIface [.uint 64, .uint 8]
+      (packsSchedule "switch lt(y, 10) case 0 { w := or(w, shl(128, 10)) }
+        default { w := or(w, shl(128, y)) }") creation runtime
+      "spec C { invariant start < stop && fee <= 10 && active; function f() { } }" := by
+  vc_deployment
+
+#assert_proved packsSchedule_deploys
+
 /-! ### Owner -/
 
 /-- Owner's state, with slot 0 read as a whole word rather than as the address in it. -/
@@ -343,6 +369,17 @@ a deployment that ends normally must leave the invariant true; 1 goal left open:
 set_option maxHeartbeats 1000000 in
 example : DeploymentEstablishes ledgerIface [.address, .uint 256] (mintsTwice "7") creation runtime
     "spec C { invariant sum(m) == t; function f() { } }" := by
+  vc_deployment
+
+-- the fee is not limited to 10
+/--
+a deployment that ends normally must leave the invariant true; 1 goal left open:
+-/
+#guard_msgs (substring := true) in
+set_option maxHeartbeats 1000000 in
+example : DeploymentEstablishes scheduleIface [.uint 64, .uint 8]
+    (packsSchedule "w := or(w, shl(128, y))") creation runtime
+    "spec C { invariant start < stop && fee <= 10 && active; function f() { } }" := by
   vc_deployment
 
 /--
