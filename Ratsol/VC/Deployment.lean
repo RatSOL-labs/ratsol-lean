@@ -264,7 +264,7 @@ private def vcDeploymentCore : TacticM Unit := do
       logInfo (← deploymentJson opens error).compress
   -- a timeout or a deep recursion is a runtime exception, which `try` does not catch
   let opens? ← tryCatchRuntimeEx (some <$> proveDeployment g) fun e => withCurrHeartbeats do
-    let text ← e.toMessageData.toString
+    let text ← (← addMessageContext e.toMessageData).toString
     unless e.isMaxHeartbeat do
       report [] text
       throw e
@@ -275,7 +275,8 @@ private def vcDeploymentCore : TacticM Unit := do
     g.admit
     return none
   if let some opens := opens? then
-    report opens none
+    -- printing the goals takes heartbeats, of which the proof may have left few
+    withCurrHeartbeats <| report opens none
     unless opens.isEmpty do throwError openDeploymentReport opens
   setGoals rest
 
