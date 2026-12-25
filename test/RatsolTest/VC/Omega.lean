@@ -68,6 +68,19 @@ example (x : Int) (y : Nat) : 0 ≤ x * y ∨ True := by
   fail_if_success (left; vc_omega)
   right; trivial
 
+-- a product of sums is multiplied out
+example (r a : Nat) (h : r * r = a) (h0 : 0 < r) : ((r : Int) - 1) * (r - 1) < a := by vc_omega
+example (x y : Nat) (h : x * (y + 1) = 9) : x * y + x = 9 := by vc_omega
+
+-- a root is known by the squares around it, on numbers and on integers
+example (a : Nat) : a.sqrt * a.sqrt ≤ a := by vc_omega
+example (a : Nat) : (a : Int) < (a.sqrt + 1) * (a.sqrt + 1) := by vc_omega
+example (x y : Nat) : (x * y).sqrt * (x * y).sqrt ≤ y * x := by vc_omega
+example (a : Nat) (h : a < 2 ^ 256) : a.sqrt + 1 < 2 ^ 256 := by vc_omega
+example (a : Nat) : a < a.sqrt * a.sqrt + 2 * a.sqrt ∨ True := by
+  fail_if_success (left; vc_omega)
+  right; trivial
+
 -- different quotients stay different
 example (x y d : Nat) : x * y / d = x * d / y ∨ True := by
   fail_if_success (left; vc_omega)
