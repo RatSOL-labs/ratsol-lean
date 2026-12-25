@@ -13,7 +13,8 @@ specifications are proved in `Vault/Constructor.lean` and `Tally/Constructor.lea
 - small creation codes in the shape of `solc`'s output (`Spec/DeploymentEstablishes.lean`): one that
   rejects a value, one that accepts any, one that branches on the caller, and two that write an
   entry of a mapping, the deployer's or a fixed address's;
-- a constructor argument that is not used;
+- creation codes that read constructor arguments: two of them, one that is not used, and arguments
+  copied elsewhere than to the usual start of the free memory;
 - Owner's constructor, compiled by `solc`, with an invariant about the slot it writes;
 - controls: an invariant that is false after the deployment, by the storage or by a ghost variable's
   initial value, and creation code that does not end, are reported open, by part of the statement;
@@ -87,6 +88,51 @@ theorem mintsFixed_deploys : DeploymentEstablishes ledgerIface [] mintsFixed cre
 example : DeploymentEstablishes iface [.uint 256] storesFive creation runtime text := by
   vc_deployment
 
+def pairIface : Interface :=
+  ⟨"C", [⟨"low", .uint 256⟩, ⟨"high", .uint 256⟩], [("f()", 7)]⟩
+
+/-- `solc`'s steps for `constructor(uint256 x, uint256 y)`, with the free memory starting at `start`:
+copies the arguments, rejects ones that are too short, runs `body` on `x` and `y`, then returns the
+runtime object from the new free memory pointer. -/
+def withPair (start : Nat) (body : String) : String :=
+  object s!"let p := memoryguard({start}) if callvalue() \{ revert(0, 0) }
+    let programSize := datasize(\"C\") let argSize := sub(codesize(), programSize)
+    let newFreePtr := add(p, and(add(argSize, 31), not(31)))
+    if or(gt(newFreePtr, sub(shl(64, 1), 1)), lt(newFreePtr, p)) \{ revert(0, 0) }
+    mstore(64, newFreePtr) codecopy(p, programSize, argSize)
+    if slt(sub(add(p, argSize), p), 64) \{ revert(0, 0) }
+    let x := mload(p) let y := mload(add(p, 32)) {body}
+    let q := mload(64) let s := datasize(\"C_deployed\")
+    codecopy(q, dataoffset(\"C_deployed\"), s) return(q, s)"
+
+/-- Stores the smaller argument first. -/
+def ordersPair : String :=
+  withPair 128 "switch gt(x, y) case 0 { sstore(0, x) sstore(1, y) }
+    default { sstore(0, y) sstore(1, x) }"
+
+-- two paths, each to the end of the code
+set_option maxHeartbeats 1000000 in
+theorem ordersPair_deploys :
+    DeploymentEstablishes pairIface [.uint 256, .uint 256] ordersPair creation runtime
+      "spec C { invariant low <= high; function f() { } }" := by
+  vc_deployment
+
+#assert_proved ordersPair_deploys
+
+/-- Rejects arguments in the wrong order. The arguments are copied to 192, past two zero words. -/
+def requiresOrder : String :=
+  withPair 192 "if gt(x, y) { revert(0, 0) } sstore(0, x) sstore(1, y)"
+
+theorem requiresOrder_deploys :
+    DeploymentEstablishes pairIface [.uint 256, .uint 256] requiresOrder creation runtime
+      "spec C { invariant low <= high; function f() { } }" := by
+  vc_deployment
+
+#assert_proved requiresOrder_deploys
+
+/-- Stores the arguments as they come. -/
+def storesPair : String := withPair 128 "sstore(0, x) sstore(1, y)"
+
 /-! ### Owner -/
 
 /-- Owner's state, with slot 0 read as a whole word rather than as the address in it. -/
@@ -154,6 +200,26 @@ a deployment that ends normally must leave the invariant true; 1 goal left open:
 #guard_msgs (substring := true) in
 example : DeploymentEstablishes ledgerIface [] mintsFixed creation runtime
     "spec C { invariant sum(m) == 2 * t; function f() { } }" := by
+  vc_deployment
+
+-- the arguments may come in any order: the goal left open is about them
+/--
+error: vc_deployment: could not prove that the deployment establishes the invariant.
+
+a deployment that ends normally must leave the invariant true; 1 goal left open:
+caller : EvmYul.AccountAddress
+value : ℕ
+hvalue : value < 2 ^ 256
+arg0 : ℕ
+harg0 : arg0 < 2 ^ 256
+arg1 : ℕ
+harg1 : arg1 < 2 ^ 256
+vc_0 : value = 0
+⊢ arg0 ≤ arg1
+-/
+#guard_msgs in
+example : DeploymentEstablishes pairIface [.uint 256, .uint 256] storesPair creation runtime
+    "spec C { invariant low <= high; function f() { } }" := by
   vc_deployment
 
 /--
