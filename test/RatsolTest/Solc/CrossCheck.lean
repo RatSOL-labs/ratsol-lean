@@ -17,7 +17,8 @@ def entry (label typeLabel : String) (slot offset size : Nat) : StorageEntry :=
   { label, typeLabel, slot, offset, size }
 
 def withStorage (storage : List StorageEntry) : Contract :=
-  { source := "C.sol", name := "C", decls := ⟨vars, []⟩, reported := ⟨storage, []⟩ }
+  { source := "C.sol", name := "C", decls := ⟨vars, []⟩, constructorParams := .ok [],
+    reported := ⟨storage, []⟩ }
 
 def solcStorage : List StorageEntry :=
   [entry "low" "uint128" 0 0 16, entry "high" "uint128" 0 16 16, entry "keeper" "address" 1 0 20]

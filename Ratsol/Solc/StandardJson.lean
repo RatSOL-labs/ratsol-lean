@@ -12,7 +12,8 @@ contract from that output, in two parts that come from different places:
 - `Declarations`, from the AST: the state variables (name and type, in declaration order) and the
   functions a call can reach by selector (`external` and `public` functions, and the getters of
   `public` state variables). This is the source as written, before `solc` decides anything about
-  storage or selectors.
+  storage or selectors. The types of the constructor's parameters come from the AST too
+  (`readConstructorParams`).
 - `Reported`, what `solc` computed from it: where each variable is stored (`storageLayout`) and the
   selector of each function (`methodIdentifiers`).
 
@@ -20,8 +21,10 @@ contract from that output, in two parts that come from different places:
 
 Reading is strict: a contract with anything outside the supported subset (a base contract, a
 storage base slot set with `layout at`, a `constant`, `immutable` or `transient` state variable, a
-type that is not in `Ratsol.Abi.SolType`) is an error, not something to skip, so that no part of the contract's storage or interface goes
-unchecked.
+type that is not in `Ratsol.Abi.SolType`) is an error, not something to skip, so that no part of the
+contract's storage or interface goes unchecked. Only a constructor parameter outside the subset does
+not stop the reading: `Contract.constructorParams` then holds the reason, for whoever needs the
+constructor.
 -/
 
 namespace Ratsol.Solc
@@ -69,6 +72,9 @@ structure Contract where
   source : String
   name : String
   decls : Declarations
+  /-- The types of the constructor's parameters, or why they are outside the supported subset. The
+  reason is kept instead of failing: the functions' theorems do not need the constructor. -/
+  constructorParams : Except String (List SolType)
   reported : Reported
   deriving Repr
 
@@ -238,7 +244,8 @@ def readContract (out : Json) (source name : String) : Except String Contract :=
     unless errors.isEmpty do throw s!"solc reported errors:\n{"\n".intercalate errors}"
     let ast ← (← (← out.getObjVal? "sources").getObjVal? source).getObjVal? "ast"
     let c ← (← (← out.getObjVal? "contracts").getObjVal? source).getObjVal? name
-    return { source, name, decls := ← readDeclarations ast name, reported := ← readReported c }
+    return { source, name, decls := ← readDeclarations ast name,
+             constructorParams := readConstructorParams ast name, reported := ← readReported c }
 
 /-- Every contract of the output. -/
 def readContracts (text : String) : Except String (List Contract) := do

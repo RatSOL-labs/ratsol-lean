@@ -5,7 +5,8 @@ import Lean.Data.Json.Elab
 # Reading `solc`'s AST: what is accepted and what is rejected
 
 Small hand-written AST fragments in the shape `solc` writes, run by `#guard` (evaluated when the
-file is built). The real outputs of the examples are read by `lake exe crossCheck`.
+file is built). The real outputs of the examples are read by `lake exe crossCheck`; here, only their
+constructors' parameters are.
 -/
 
 namespace RatsolTest.Solc.StandardJson
@@ -124,6 +125,19 @@ def constructorError? (members : List Json) : Option String :=
 #guard (error? [constructor [typeName "string"]]).isNone
 
 #guard (readConstructorParams (ast []) "D").toOption.isNone
+
+/-- The parameters of the constructor of the one contract in `solc`'s output `text`. -/
+def constructorOf (text : String) : Option (List SolType) :=
+  match readContracts text with
+  | .ok [c] => c.constructorParams.toOption
+  | _ => none
+
+-- The examples, from `solc`'s output.
+#guard constructorOf (include_str "../Owner/Owner.json") == some []
+#guard constructorOf (include_str "../Vault/Vault.json") == some []
+#guard constructorOf (include_str "../Tally/Tally.json") == some [uint 256]
+#guard constructorOf (include_str "../Token/Token.json") == some [uint 256]
+#guard constructorOf (include_str "../Range/Range.json") == some [uint 128]
 
 -- `solc`'s output for a contract without state variables.
 #guard match readReported (json% {storageLayout: {storage: [], types: null},
