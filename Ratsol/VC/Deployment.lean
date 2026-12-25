@@ -27,7 +27,9 @@ The constructor's arguments are `arg0`, `arg1`, … in the goals. The code reads
 bytes, which follow the creation bytecode: `codecopy` puts them in memory and `mload` reads them.
 `argFacts` (`Ratsol.VC.ConstructorArgs`) gives `vc_loop` those steps as equations, and the bytes
 themselves become a variable, so nothing in the proof looks inside the bytecode. A goal left open in
-the middle of the execution shows them as `codeBytes`.
+the middle of the execution shows them as `codeBytes`. The slot of a mapping entry that the code
+writes is computed in front of the arguments in memory; the sum of the mapping after the write
+follows from the one before it, as in `vc_meets` (`vc_sum_facts`).
 
 If goals are left open, `vc_deployment` fails and shows them, by part of the statement. An invariant
 that is false after the deployment leaves such a goal, and so does creation code that does not end
