@@ -158,6 +158,11 @@ example (w : Nat) (hw : w / 1461501637330902918203684832716283019655932542976 % 
       (¬res = 0 ↔ ¬(w : Int) / 1461501637330902918203684832716283019655932542976 % 256 = 0) := by
   vc_leaf
 
+-- a condition that is an implication, as that of a checked signed sum becomes, is decided once
+example (a b : Int) (h : a ≤ 5 → b < 0) :
+    (if a ≤ 5 → b < 0 then (Except.ok 1 : Except Nat Nat) else Except.ok 2) = Except.ok 1 := by
+  vc_loop
+
 -- not when the word can be above the bound
 set_option linter.unusedTactic false in
 example : True := by

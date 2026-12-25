@@ -208,15 +208,17 @@ macro_rules | `(tactic| vc_leaf) => `(tactic| first
     one of the same name is not used). An equation whose right side contains its left side would
     loop as a rewrite from left to right; it is marked (`true`) and used as `eq_true h` instead, which
     rewrites the equation itself to `True`, as when a branch condition such as `x = x % 2 ^ 160` was
-    decided. -/
+    decided. So is an implication, such as the condition of a checked signed sum: `simp` would use it to
+    rewrite its conclusion, not itself, and the branch it decides would stay undecided. -/
 def simpHyps : MetaM (Array (Expr × Bool)) := do
   let mut out := #[]
   for d in ← getLCtx do
     if d.isImplementationDetail then continue
     unless ← isProp d.type do continue
-    let loops := match (← instantiateMVars d.type).eq? with
+    let ty ← instantiateMVars d.type
+    let loops := match ty.eq? with
       | some (_, l, r) => (r.find? (· == l)).isSome
-      | none => false
+      | none => ty.isArrow
     out := out.push (d.toExpr, loops)
   return out
 
