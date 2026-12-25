@@ -14,7 +14,8 @@ Small hand-written objects in the shape of `solc`'s output, for a contract with 
 
 - `storesFive` rejects a value and stores 5: the statement holds, for any caller and value;
 - `loops` never ends, so every deployment runs out of fuel: `Establishes` holds of it, because no
-  deployment ends with a storage, and `DeploymentEstablishes` does not;
+  deployment ends with a storage, and `DeploymentEstablishes` does not, also when the parameters'
+  types are given as ones no argument has;
 - `storesFour` ends with 4 in `t`: the statement fails;
 - bytecode that does not hold the runtime object at its end: the statement fails.
 -/
@@ -72,7 +73,7 @@ theorem storesFive_slot (caller : AccountAddress) :
 theorem storesFive_establishes :
     DeploymentEstablishes iface [] storesFive creation runtime text := by
   rw [deploymentEstablishes_iff storesFive_deployment]
-  constructor
+  refine ⟨by decide, ?_, ?_⟩
   · intro caller value
     by_cases hv : value = .ofNat 0
     · subst hv
@@ -134,7 +135,7 @@ theorem loops_establishes : Establishes iface [] (deploy loopsCode) text := by
 
 theorem loops_fails : ¬ DeploymentEstablishes iface [] loops creation runtime text := by
   rw [deploymentEstablishes_iff loops_deployment]
-  rintro ⟨h, -⟩
+  rintro ⟨-, h, -⟩
   have hf := loops_outOfFuel contractAddr ⟨0⟩
   rcases h contractAddr ⟨0⟩ with h | ⟨σ, h⟩
   · rw [callReverted_of_outOfFuel hf] at h
@@ -143,6 +144,24 @@ theorem loops_fails : ¬ DeploymentEstablishes iface [] loops creation runtime t
     exact absurd h (by simp)
 
 #assert_proved loops_fails
+
+/-- With a mapping as a parameter's type there is no argument to deploy with, so what is said of
+every argument holds even here; the statement still fails. -/
+theorem loops_mapping_endsOrReverts :
+    EndsOrReverts [.mapping .address .bool] (deploy loopsCode) :=
+  fun _ _ x hx => absurd hx (Nat.not_lt_zero x)
+
+theorem loops_mapping_fails :
+    ¬ DeploymentEstablishes iface [.mapping .address .bool] loops creation runtime text := by
+  rw [deploymentEstablishes_iff loops_deployment]
+  rintro ⟨h, -⟩
+  exact (h _ (List.mem_singleton.mpr rfl)).1
+
+#assert_proved loops_mapping_fails
+
+-- The types the examples' constructors take are accepted.
+example : ∀ t ∈ [Ratsol.Abi.SolType.uint 256, .uint 128, .address, .bool], t.IsValue ∧ t.WellFormed := by
+  decide
 
 /-! ## A deployment that breaks the invariant -/
 
@@ -178,7 +197,7 @@ theorem storesFour_slot (caller : AccountAddress) :
 
 theorem storesFour_fails : ¬ DeploymentEstablishes iface [] storesFour creation runtime text := by
   rw [deploymentEstablishes_iff storesFour_deployment]
-  rintro ⟨-, h⟩
+  rintro ⟨-, -, h⟩
   obtain ⟨σ, hσ, h4⟩ := storageAfter_of_slotAfter (storesFour_slot contractAddr)
   have h5 := invariant_of_establishes h contractAddr ⟨0⟩ σ hσ
   rw [slotWord, h4] at h5

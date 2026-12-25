@@ -16,7 +16,8 @@ deployment. `Establishes` alone is not enough: it speaks only of deployments tha
 storage, so it holds of one that never does, such as one that runs out of fuel. That would say
 nothing about the EVM, where the same deployment may well end. So the statement also asks that every
 deployment ends normally or reverts (`EndsOrReverts`), whatever the caller, the value and the
-arguments.
+arguments. For the same reason it asks that the parameters' types are value types: a mapping is not
+the type of an argument, so a statement about every argument of that type would hold of anything.
 
 What the statement does not say:
 
@@ -63,13 +64,14 @@ def EndsOrReverts (params : List SolType)
 
 /-- The deployment of the contract `solc` compiled to `yul`, `creation` and `runtime` establishes the
 invariant of the specification written in `text`, for a contract with interface `i` and constructor
-parameters of the types `params`: every deployment ends normally or reverts, and one that ends
+parameters of the types `params`: these are value types of the supported subset, every deployment ends normally or reverts, and one that ends
 normally leaves a storage in which the invariant holds (`Establishes`). False if the output or the
 specification cannot be read. -/
 @[irreducible] def DeploymentEstablishes (i : Interface) (params : List SolType) (yul : String)
     (creation runtime : ByteArray) (text : String) : Prop :=
   match deployment yul creation runtime with
-  | .ok deploy => EndsOrReverts params deploy ∧ Establishes i params deploy text
+  | .ok deploy => (∀ t ∈ params, t.IsValue ∧ t.WellFormed) ∧ EndsOrReverts params deploy ∧
+      Establishes i params deploy text
   | .error _ => False
 
 /-- `DeploymentEstablishes`, for the deployment `deploy` that the output gives. -/
@@ -78,7 +80,8 @@ theorem deploymentEstablishes_iff {i : Interface} {params : List SolType} {yul :
     {deploy : AccountAddress → UInt256 → List Nat → Outcome}
     (h : deployment yul creation runtime = .ok deploy) :
     DeploymentEstablishes i params yul creation runtime text ↔
-      EndsOrReverts params deploy ∧ Establishes i params deploy text := by
+      (∀ t ∈ params, t.IsValue ∧ t.WellFormed) ∧ EndsOrReverts params deploy ∧
+        Establishes i params deploy text := by
   unfold DeploymentEstablishes
   rw [h]
 
