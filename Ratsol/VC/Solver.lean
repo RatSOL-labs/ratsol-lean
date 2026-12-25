@@ -113,7 +113,8 @@ macro_rules | `(tactic| vc_solver_normalize) => `(tactic| (
     Ratsol.VC.Solver.slotWord_eq_storageNat, Ratsol.VC.Solver.mappingSlot_toNat,
     Ratsol.VC.Solver.word_eq_iff,
     Ratsol.UInt256.toNat_ofNat, Nat.mod_eq_of_lt, Ratsol.VC.orSep,
-    Ratsol.VC.andMask, Nat.reducePow, Int.reducePow, Nat.reduceMul, Nat.reduceMod, Nat.pow_zero,
+    Ratsol.VC.andMask, Ratsol.VC.readDiv, Ratsol.VC.readMod, Ratsol.VC.castDiv, Ratsol.VC.castMod,
+    Nat.reducePow, Int.reducePow, Nat.reduceMul, Nat.reduceMod, Nat.pow_zero,
     Nat.div_one, Nat.mul_zero, Nat.mul_one, Nat.zero_mul, Ratsol.UInt256.ofNat_eq_ofNat,
     Option.some.injEq, exists_eq_left', exists_eq_left, Option.some_inj, Nat.shiftRight_eq_div_pow,
     Nat.shiftLeft_eq, Nat.mod_mod_of_dvd, Int.toNat_natCast, and_true, true_and] at *))
