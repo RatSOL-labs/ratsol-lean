@@ -22,6 +22,7 @@ import Ratsol.Math.Signed
 import Ratsol.Yul.CheckedSigned
 import Ratsol.Math.MulDiv
 import Ratsol.Math.Sqrt
+import Ratsol.Math.Log2
 import Ratsol.Yul.MulDiv
 import Ratsol.Yul.Sqrt
 import Ratsol.Yul.Harness
