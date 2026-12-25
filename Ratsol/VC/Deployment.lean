@@ -26,6 +26,15 @@ If goals are left open, `vc_deployment` fails and shows them, by part of the sta
 that is false after the deployment leaves such a goal, and so does creation code that does not end
 within the interpreter's fuel.
 
+With the option `ratsol.vc.jsonReport` set, `vc_deployment` also logs, as information, one JSON
+object, as `vc_meets` does for each function: `{"ratsol": "deployment", "status": ..., "open":
+[{"requirement": ..., "goals": [...]}, ...], "error": ...}`. The status is `proved` or `open`; `open`
+gives the goals left open, by part of the statement, and `error` the error the proof stopped with,
+or `null`.
+
+With lean-smt imported (by `Ratsol.VC.Solver`), the proof runs with the default simp set of a file
+without it, as the steps of `vc_meets` do (`withoutSmtSimpSet`). The solver itself is not tried.
+
 A constructor with parameters is an error: its arguments are read from memory that `codecopy` fills
 from the code's bytes, which `vc_loop` does not follow.
 -/
@@ -175,19 +184,23 @@ private def runDeployment : TacticM (List MVarId) := do
       return g
     tidyGoal g
 
+/-- The constructor's parameters `params`, a list of types, for an error message. -/
+private def describeParams (params : Expr) : MetaM MessageData := do
+  if params.hasFVar || params.hasMVar then return indentExpr params
+  let types ← evalOk (List Ratsol.Abi.SolType) (← inferType params) (← mkOk params)
+  return m!" ({", ".intercalate (types.map (·.name))})"
+
 set_option hygiene false in
-/-- Proves `DeploymentEstablishes interface [] yul creation runtime text` by symbolic execution of
-    the creation code (see the module docstring). If goals are left open, fails and shows them, with
-    the part of the statement they belong to. -/
-elab "vc_deployment" : tactic => do
-  let g :: rest ← getGoals | throwError "no goals to be proved"
-  g.withContext do
+/-- Proves `g`, a goal `DeploymentEstablishes interface [] yul creation runtime text`, or returns the
+    goals left open, with the part of the statement they belong to; `g` is then not assigned. -/
+private def proveDeployment (g : MVarId) : TacticM (List (String × List MVarId)) := g.withContext do
   let ty ← whnfR (← instantiateMVars (← g.getType))
   let_expr Ratsol.Spec.DeploymentEstablishes i params yul creation runtime text := ty
     | throwError "the goal is not \
         `DeploymentEstablishes interface params yul creation runtime text`:{indentExpr ty}"
   unless (← whnfR params).isAppOfArity ``List.nil 1 do
-    throwError "vc_deployment: a constructor with parameters is not supported:{indentExpr params}"
+    throwError "vc_deployment: a constructor with parameters is not supported yet\
+      {← describeParams params}"
   for e in [yul, creation, runtime] do
     if e.hasFVar || e.hasMVar then
       throwError "solc's output must not depend on local variables:{indentExpr e}"
@@ -215,15 +228,71 @@ elab "vc_deployment" : tactic => do
     if ty.isArrow && isSlotsHyp ty.bindingDomain! then
       evalTactic (← `(tactic| intro hinj))
     runDeployment
+  let opens := [("every deployment must end normally or revert", endsOpen),
+    ("a deployment that ends normally must leave the invariant true", establishesOpen)].filter
+      (!·.2.isEmpty)
+  if opens.isEmpty then
+    g.assign (mkApp2 pf (← instantiateMVars ends) (← instantiateMVars establishes))
+  return opens
+
+/-- The report of `vc_deployment` on the goals it left open, by part of the statement. -/
+private def openDeploymentReport (opens : List (String × List MVarId)) : MessageData := Id.run do
   let mut msg := m!"vc_deployment: could not prove that the deployment establishes the invariant."
-  for (part, gs) in [("every deployment must end normally or revert", endsOpen),
-      ("a deployment that ends normally must leave the invariant true", establishesOpen)] do
-    if gs.isEmpty then continue
+  for (part, gs) in opens do
     let n := if gs.length == 1 then "1 goal" else s!"{gs.length} goals"
     msg := msg ++ m!"\n\n{part}; {n} left open:"
     for g in gs do msg := msg ++ m!"\n{MessageData.ofGoal g}"
-  unless endsOpen.isEmpty && establishesOpen.isEmpty do throwError msg
-  g.assign (mkApp2 pf (← instantiateMVars ends) (← instantiateMVars establishes))
+  return msg
+
+/-- The result of `vc_deployment`, for `ratsol.vc.jsonReport`: `proved` if there is neither an open
+    goal nor an error, `open` otherwise. -/
+private def deploymentJson (opens : List (String × List MVarId)) (error : Option String) :
+    MetaM Json := do
+  let halves ← opens.mapM fun (part, gs) => do
+    let goals ← gs.mapM fun g => return Json.str (toString (← ppGoal g))
+    return Json.mkObj [("requirement", part), ("goals", Json.arr goals.toArray)]
+  return Json.mkObj [("ratsol", "deployment"),
+    ("status", if opens.isEmpty && error.isNone then "proved" else "open"),
+    ("open", Json.arr halves.toArray), ("error", (error.map Json.str).getD Json.null)]
+
+/-- The steps of `vc_deployment`. -/
+private def vcDeploymentCore : TacticM Unit := do
+  let g :: rest ← getGoals | throwError "no goals to be proved"
+  let s ← saveState
+  let report (opens : List (String × List MVarId)) (error : Option String) : TacticM Unit := do
+    if ratsol.vc.jsonReport.get (← getOptions) then
+      logInfo (← deploymentJson opens error).compress
+  -- a timeout or a deep recursion is a runtime exception, which `try` does not catch
+  let opens? ← tryCatchRuntimeEx (some <$> proveDeployment g) fun e => withCurrHeartbeats do
+    let text ← (← addMessageContext e.toMessageData).toString
+    unless e.isMaxHeartbeat do
+      report [] text
+      throw e
+    -- Out of heartbeats, an error thrown here would be lost, and the report with it: see `vc_meets`.
+    s.restore
+    report [] text
+    logError m!"vc_deployment: the proof ran out of heartbeats (see `maxHeartbeats`):\n{text}"
+    g.admit
+    return none
+  if let some opens := opens? then
+    -- printing the goals takes heartbeats, of which the proof may have left few
+    withCurrHeartbeats <| report opens none
+    unless opens.isEmpty do throwError openDeploymentReport opens
   setGoals rest
+
+/-- Proves `DeploymentEstablishes interface [] yul creation runtime text` by symbolic execution of
+    the creation code (see the module docstring). If goals are left open, fails and shows them, with
+    the part of the statement they belong to. If the proof runs out of heartbeats, that is logged as
+    an error rather than thrown, as `vc_meets` does. Importing the solver does not change the steps:
+    they run with the default simp set of a file without lean-smt. -/
+elab "vc_deployment" : tactic => do
+  let some sets ← withoutSmtSimpSet | vcDeploymentCore
+  -- as in `vc_meets`: a declaration elaborated in parallel cannot change the default simp set
+  if (← getEnv).asyncPrefix?.isSome then
+    throwError "vc_deployment: with lean-smt imported (Ratsol.VC.Solver), the proof must not be \
+      elaborated in parallel, so that its steps run without lean-smt's simp lemmas: put \
+      `set_option Elab.async false in` before the declaration"
+  setSimpSet sets.steps
+  try vcDeploymentCore finally setSimpSet sets.full
 
 end Ratsol.VC

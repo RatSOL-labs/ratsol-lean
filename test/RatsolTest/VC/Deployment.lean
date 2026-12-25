@@ -17,7 +17,8 @@ parameters. Vault's own specification is proved in `Vault/Constructor.lean`. Her
 - controls: an invariant that is false after the deployment, by the storage or by a ghost variable's
   initial value, and creation code that does not end, are reported open, by part of the statement;
 - the errors: constructor parameters, output that cannot be read or depends on a local variable, a
-  specification that does not check, and another goal.
+  specification that does not check, and another goal;
+- the JSON report, for a proof, an open goal, an error and a timeout.
 -/
 
 namespace RatsolTest.VC.Deployment
@@ -156,8 +157,7 @@ example : DeploymentEstablishes iface [] loops creation runtime text := by
 /-! ## Errors -/
 
 /--
-error: vc_deployment: a constructor with parameters is not supported:
-  [Ratsol.Abi.SolType.uint 256]
+error: vc_deployment: a constructor with parameters is not supported yet (uint256)
 -/
 #guard_msgs in
 example : DeploymentEstablishes iface [.uint 256] storesFive creation runtime text := by
@@ -198,6 +198,39 @@ error: the goal is not `DeploymentEstablishes interface params yul creation runt
 -/
 #guard_msgs in
 example : True := by
+  vc_deployment
+
+/-! ## The JSON report -/
+
+/-- info: {"error":null,"open":[],"ratsol":"deployment","status":"proved"} -/
+#guard_msgs in
+set_option ratsol.vc.jsonReport true in
+example : DeploymentEstablishes iface [] storesFive creation runtime text := by
+  vc_deployment
+
+/--
+info: {"error":null,"open":[{"goals":["caller : EvmYul.AccountAddress\nvalue : ℕ\nhvalue : value < 2 ^ 256\n⊢ False"],"requirement":"a deployment that ends normally must leave the invariant true"}],"ratsol":"deployment","status":"open"}
+-/
+#guard_msgs (info, drop error) in
+set_option ratsol.vc.jsonReport true in
+example : DeploymentEstablishes iface [] storesFour creation runtime text := by
+  vc_deployment
+
+/--
+info: {"error":"vc_deployment: a constructor with parameters is not supported yet (uint128, address)","open":[],"ratsol":"deployment","status":"open"}
+-/
+#guard_msgs (info, drop error) in
+set_option ratsol.vc.jsonReport true in
+example : DeploymentEstablishes iface [.uint 128, .address] storesFive creation runtime text := by
+  vc_deployment
+
+-- a proof that runs out of heartbeats is reported too
+/-- "ratsol":"deployment","status":"open" -/
+#guard_msgs (info, drop error, substring := true) in
+set_option ratsol.vc.jsonReport true in
+set_option maxHeartbeats 2000 in
+example : DeploymentEstablishes ledgerIface [] mints creation runtime
+    "spec C { invariant sum(m) == t; function f() { } }" := by
   vc_deployment
 
 -- the other goals stay

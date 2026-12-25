@@ -5,7 +5,7 @@ import Ratsol.Verify.Disprove
 /-!
 # Running Lean on the generated file
 
-`verify` prepares the input (`prepare`), writes the Lean file and the two texts it reads into a
+`verify` prepares the input (`prepare`), writes the Lean file and the texts it reads into a
 working directory, runs `lean --json` on it, and turns Lean's messages into the result.
 
 Lean is the one of the toolchain `ratsol-core` was started with: `lake exe ratsol-core` sets
@@ -23,9 +23,9 @@ The result is `PROVED` only if all of these hold, and `UNKNOWN` otherwise:
 - every function of the specification is reported proved, in the order written;
 - `#report_axioms` reports the axioms of the theorem, by its name, and they are among
   `Ratsol.allowedAxioms`;
-- the specification has no invariant. The theorem is about the functions' statements: with an
-  invariant, they say that every call keeps it, but not that the deployment establishes it
-  (`Ratsol.Spec.Checked.initStatement`), which is not proved automatically yet;
+- if the specification has an invariant, the theorem that the deployment establishes it is reported
+  proved, and its axioms, reported by its name too, are among `Ratsol.allowedAxioms`. The theorem
+  about the functions only says that every call keeps the invariant;
 - `leanchecker` accepts the file's declarations.
 
 When a function is not proved, the reason gives, for each goal left open that the solver was tried
@@ -33,7 +33,8 @@ on, why the solver did not close it: it found a model, it gave up, its proof cou
 full or the kernel rejected it, or the goal is not in its language.
 
 When it is `UNKNOWN` and a solver is given, `disprove` looks for counterexamples to the functions
-left open, and the result is `DISPROVED` if it finds one.
+left open, and the result is `DISPROVED` if it finds one. It does not look for one to the statement
+about the deployment.
 -/
 
 namespace Ratsol.Verify
@@ -94,22 +95,59 @@ def solverNotes (f : FunctionResult) : List String :=
     let goals := if k == 1 then "1 goal" else s!"{k} goals"
     s!"{f.signature}: the solver did not close {goals}: {n}"
 
+/-- The axioms of theorem `name`, if Lean reported them. -/
+def LeanRun.axioms? (run : LeanRun) (name : String) : Option (List String) :=
+  (run.ofKind "axioms").findSome? fun j =>
+    if (j.getObjValAs? String "theorem").toOption == some name then
+      (j.getObjValAs? (List String) "axioms").toOption
+    else none
+
+/-- Why the axioms reported for `what` do not make it proved; `none` if they do. -/
+def LeanRun.axiomsProblem (run : LeanRun) (what : String) : Option (List String) → Option String
+  | none => some s!"Lean did not report the axioms of {what}:\n{run.details}"
+  | some axioms =>
+    let allowed := Ratsol.allowedAxioms.map toString
+    match axioms.filter (!allowed.contains ·) with
+    | [] => none
+    | disallowed => some s!"the proof depends on axioms outside the policy: {disallowed}"
+
+/-- The result of the proof about the deployment: `none` if the specification has no invariant, or
+    Lean did not report on the proof. -/
+def deploymentResult (p : Prepared) (run : LeanRun) : Option DeploymentResult :=
+  if !p.invariant then none else
+  match p.constructorParams with
+  | .error e => some { status := "notTried", error := some e }
+  | .ok params => do
+    let d ← (run.ofKind "deployment").findSome? fun j => (DeploymentResult.fromJson? j).toOption
+    return { d with theoremResult := (run.axioms? deploymentName).map fun axioms =>
+      { name := deploymentName, statement := deploymentStatement params, axioms } }
+
+/-- Why it is not proved that the deployment establishes the invariant, from its result; `none` if it
+    is. -/
+def deploymentProblem (run : LeanRun) : Option DeploymentResult → Option String
+  | none => some s!"Lean did not report on it:\n{run.details}"
+  | some d =>
+    if let some e := d.error then
+      some (firstLines ((e.dropPrefix "vc_deployment: ").toString))
+    else if d.status != "proved" then
+      let parts := d.opens.map fun h =>
+        let goals := if h.goals.length == 1 then "1 goal" else s!"{h.goals.length} goals"
+        s!"{h.requirement} ({goals} left open)"
+      some ("; ".intercalate parts)
+    else run.axiomsProblem "the theorem about the deployment" (d.theoremResult.map (·.axioms))
+
 /-- The result for prepared input `p`, from what Lean said. -/
 def interpret (p : Prepared) (run : LeanRun) : Result :=
   let base : Result :=
     { status := .unknown, reason := none, contract := some (p.source, p.name),
       compiler := some p.compiler, hashes := p.hashes }
   let functions := (run.ofKind "function").filterMap fun j => (FunctionResult.fromJson? j).toOption
-  let axioms? : Option (List String) := (run.ofKind "axioms").findSome? fun j =>
-    if (j.getObjValAs? String "theorem").toOption == some theoremName then
-      (j.getObjValAs? (List String) "axioms").toOption
-    else none
+  let axioms? := run.axioms? theoremName
   let theoremResult := axioms?.map fun axioms =>
     ({ name := theoremName, statement := theoremStatement, axioms } : TheoremResult)
-  let base := { base with functions, theoremResult }
+  let deployment := deploymentResult p run
+  let base := { base with functions, theoremResult, deployment }
   let unproved := functions.filter (·.status != "proved")
-  let allowed := Ratsol.allowedAxioms.map toString
-  let disallowed := (axioms?.getD []).filter (!allowed.contains ·)
   let reason :=
     if !unproved.isEmpty then
       let names := ", ".intercalate (unproved.map (·.signature))
@@ -119,17 +157,13 @@ def interpret (p : Prepared) (run : LeanRun) : Result :=
     else if functions.map (·.signature) != p.functions then
       some s!"Lean did not report every function of the specification:\n\
         {run.details}"
-    else if axioms?.isNone then
-      some s!"Lean did not report the axioms of the theorem:\n\
-        {run.details}"
-    else if !disallowed.isEmpty then
-      some s!"the proof depends on axioms outside the policy: {disallowed}"
+    else if let some problem := run.axiomsProblem "the theorem" axioms? then some problem
+    else if let some problem := if p.invariant then deploymentProblem run deployment else none then
+      some s!"every function keeps the invariant, but that the deployment establishes it is not \
+        proved: {problem}"
     else if run.exitCode != 0 || !run.errors.isEmpty then
       some s!"Lean exited with code {run.exitCode}:\n\
         {run.details}"
-    else if p.invariant then
-      some "every function keeps the invariant, but that the deployment establishes it is not \
-        proved: the constructor is not verified automatically yet"
     else none
   match reason with
   | none => { base with status := .proved }
@@ -189,6 +223,7 @@ def verify (outText name spec : String) (o : Options) : IO Result := do
     try
       IO.FS.writeFile (o.workDir / yulFile) p.yul
       IO.FS.writeFile (o.workDir / specFile) p.spec
+      if p.deploymentParams?.isSome then IO.FS.writeFile (o.workDir / outputFile) outText
       let file := o.workDir / s!"{moduleName}.lean"
       IO.FS.writeFile file (source p o.maxHeartbeats)
       let lean := System.FilePath.mk sysroot / "bin" / "lean"

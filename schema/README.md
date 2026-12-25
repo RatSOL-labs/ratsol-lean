@@ -35,9 +35,9 @@ Everything that decides what is proved happens in Lean: reading the output, chec
 
 | Status | Meaning |
 |---|---|
-| `PROVED` | The Lean kernel accepted the theorem below, its proof depends on the standard axioms only (`propext`, `Classical.choice`, `Quot.sound`), Lean exited with code 0, every function of the specification was proved, and `leanchecker` accepted the proof when it replayed it through the kernel in a process that does not load the SMT solver's library. |
+| `PROVED` | The Lean kernel accepted the theorem below and, for a specification with an invariant, the one about the [deployment](#deployment), each proof depends on the standard axioms only (`propext`, `Classical.choice`, `Quot.sound`), Lean exited with code 0, every function of the specification was proved, and `leanchecker` accepted the proof when it replayed it through the kernel in a process that does not load the SMT solver's library. |
 | `DISPROVED` | The theorem was not proved, and a function of the specification has a counterexample: a call that `ratsol-core` replayed on the semantics and found to break the function's statement (see [Counterexamples](#counterexamples)). |
-| `UNKNOWN` | The theorem was neither proved nor disproved: goals were left open and no counterexample was found (the reason then says, for each function, why the SMT solver did not close its goals), the proof ran out of heartbeats, Lean failed, or `leanchecker` did not accept the proof. Also when every function was proved but the specification has an invariant: that the deployment establishes it is not proved automatically yet. This says nothing either way about whether the contract meets its specification. |
+| `UNKNOWN` | The theorem was neither proved nor disproved: goals were left open and no counterexample was found (the reason then says, for each function, why the SMT solver did not close its goals), the proof ran out of heartbeats, Lean failed, or `leanchecker` did not accept the proof. Also when every function was proved but the specification has an invariant that the deployment is not proved to establish. This says nothing either way about whether the contract meets its specification. |
 | `UNSUPPORTED` | The contract or its Yul is outside the supported subset, for example a base contract, a type the subset does not have, a library, or a Yul builtin the parser does not read. |
 | `ERROR` | The input cannot be verified as given: `solc` reported errors, the contract was compiled with another compiler version or settings, the specification does not check against the contract, Lean's storage layout or selectors differ from `solc`'s, or a file cannot be read. |
 
@@ -70,6 +70,20 @@ There is one entry per function of the specification, in the order written. `sta
 
 For an `open` function, `open` lists each half of its statement that is not proved, under `requirement`, with the goals Lean left open on it, one per path through the code: those that neither symbolic execution nor the SMT solver closed (see "Closing open goals with an SMT solver" in the repository's README). A goal whose conclusion is `False` describes a call on which the contract does not do what the specification asks, if all its hypotheses can hold. `error` gives the error the function's proof stopped with, if it stopped with one. `counterexample` is a call that breaks the function's statement, or `null`.
 
+### `deployment`
+
+For a specification with an invariant, the theorem above says that every function keeps the invariant. `deployment` is the result of a second proof, that the deployment establishes it. `theorem.statement` is `Ratsol.Spec.DeploymentEstablishes` applied to the contract's interface, the types of the constructor's parameters, `irOptimized`, the creation and runtime bytecode, and the specification text. It says that for every caller, `msg.value` and constructor argument, the creation code ends normally or reverts, and if it ends normally, the invariant holds of the storage it leaves, with the ghost variables at their initial values. For a contract with a mapping, it has the same hypothesis on keccak256 as the functions' theorem. Together the two theorems say that the invariant holds after the deployment and after every specified call.
+
+| `status` | Meaning |
+|---|---|
+| `proved` | Lean proved the statement |
+| `open` | It is not proved: `open` lists each part of the statement with goals left open, as for a function, and `error` gives the error the proof stopped with, if it stopped with one. A constructor with parameters is such an error for now |
+| `notTried` | A constructor parameter has a type outside the supported subset, such as a `string`, so there is no statement; `error` says which |
+
+`deployment` is `null` if the specification has no invariant, or if Lean stopped before it got to the proof. No counterexample is looked for: a constructor that breaks the invariant gives `UNKNOWN`. The field was added to version 1 later, so a result written before does not have it.
+
+The theorem does not say that the creation code returns the runtime bytecode, nor that some deployment succeeds: a constructor that always reverts establishes any invariant.
+
 ### Counterexamples
 
 For each open goal, `vc_meets` writes an SMT-LIB query whose models are calls that may break the statement. `ratsol-core` gives each query to `cvc5`, reads the call from the model and replays it: it runs the call on the semantics from the storage the model gives, and evaluates the specification on it. Only a call the replay finds in violation is reported, and Lean proves that such a call refutes the function's statement (`Ratsol.Replay.replay_violated`), under the same keccak256 hypothesis as the theorem. The solver is not trusted: a wrong model is a call the replay does not confirm.
@@ -88,6 +102,6 @@ A `forall` over a large type, such as every address, is checked on the values th
 
 ### `trusted`
 
-`trusted` lists what a `PROVED` result relies on without proof: the specification itself, the pinned semantics, the parser and the translation of specifications, the ABI and storage layout rules, `ratsol-core` itself, the Lean kernel, the keccak256 hypothesis, the absence of gas, `solc`'s translation of Yul into bytecode, and that the Yul and the bytecode come from one `solc` run.
+`trusted` lists what a `PROVED` result relies on without proof: the specification itself, the pinned semantics, the parser and the translation of specifications, the ABI and storage layout rules, `ratsol-core` itself, the Lean kernel, the keccak256 hypothesis, the absence of gas, `solc`'s translation of Yul into bytecode, and that the Yul and the bytecode come from one `solc` run. With a `deployment`, it also lists what that theorem adds: `ratsol-core`'s reading of the bytecode and the constructor's parameters, its own keccak256 hypothesis and axioms, and that the creation code returns the runtime bytecode.
 
 For a `DISPROVED` result it lists what the counterexample relies on instead: the same, except that the Lean kernel checks no theorem about the contract (it checked `Ratsol.Replay.replay_violated` when ratsol-lean was built), and `ratsol-core` is trusted to compute the replay, keccak256 included, as Lean defines it. The solver is not trusted.
