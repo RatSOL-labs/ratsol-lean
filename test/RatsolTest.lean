@@ -56,6 +56,7 @@ import RatsolTest.Spec.Term
 import RatsolTest.Spec.Resolve
 import RatsolTest.Spec.Statement
 import RatsolTest.Spec.Deployment
+import RatsolTest.Spec.DeploymentEstablishes
 import RatsolTest.Owner.Spec
 import RatsolTest.Vault.Spec
 import RatsolTest.Tally.Spec
