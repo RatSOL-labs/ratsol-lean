@@ -75,7 +75,7 @@ A result counts as `PROVED` only if the theorem depends on Lean's standard axiom
 | `Ratsol/Layout/Storage.lean` | `layout`: Solidity's rule placing state variables in storage (declaration order, packing, a slot of its own for each mapping), and its properties: no two variables share a byte (`layout_pairwise_disjoint`), each fits in its slot (`layout_fits`), no variable shares a mapping's slot (`layout_mapping_alone`) |
 | `Ratsol/Ghost/Sum.lean` | `mappingSum w p`: the sum of `m[a]` over every address `a`, for the mapping at slot `p`, as a natural number (it does not wrap around), with storage read by `w`; it does not change if no entry does (`mappingSum_congr`), changes by as much as the one entry that changes (`mappingSum_update`), is at least each entry (`le_mappingSum`), and is the one non-zero entry when there is only one (`mappingSum_eq_single`) |
 | `Ratsol/Ghost/Storage.lean` | What one `sstore` does to the sum of a mapping, under `MappingSlotsInjective n`: writing `v` to `m[x]` adds `v - m[x]` (as an integer, `mappingSum_updateStorage_entry`), and a write to another mapping's entry or to a static slot leaves it unchanged |
-| `Ratsol/Solc/StandardJson.lean` | Reads a contract from `solc`'s standard JSON output: what the AST declares (state variables, functions, getters) and what `solc` computed (`storageLayout`, `methodIdentifiers`); anything outside the subset is an error |
+| `Ratsol/Solc/StandardJson.lean` | Reads a contract from `solc`'s standard JSON output: what the AST declares (state variables, functions, getters) and what `solc` computed (`storageLayout`, `methodIdentifiers`); anything outside the subset is an error. The types of the constructor's parameters are read too (`readConstructorParams`); one outside the subset is kept as the reason, without failing the contract |
 | `Ratsol/Solc/Artifacts.lean` | Reads what verification needs besides the interface from a contract's entry in the same output: `irOptimized`, the creation and runtime bytecode, and the compiler version and settings `solc` records in the metadata; `keccak256Hex` for the bytecode hashes |
 | `Ratsol/Solc/Bytecode.lean` | `solc_bytecode%`: a contract's creation or runtime bytecode from `solc`'s standard JSON output, read while elaborating and produced as a `ByteArray` literal the kernel can compute with |
 | `Ratsol/Solc/CrossCheck.lean` | `check`: Lean's layout and selectors, computed from the declarations, against `solc`'s; `checkExpected`: a development's hand-written variables and selector constants against the same output |
@@ -84,7 +84,7 @@ A result counts as `PROVED` only if the theorem depends on Lean's standard axiom
 | `Ratsol/Yul/Print.lean`, `RoundTrip.lean` | The tree printed back as Yul; `readBlock` and `readObject` parse and check that the tree prints back as the text |
 | `Ratsol/Yul/Lower.lean` | From the tree to EVMYulLean's AST; `readRuntime` goes from `irOptimized` text to the runtime `YulContract`, `readCreation` to the creation code |
 | `Ratsol/Yul/Elab.lean` | `yul_runtime%` and `yul_creation%`: define the runtime contract or the creation code from `solc`'s output while elaborating |
-| `Ratsol/Yul/Deploy.lean` | Running creation code as a deployment: `deployStateWith` (the creation bytecode and constructor arguments as the code's bytes, the data objects, empty storage), `creationObjects` (where `datasize` and `dataoffset` point, taken from the creation and runtime bytecode `solc` assembled; the runtime bytecode must be the end of the creation bytecode), and `deployedCode` |
+| `Ratsol/Yul/Deploy.lean` | Running creation code as a deployment: `deployStateWith` (the creation bytecode and constructor arguments as the code's bytes, the data objects, empty storage), `creationObjects` (where `datasize` and `dataoffset` point, taken from the creation and runtime bytecode `solc` assembled; the runtime bytecode must be the end of the creation bytecode), `abiWords` (the ABI encoding of the constructor arguments), and `deployedCode` |
 | `Ratsol/Yul/CodeCopy.lean` | Memory lemmas for creation code: bytes copied from the code past the end of memory (`write_slice_past_end`) are the part of the creation bytecode or of the arguments they come from, reads inside or after a prefix of memory read the prefix or the rest, and `mstore` into memory split into words |
 | `Ratsol/Yul/DeployExec.lean` | `deploy_exec [extra lemmas]`: `yul_exec` that also unfolds `datasize`, `dataoffset` and the copies from the code's bytes |
 | `Ratsol/Tactic/KernelRfl.lean` | `kernel_rfl`: an equality checked by the kernel alone, for claims such as "the parser reads this text as this contract" |
@@ -121,6 +121,7 @@ A result counts as `PROVED` only if the theorem depends on Lean's standard axiom
 | `Ratsol/Verify/Disprove.lean` | `disprove`: gives the query of each open goal to `cvc5`, replays the call of each model, and reports the first the replay confirms |
 | `Ratsol/Verify/Main.lean` | `lake exe ratsol-core` |
 | `Ratsol/Spec/Lemmas.lean` | Lemmas that turn the theorems about a dispatcher (revert data, slots after a call) into the form of a translated statement; a slot word after `sstore` (`slotWord_updateStorage`); `Meets` and `Establishes` from the checked specification (`meets_of_checkText`, `establishes_of_checkText`) |
+| `Ratsol/Spec/Deployment.lean` | `deployment`: any contract's deployment, from `solc`'s Yul text and its creation and runtime bytecode; `DeploymentEstablishes`: every such deployment ends normally or reverts, and one that ends normally establishes the specification's invariant (see "Creation code and deployment") |
 | `Ratsol/Yul/Harness.lean` | `txStateWith`: the state for one call to a contract at `contractAddr`, with any storage, caller, value and calldata; `callReverted`, `revertData`, `returnData`, `storageAfter` and `slotAfter` read the outcome |
 | `test/RatsolTest/*/Interface.lean` | Each example's state variables, the layout the kernel computes from them (the slots its proofs use), and the selector constants its proofs use |
 | `test/RatsolTest/Solc/` | Tests of the JSON reader (the interface, and the Yul, bytecode and metadata) and of the storage comparison, and `lake exe crossCheck` (`Main.lean`) |
@@ -150,7 +151,7 @@ A result counts as `PROVED` only if the theorem depends on Lean's standard axiom
 | `test/RatsolTest/Range/Fields.lean` | Range's four packed fields, proved equal to what `layout` gives its declarations (`fields_layout`), and `word`, a slot's word as a number |
 | `test/RatsolTest/Range/Include.lean`, `SetFrozen.lean`, `Getters.lean`, `Calldata.lean` | Proofs about Range's whole runtime dispatcher (see below) |
 | `test/RatsolTest/*/Spec.lean` | Each example's specification (a snapshot, `<Example>.spec`), its translation checked by the kernel against statements written out in the file, and the proof that each mutant does not meet it (the proof that the contract does is in `VC.lean`) (see "Specifications") |
-| `test/RatsolTest/Spec/` | Tests of the specification language, from SHA-256 to translation, and `lake exe specCheck` (`Main.lean`) |
+| `test/RatsolTest/Spec/` | Tests of the specification language, from SHA-256 to translation, and `lake exe specCheck` (`Main.lean`); `deployment` run on three examples' snapshots, and `DeploymentEstablishes` proved or refuted for small creation codes |
 | `test/RatsolTest/Verify/` | Tests of `ratsol-core`'s steps: the JSON of a result, the stops of `prepare` before hashing, the interface as printed in the generated file, and the status from Lean's messages; the reading of a solver's answer into a call, and the counterexample a confirmed call becomes |
 | `test/RatsolTest/Replay/` | Tests of the evaluation of a specification and of `replay`, and `lake exe counterexampleReplays` (`Main.lean`): a counterexample for each mutant |
 | `test/RatsolTest/Diff/` | The EVMYulLean side of the differential test: Yul programs with their source text (`<yul ... >`), and `lake exe yulDiff` |
@@ -357,7 +358,9 @@ deployment and after every specified call. `Establishes i params deploy text` sa
 `deploy`, with constructor parameters of the types `params`, establishes the invariant of `text`;
 `establishes_goal` turns it into that statement, unfolded, so that it can be proved from what is
 known about the contract's creation code. `params` is part of the statement, not read from the
-contract: a list that does not match the constructor gives a statement about other arguments. `vc_meets` proves the functions' statements with an invariant as
+contract: a list that does not match the constructor gives a statement about other arguments.
+`DeploymentEstablishes` is the statement for the deployment `solc`'s output gives (see "Creation code
+and deployment"). `vc_meets` proves the functions' statements with an invariant as
 it proves the others; for a sum over a mapping after the call, it relates the sum to the one before
 the call, write by write (`vc_sum_facts`), so that an invariant such as `sum(balances) == total` is
 kept by arithmetic. `Meets i code text`
@@ -521,6 +524,12 @@ The deployments of Owner, Tally, Token, Range and Vault are also proved for any 
 - `rangeDeployEstablishes`: the deployment establishes the invariant of `Range.spec`, that the range is not empty (from `rangeDeployStorage` and `rangeDeployValueReverts`): `low` and `high` both hold `start`. Range has no mapping, so nothing is assumed about keccak256.
 
 With any value, each deployment reverts (`ownerDeployValueReverts`, ...): the constructors are not payable. Range's constructor argument is a `uint128`, so `rangeDeployCode` and `rangeDeployStorage` take a `start` below `2 ^ 128`; with a larger word the deployment reverts (`rangeDeployStartReverts`). That check decides a branch, so `deploy_exec` is given the argument word that `mload` reads while it runs, where the other proofs take the memory apart afterwards. Limits: the constructor arguments of Tally, Token and Range are exactly one word, as `solc`'s ABI encoder writes them (that a shorter one reverts is checked for Tally by the scenarios and the Foundry tests; extra bytes are not covered).
+
+These proofs write each deployment out by hand. `Ratsol.Spec.deployment` (`Ratsol/Spec/Deployment.lean`) gives it for any contract, from the `irOptimized` text and the creation and runtime bytecode, with the arguments encoded by `abiWords`, and `DeploymentEstablishes i params yul creation runtime text` is the theorem about it: every deployment, for any caller, value and arguments of the types `params`, ends normally or reverts, and one that ends normally leaves the invariant of `text` true. The first part matters because `Establishes` speaks only of deployments that end with some storage: one that always runs out of the interpreter's fuel would satisfy it. No example is proved in this form yet, and `ratsol-core` does not use it. What it does not say:
+
+- that the code returned is `solc`'s runtime bytecode: the invariant is about the storage, and the `*DeployCode` theorems prove the code for the examples;
+- that a deployment succeeds: a constructor that always reverts establishes any invariant;
+- that `params` are the constructor's parameters: `readConstructorParams` reads them from the AST of the same compilation, outside the theorem. Only value types are supported (`uintN`, `address`, `bool`); any other parameter, such as a `string` or an array, is refused with the reason.
 
 ## Testing the semantics
 
