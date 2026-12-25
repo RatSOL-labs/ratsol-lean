@@ -107,7 +107,7 @@ example : err "spec C { function g(uint256 x, address a) { ensures x; } }" =
 example : err "spec C { function g(uint256 x, address a) { ensures forall (address a) a == a; } }" =
     "line 1, column 45: the name 'a' is already used" := rfl
 example : err "spec C { function g(uint256 x, address a) { ensures x == type(address).max; } }" =
-    "line 1, column 45: type(address).max needs an unsigned integer type" := rfl
+    "line 1, column 45: type(address).max needs an integer type" := rfl
 example : err "spec C { function g(uint256 x, address a) { ensures (x < 1 ? frozen : true); } }" =
     "line 1, column 45: '?:' needs two numbers, two addresses or two bytesN of the same N, not a proposition and a proposition" :=
   rfl
@@ -144,7 +144,31 @@ example : bytesEnsures "tag < t" =
 example : bytesEnsures "result == (stage == 0 ? t : h)" =
     .error "line 1, column 62: '?:' needs two numbers, two addresses or two bytesN of the same N, not a bytes4 and a bytes32" := rfl
 example : bytesEnsures "type(bytes4).max == 0" =
-    .error "line 1, column 62: type(bytes4).max needs an unsigned integer type" := rfl
+    .error "line 1, column 62: type(bytes4).max needs an integer type" := rfl
+
+-- `intN`: `lower` and `upper` share slot 0 with `stage`, `pnl` fills slot 1. A signed value is the
+-- integer its bits stand for, and it is a number like the unsigned ones.
+def signedEnsures (e : String) : Except String Formula :=
+  (checkText ⟨"C", [⟨"lower", .int 24⟩, ⟨"upper", .int 24⟩, ⟨"stage", .uint 24⟩, ⟨"pnl", .int 256⟩,
+      ⟨"deltas", .mapping .address (.int 256)⟩], [("f(int24,int256)", 1)]⟩
+    ("spec C { function f(int24 t, int256 d) returns (int24) { ensures " ++ e ++ "; } }")).map
+      fun c => (c.functions.map (·.ensures)).headD .ff
+
+example : signedEnsures "pnl == old(pnl) + d && result <= upper" =
+    .ok (.and (.eq (.signed 256 (.word false 1)) (.add (.signed 256 (.word true 1)) (.signed 256 (.param 1))))
+      (.le (.signed 24 .result) (.signed 24 (.field false ⟨0, 3, 3⟩)))) := rfl
+example : signedEnsures "t + stage >= -5" =
+    .ok (.le (.sub (.lit 0) (.lit 5)) (.add (.signed 24 (.param 0)) (.field false ⟨0, 6, 3⟩))) := rfl
+example : signedEnsures "type(int24).min <= t && t <= type(int24).max" =
+    .ok (.and (.le (.sub (.lit 0) (.lit (2 ^ 23))) (.signed 24 (.param 0)))
+      (.le (.signed 24 (.param 0)) (.lit (2 ^ 23 - 1)))) := rfl
+example : signedEnsures "type(uint8).min == 0" = .ok (.eq (.lit 0) (.lit 0)) := rfl
+example : signedEnsures "forall (int8 i) i < 128" =
+    .ok (.all (2 ^ 8) (.lt (.signed 8 (.bound 0)) (.lit 128))) := rfl
+example : signedEnsures "deltas[msg.sender] == d" =
+    .error "line 1, column 58: 'deltas': only mappings from address to uint256 are supported" := rfl
+example : signedEnsures "type(bool).min == 0" =
+    .error "line 1, column 58: type(bool).min needs an integer type" := rfl
 
 -- Ghost variables, invariants, updates and sums. An invariant reads the state after (`false`), a sum
 -- is read before or after the call like a state variable, a ghost variable is its value before the

@@ -80,7 +80,13 @@ example : expr "!(a && b) == !c" = .ok
     (.bin .eq (.not (.bin .and (n "a") (n "b"))) (.not (n "c"))) := by decide
 example : expr "m[k][j] <= type(uint128).max" = .ok
     (.bin .le (.index (.index (n "m") (n "k")) (n "j")) (.max (.uint 128))) := by decide
+example : expr "type(int24).min < type(int).max" = .ok
+    (.bin .lt (.min (.int 24)) (.max (.int 256))) := by decide
 example : expr "result == true" = .ok (.bin .eq .result (.bool true)) := by decide
+
+-- `-e` is `0 - e`, and binds tighter than `*`.
+example : expr "-a * b - -5" = .ok (.bin .sub (.bin .mul (.bin .sub (.num 0) (n "a")) (n "b"))
+    (.bin .sub (.num 0) (.num 5))) := by decide
 
 -- The body of `forall` extends as far to the right as possible.
 example : expr "x && forall (address a) a != msg.sender ==> m[a] == old(m[a])" = .ok
@@ -93,10 +99,12 @@ example : parse "spec C { function f() { ensures x } }" =
     .error "line 1, column 35: expected ';', found '}'" := by decide
 example : parse "spec C { function f() { ensures a + ; } }" =
     .error "line 1, column 37: expected an expression, found ';'" := by decide
-example : parse "spec C { function f(int x) { } }" =
-    .error "line 1, column 21: expected a type (uintN, bytesN, address or bool), found 'int'" := by decide
+example : parse "spec C { function f(int7 x) { } }" =
+    .error "line 1, column 21: expected a type (uintN, intN, bytesN, address or bool), found 'int7'" := by decide
 example : parse "spec C { function f(uint7 x) { } }" =
-    .error "line 1, column 21: expected a type (uintN, bytesN, address or bool), found 'uint7'" := by decide
+    .error "line 1, column 21: expected a type (uintN, intN, bytesN, address or bool), found 'uint7'" := by decide
+example : parse "spec C { function f() { ensures type(int8).mean; } }" =
+    .error "line 1, column 44: expected 'max' or 'min', found 'mean'" := by decide
 example : parse "spec C { function f() { ensures old == 1; } }" =
     .error "line 1, column 37: expected '(', found '=='" := by decide
 example : parse "spec C { function f() { ensures msg.data; } }" =

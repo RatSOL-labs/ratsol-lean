@@ -25,7 +25,7 @@ Expressions are written as in Solidity, plus `old(e)` (the value of `e` before t
 mapping's values over every address). Numbers are mathematical integers: `+`, `-` and `*` never wrap
 around, so `type(uint256).max` is the largest value that does not overflow. `a / b` and `a % b` are
 Solidity's quotient, rounded toward zero, and remainder, with the sign of `a`; no expression reverts,
-so `a / 0` is 0 and `a % 0` is `a`.
+so `a / 0` is 0 and `a % 0` is `a`. `-e` is `0 - e`.
 
 A specification can also state invariants, properties of the contract's state that every call keeps,
 and declare ghost variables, numbers that only the specification keeps, each with a value at
@@ -73,6 +73,8 @@ inductive Expr where
   | old (e : Expr)
   /-- `type(T).max`. -/
   | max (t : SolType)
+  /-- `type(T).min`. -/
+  | min (t : SolType)
   /-- `!e`. -/
   | not (e : Expr)
   | bin (op : BinOp) (a b : Expr)

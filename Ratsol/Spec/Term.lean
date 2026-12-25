@@ -2,6 +2,7 @@ import EvmYul.Yul.Interpreter
 import Ratsol.Layout.Mapping
 import Ratsol.Layout.Packed
 import Ratsol.Ghost.Sum
+import Ratsol.Math.Signed
 
 /-!
 # What a specification expression means
@@ -18,6 +19,8 @@ that a zero divisor gives a number: `a / 0` is 0 and `a % 0` is `a`. `**` never 
 An address is the number it is, and a `bytesN` the number its bytes write in big-endian order. A
 `bool` is a number that is true when it is not zero, which is how Solidity reads a stored `bool` byte
 and how the ABI encodes one (0 or 1).
+An `intN` is kept as its `N` bits, as an argument, a return value or a field in storage, and
+`Term.signed` is the integer those bits stand for in two's complement (`Ratsol.Math.signedValue`).
 
 Storage is read as the semantics stores it: the word in slot `k` is `σ.find? k`, or 0 if the slot is
 absent (`slotWord`). A state variable that fills its slot is that word; a packed one is its bytes of
@@ -66,6 +69,8 @@ inductive Term where
   | sum (old : Bool) (slot : Nat)
   /-- The `i`-th ghost variable, before the call. -/
   | ghost (i : Nat)
+  /-- The integer that `t`, a number of `bits` bits, stands for in two's complement. -/
+  | signed (bits : Nat) (t : Term)
   | add (a b : Term)
   | sub (a b : Term)
   | mul (a b : Term)
@@ -129,6 +134,7 @@ noncomputable def Term.eval (env : Env) : Term → Int
   | .entry old p k => slotWord (env.storage old) (mappingSlot (.ofNat p) (.ofNat (k.eval env).toNat))
   | .sum old p => Ratsol.Ghost.mappingSum (slotWord (env.storage old)) p
   | .ghost i => env.ghosts.getD i 0
+  | .signed bits t => Ratsol.Math.signedValue bits (t.eval env).toNat
   | .add a b => a.eval env + b.eval env
   | .sub a b => a.eval env - b.eval env
   | .mul a b => a.eval env * b.eval env

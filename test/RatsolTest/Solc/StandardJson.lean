@@ -69,8 +69,15 @@ def balances : Json := mappingName (typeName "address") (typeName "uint256") "ma
     d.functions.map Function.signature == ["tag()", "price()", "set(bytes32,uint24)"]
   | .error _ => false
 
+-- `intN` of any width, as a variable and as a parameter.
+#guard match readDeclarations (ast [var "pnl" (typeName "int256"), var "tick" (typeName "int24"),
+    function "move" [typeName "int24", typeName "int256"]]) "C" with
+  | .ok d => d.vars == [⟨"pnl", int 256⟩, ⟨"tick", int 24⟩] &&
+    d.functions.map Function.signature == ["pnl()", "tick()", "move(int24,int256)"]
+  | .error _ => false
+
 -- Rejected: types outside the subset, wherever they appear.
-#guard mentions (error? [var "x" (typeName "int256")]) "type `int256` is outside the supported subset"
+#guard mentions (error? [var "x" (typeName "string")]) "type `string` is outside the supported subset"
 #guard mentions (error? [var "x" (typeName "address payable")]) "outside the supported subset"
 #guard mentions (error? [var "x" (typeName "uint")]) "outside the supported subset"
 #guard mentions (error? [function "f" [typeName "bytes"]]) "function `f`"
