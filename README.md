@@ -484,9 +484,9 @@ contract").
 Each of its statements assumes the invariant before the call and asks for it after, and
 `tokenDeployEstablishes` (`Token/Constructor.lean`) proves that the deployment establishes it: the
 deployer holds the whole supply and every other balance is 0 (`balancesAddUp_of_single` in
-`Token/Spec.lean`, under `MappingSlotsInjective 2`). Together they say that the balances add up to the total supply
-after the deployment and after every specified call. `ratsol-core` proves the deployment
-part on its own, for any `supply`, and reports Token as `PROVED`.
+`Token/Spec.lean`, under `MappingSlotsInjective 2`). Together they say that the balances add up to
+the total supply after the deployment and after every specified call. `ratsol-core` proves the
+deployment part on its own, for any `supply`, and reports Token as `PROVED`.
 
 **Vault's invariant.** Vault's specification keeps two ghost variables, what was deposited and what
 was withdrawn, and states that the balances add up to what was deposited and not withdrawn. Each of
