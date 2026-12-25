@@ -12,8 +12,7 @@ nothing written for each: a call of a function with the proved definition is rep
 - `MulDivShares`: the shares minted by a deposit, from the storage and with checked additions around
   the call.
 
-Controls: a quotient rounded the other way is not proved, and in `MulDivConstant`, whose function has
-another definition, no function is taken for the proved one.
+Control: a quotient rounded the other way is not proved.
 -/
 
 namespace RatsolTest.MulDiv
@@ -145,13 +144,14 @@ vc_5 : ¬x * y % d % 2 ^ 256 = 0
 set_option maxHeartbeats 4000000 in
 example : Meets (quoteInterface "MulDivCeil") ceilCode floorSpec := by vc_meets
 
-/-- The functions of `code` that are taken for the proved `mulDiv`, with their helpers. -/
-def found (code : YulContract) : List (String × Option String) :=
+/-- The functions of `code` that are taken for a proved `mulDiv`, with their forms. -/
+def found (code : YulContract) : List (String × Ratsol.VC.MulDivForm) :=
   Ratsol.VC.mulDivForms code ["fun_mulDiv", "wrapping_div_uint256", "checked_div_uint256"]
 
-#guard found onceCode == [("fun_mulDiv", none)]
-#guard found twiceCode == [("fun_mulDiv", some "wrapping_div_uint256")]
-#guard found sharesCode == [("fun_mulDiv", some "checked_div_uint256")]
-#guard found constantCode == []
+#guard found onceCode == [("fun_mulDiv", .general .params none none)]
+#guard found twiceCode == [("fun_mulDiv", .general .params none (some "wrapping_div_uint256"))]
+#guard found sharesCode == [("fun_mulDiv", .general .params none (some "checked_div_uint256"))]
+#guard found constantCode == [("fun_mulDiv", .constant .params none (.even (.lit 10000) 4
+  (.lit 0xbc01a36e2eb1c432ca57a786c226809d495182a9930be0ded288ce703afb7e91)))]
 
 end RatsolTest.MulDiv

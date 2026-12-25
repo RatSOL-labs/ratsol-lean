@@ -2,7 +2,7 @@ import Ratsol.Axioms
 import Ratsol.Tactic.KernelRfl
 import Ratsol.Yul.Elab
 import Ratsol.Yul.Harness
-import Ratsol.Yul.MulDiv
+import Ratsol.Yul.MulDivConstant
 
 /-!
 # `mulDiv` in contracts compiled by `solc`
@@ -10,7 +10,7 @@ import Ratsol.Yul.MulDiv
 Contracts that use OpenZeppelin's `Math.mulDiv` (`*.sol` in this directory), read from
 snapshots of `solc`'s `irOptimized` output (`scripts/check_openzeppelin_yul.py` compares them with the
 compiler). For two of them, the kernel checks that the contract's function table holds the
-definition `Ratsol.Yul.MulDiv` is about, so `call_mulDiv` applies to them:
+definition `Ratsol.Yul.MulDiv` is about, which gives what a call does (`HasMulDiv.call_eq`):
 
 - `MulDivOnce`: one division, with the check for a zero divisor inlined;
 - `MulDivTwice`: several divisions, through `wrapping_div_uint256`.
@@ -18,8 +18,10 @@ definition `Ratsol.Yul.MulDiv` is about, so `call_mulDiv` applies to them:
 `MulDivCeil` (the quotient rounded up) and `MulDivShares` (`mulDiv` next to checked arithmetic and
 storage) are proved against specifications in `VC.lean`.
 
-In `MulDivConstant` every caller divides by the same constant, and `solc` specializes the function:
-its definition is neither of the two, and the theorem does not apply.
+Where every caller passes the same constant, `solc` specializes the function
+(`Ratsol.Yul.MulDivConstant`):
+
+- `MulDivConstant`: a division by 10000.
 -/
 
 namespace RatsolTest.MulDiv
@@ -48,11 +50,11 @@ theorem constantCode_read : readRuntime constantYul = .ok constantCode := by ker
 
 /-! ## The definitions in the function tables -/
 
-theorem once_mulDiv : onceCode.functions.lookup "fun_mulDiv" = some (mulDivDef divideInline) := by
+theorem once_mulDiv : onceCode.functions.lookup "fun_mulDiv" = some (mulDivDef .params none divideInline) := by
   kernel_rfl
 
 theorem twice_mulDiv : twiceCode.functions.lookup "fun_mulDiv" =
-    some (mulDivDef (divideByCall "wrapping_div_uint256")) := by
+    some (mulDivDef .params none (divideByCall "wrapping_div_uint256")) := by
   kernel_rfl
 
 theorem twice_wrappingDiv :
@@ -62,15 +64,39 @@ theorem twice_wrappingDiv :
 def hasMulDiv (code : YulContract) (f : FunctionDefinition) : Bool :=
   code.functions.lookup "fun_mulDiv" == some f
 
-#guard hasMulDiv onceCode (mulDivDef divideInline)
-#guard hasMulDiv twiceCode (mulDivDef (divideByCall "wrapping_div_uint256"))
-#guard hasMulDiv ceilCode (mulDivDef divideInline)
-#guard hasMulDiv sharesCode (mulDivDef (divideByCall "checked_div_uint256"))
-#guard !hasMulDiv onceCode (mulDivDef (divideByCall "wrapping_div_uint256"))
-#guard !hasMulDiv constantCode (mulDivDef divideInline)
-#guard !hasMulDiv constantCode (mulDivDef (divideByCall "wrapping_div_uint256"))
+#guard hasMulDiv onceCode (mulDivDef .params none divideInline)
+#guard hasMulDiv twiceCode (mulDivDef .params none (divideByCall "wrapping_div_uint256"))
+#guard hasMulDiv ceilCode (mulDivDef .params none divideInline)
+#guard hasMulDiv sharesCode (mulDivDef .params none (divideByCall "checked_div_uint256"))
+#guard !hasMulDiv onceCode (mulDivDef .params none (divideByCall "wrapping_div_uint256"))
+#guard !hasMulDiv constantCode (mulDivDef .params none divideInline)
+#guard !hasMulDiv constantCode (mulDivDef .params none (divideByCall "wrapping_div_uint256"))
 
 /-! ## Calls -/
+
+/-- `mulDiv(x, y, 10000)` in the code `solc` specializes for the divisor, run by the interpreter. -/
+def feeOf (x y : Nat) : Option Nat :=
+  match call 60 [.ofNat x, .ofNat y] (some "fun_mulDiv") .none
+      (txStateWith constantCode ∅ (.ofNat 1) (.ofNat 0) .empty) with
+  | .ok (_, [r]) => some r.toNat
+  | _ => none
+
+#guard feeOf 123456 789 == some (123456 * 789 / 10000)
+#guard feeOf (2 ^ 256 - 1) 9999 == some ((2 ^ 256 - 1) * 9999 / 10000)
+#guard feeOf (2 ^ 255 + 12345) 19999 == some ((2 ^ 255 + 12345) * 19999 / 10000)
+#guard feeOf (2 ^ 256 - 1) 10001 == none
+
+private theorem toNat_of_lt {v : Nat} (h : v < 2 ^ 256) : (UInt256.ofNat v).toNat = v := by
+  rw [Ratsol.UInt256.toNat_ofNat, Nat.mod_eq_of_lt h]
+
+/-- The code a call from the start of a transaction runs in. -/
+private theorem accountCode (code : YulContract) (σ : Storage) (caller : AccountAddress)
+    (value : UInt256) (cd : ByteArray) :
+    ((txStateWith code σ caller value cd).sharedState.accountMap.find?
+      (txStateWith code σ caller value cd).sharedState.executionEnv.codeOwner).map
+        (fun a => Option.none.getD a.code) = some code := by
+  exact (congrArg (Option.map _) (RBTree.RBMap.find?_insert_of_eq _
+    (show compare contractAddr contractAddr = .eq by simp))).trans rfl
 
 /-- What `fun_mulDiv(x, y, d)` does from the state `s`: `Panic(0x12)` for `d = 0`, `Panic(0x11)` if
 the quotient does not fit in a word, and otherwise the quotient. -/
@@ -83,14 +109,17 @@ def MulDivSpec (code : YulContract) : Prop :=
         else if x * y / d < 2 ^ 256 then .ok (s, [.ofNat (x * y / d)])
         else .error (.Revert (panicData panicOverflow))
 
-theorem once_call : MulDivSpec onceCode := fun _ _ _ _ _ _ _ hx hy hd =>
-  call_mulDiv 10 hx hy hd (RBTree.RBMap.find?_insert_of_eq _ (by simp)) once_mulDiv .inline
+theorem once_call : MulDivSpec onceCode := fun _ _ _ _ x y d hx hy hd =>
+  HasMulDiv.call_eq (.inline .params none once_mulDiv rfl) (by decide)
+    (.argument _ (toNat_of_lt hx) (.argument _ (toNat_of_lt hy) (.argument _ (toNat_of_lt hd) .nil)))
+    (accountCode ..)
 
 #assert_proved once_call
 
-theorem twice_call : MulDivSpec twiceCode := fun _ _ _ _ _ _ _ hx hy hd =>
-  call_mulDiv 10 hx hy hd (RBTree.RBMap.find?_insert_of_eq _ (by simp)) twice_mulDiv
-    (.byCall twice_wrappingDiv)
+theorem twice_call : MulDivSpec twiceCode := fun _ _ _ _ x y d hx hy hd =>
+  HasMulDiv.call_eq (.byCall .params none _ twice_mulDiv twice_wrappingDiv rfl) (by decide)
+    (.argument _ (toNat_of_lt hx) (.argument _ (toNat_of_lt hy) (.argument _ (toNat_of_lt hd) .nil)))
+    (accountCode ..)
 
 #assert_proved twice_call
 
