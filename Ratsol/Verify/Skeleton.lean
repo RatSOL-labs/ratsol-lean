@@ -10,8 +10,9 @@ be verified because of its compiler, its declarations or its layout stops with t
 reason. Its Yul is not read.
 
 The skeleton is checked against the contract's interface before it is returned, so it always names
-every function exactly once with the right types. That fails for a contract a specification cannot
-be written for yet, such as one with a `$` in the name of a function.
+every function exactly once with the right parameter types. The check does not compare the return
+types, which come from the AST. It fails for a contract a specification cannot be written for yet,
+such as one with a `$` in the name of a function.
 -/
 
 namespace Ratsol.Verify
