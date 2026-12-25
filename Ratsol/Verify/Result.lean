@@ -158,6 +158,8 @@ def trusted : List String := [
 def trustedDeployment : List String := [
   "ratsol-core also reads the creation and runtime bytecode and the types of the constructor's \
     parameters from solc's output, for the theorem about the deployment.",
+  "The theorem about the deployment has the same hypothesis on keccak256, for the slots of every \
+    address's entry, and the axioms it depends on are listed under deployment.theorem.axioms.",
   "That the creation code returns the runtime bytecode: the theorem about the deployment is about \
     the storage it leaves."]
 
