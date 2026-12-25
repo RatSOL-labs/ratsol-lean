@@ -52,6 +52,7 @@ import RatsolTest.Parser.Elab
 import RatsolTest.Spec.Sha256
 import RatsolTest.Spec.Lexer
 import RatsolTest.Spec.Parser
+import RatsolTest.Spec.Skeleton
 import RatsolTest.Spec.Term
 import RatsolTest.Spec.Resolve
 import RatsolTest.Spec.Statement
