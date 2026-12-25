@@ -66,6 +66,7 @@ def returnParameter (t : String) : Json := json% {typeDescriptions: {typeString:
 
 #guard (Headers.returned []).toOption == some .nothing
 #guard (Headers.returned [returnParameter "bool"]).toOption == some (.one .bool)
+#guard (Headers.returned [returnParameter "address payable"]).toOption == some (.one .address)
 #guard (Headers.returned [returnParameter "string memory"]).toOption ==
   some (.other ["string memory"])
 #guard (Headers.returned [returnParameter "uint256", returnParameter "bool"]).toOption ==

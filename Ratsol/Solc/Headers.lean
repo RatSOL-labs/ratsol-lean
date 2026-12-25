@@ -23,11 +23,13 @@ private def getStr (j : Json) (k : String) : Except String String := do (← j.g
 private def getArr (j : Json) (k : String) : Except String (List Json) := do
   return (← (← j.getObjVal? k).getArr?).toList
 
-/-- What a function with the return parameters `ps` returns. -/
+/-- What a function with the return parameters `ps` returns. An `address payable` is returned as an
+    `address`: the ABI does not tell them apart. -/
 def returned (ps : List Json) : Except String Returned := do
   let types ← ps.mapM fun p => do getStr (← p.getObjVal? "typeDescriptions") "typeString"
   match types with
   | [] => return .nothing
+  | ["address payable"] => return .one .address
   | [t] => return match SolType.ofElementaryName? t with
     | some t => .one t
     | none => .other [t]
