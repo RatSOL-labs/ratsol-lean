@@ -6,6 +6,7 @@ import Ratsol.VC.MulDiv
 import Ratsol.VC.Sqrt
 import Ratsol.VC.Log2
 import Ratsol.VC.Revert
+import Ratsol.VC.Signed
 
 /-!
 # One step of symbolic execution that stops at unknown branches
@@ -24,7 +25,8 @@ them twice. `vc_simp` is `yul_exec` (with the mapping lemmas) that stops there i
 `vc_simp` also turns storage reads into `slotWord` and `solc`'s masks into arithmetic (`andMask`), so
 the conditions it leaves are arithmetic that `vc_omega` can decide, and a word returned at `128`, or
 at the free memory pointer read back with `mload(64)`, into the word itself (`return_word_at_128`,
-`Ratsol.VC.Memory`), and the data of `solc`'s `Panic` and `Error` reverts into bytes
+`Ratsol.VC.Memory`), signed comparisons and sign extensions into the terms a specification has for
+them (`Ratsol.VC.Signed`), and the data of `solc`'s `Panic` and `Error` reverts into bytes
 (`Ratsol.VC.Revert`). A call of a proved `mulDiv` or `sqrt` becomes its result (`mulDivCall`,
 `sqrtCall`, `Ratsol.VC.Library`), and the words that OpenZeppelin's `log2` computes become the
 logarithm (`Ratsol.VC.Log2`). Its discharger, `vc_simp_disch`, also tries `vc_omega` with the
@@ -196,6 +198,23 @@ theorem checked_mul {x y a b : Nat} [Decidable (a = 0)] [Decidable (b = x * y
       ite_eq_right h]
     rfl
 
+/-- `checked_mul` for the flag inside `iszero`: the product fits in a word. -/
+theorem checked_mul_flag {x y a b : Nat} [Decidable (a = 0)] [Decidable (b = x * y
+        % 115792089237316195423570985008687907853269984665640564039457584007913129639936 / a
+        % 115792089237316195423570985008687907853269984665640564039457584007913129639936)]
+    (ha : x % 115792089237316195423570985008687907853269984665640564039457584007913129639936 = a)
+    (hb : y % 115792089237316195423570985008687907853269984665640564039457584007913129639936 = b) :
+    (if a = 0 then EvmYul.UInt256.ofNat 1 else .ofNat 0).lor
+      (if b = x * y
+          % 115792089237316195423570985008687907853269984665640564039457584007913129639936 / a
+          % 115792089237316195423570985008687907853269984665640564039457584007913129639936
+        then .ofNat 1 else .ofNat 0)
+      = if a * b < 115792089237316195423570985008687907853269984665640564039457584007913129639936
+        then .ofNat 1 else .ofNat 0 := by
+  have h := checked_mul ha hb
+  revert h
+  split <;> split <;> split <;> decide
+
 /-- `add(a, b)` with `b` a number chosen by a condition, as in a quotient rounded up
     (`add(q, iszero(iszero(mulmod(x, y, d))))`): one number, that `add_ofNat` adds. -/
 theorem add_ite (p : Prop) [Decidable p] (a : EvmYul.UInt256) (b c : Nat) :
@@ -272,7 +291,15 @@ macro_rules
         Ratsol.Spec.getD_find?_eq_slotWord, Ratsol.Spec.slotWord_updateStorage,
         Ratsol.VC.slotWord_mod, Ratsol.VC.addr_val_mod, Ratsol.VC.mod_addr_of_lt, Ratsol.VC.andMask,
         Ratsol.VC.ofUInt256_ofNat_val, Ratsol.VC.selectorOf_mod,
-        Ratsol.VC.eq_ite, Ratsol.VC.add_ite, Ratsol.VC.checked_mul,
+        -Ratsol.UInt256.signextend_ofNat, -Ratsol.UInt256.slt_ofNat, -Ratsol.UInt256.sgt_ofNat,
+        Ratsol.VC.signextend_eq_signExtend, Ratsol.VC.slt_eq_signedValue,
+        Ratsol.VC.sgt_eq_signedValue, Ratsol.VC.reduceSignedValue, Ratsol.VC.signExtend_mod,
+        Ratsol.VC.signExtend_mod_word, Ratsol.VC.signedValue_signExtend,
+        Ratsol.VC.signedValue_add_signExtend, Ratsol.VC.signedValue_sub_signExtend,
+        Ratsol.VC.add_signExtend_mod, Ratsol.VC.sub_signExtend_mod, Ratsol.VC.joinFlags,
+        Ratsol.VC.land_flags, Ratsol.VC.land_flag_not_left, Ratsol.VC.land_flag_not_right,
+        Ratsol.VC.lor_flag_not_left, Ratsol.VC.lor_flag_not_right,
+        Ratsol.VC.eq_ite, Ratsol.VC.add_ite, Ratsol.VC.checked_mul_flag,
         Ratsol.VC.logTop_ge, Ratsol.VC.logTop_mod, Ratsol.VC.log2_6, Ratsol.VC.log2_5,
         Ratsol.VC.log2_4, Ratsol.VC.log2_3, Ratsol.VC.log2_2, Ratsol.VC.log2_table,
         Ratsol.VC.ite_ofNat_eq_ofNat, Ratsol.VC.ite_true_false,

@@ -4,7 +4,7 @@ The trusted core of Ratsol, written in Lean 4.
 
 Ratsol aims to give Solidity smart contracts, including contracts written by AI, a machine-checked proof that they meet their specification. It verifies the Yul IR that `solc` produces (via-IR pipeline), without a new programming language and without replacing `solc`.
 
-> **Status:** early. What works today: `lake exe ratsol-core`, which verifies a contract compiled by `solc` against its specification, or finds a counterexample, and writes the result as JSON (the Lean side of `ratsol verify` in [`ratsol-cli`](https://github.com/RatSOL-labs/ratsol-cli), see "Verifying a contract" below), the Yul semantics dependency, a Yul parser that reads `solc`'s output, a `yul_exec` tactic for symbolic execution, an axiom-policy checker, Solidity's storage layout rule and function selectors in Lean, cross-checked against `solc`'s output, and machine-checked proofs about the whole runtime dispatcher of six examples, Owner, Vault (a mapping, so storage slots computed with keccak256, and an addition checked for overflow), Tally (Yul functions, including an early return with `leave`), Token (an ERC-20-style `transfer`: `require` with a message, checked subtraction, revert data), Range (packed storage, `if/else` and `assert`) and Listing (`uint8`, `uint64`, `uint96`, `address`, `bytes4` and `bytes32` in three slots), with symbolic storage and caller, every theorem that runs the code proved by symbolic execution alone (`vc_prove`, see below), and a first version of the specification language: a specification of each of the six examples, translated into Lean statements that are proved for the contract (by `vc_meets`, symbolic execution with no reasoning specific to the contract) and disproved for its mutants (see "Specifications"). Four of those specifications, Vault's, Tally's, Token's and Range's, have an invariant (Vault's over two ghost variables): `vc_meets` proves that every function keeps it, and a proof about each contract's creation code shows that the deployment establishes it (see "Creation code and deployment"). `ratsol-core` proves all six, for the four with an invariant the deployment too, and, with `cvc5`, disproves each mutant with a counterexample.
+> **Status:** early. What works today: `lake exe ratsol-core`, which verifies a contract compiled by `solc` against its specification, or finds a counterexample, and writes the result as JSON (the Lean side of `ratsol verify` in [`ratsol-cli`](https://github.com/RatSOL-labs/ratsol-cli), see "Verifying a contract" below), the Yul semantics dependency, a Yul parser that reads `solc`'s output, a `yul_exec` tactic for symbolic execution, an axiom-policy checker, Solidity's storage layout rule and function selectors in Lean, cross-checked against `solc`'s output, and machine-checked proofs about the whole runtime dispatcher of six examples, Owner, Vault (a mapping, so storage slots computed with keccak256, and an addition checked for overflow), Tally (Yul functions, including an early return with `leave`), Token (an ERC-20-style `transfer`: `require` with a message, checked subtraction, revert data), Range (packed storage, `if/else` and `assert`) and Listing (`uint8`, `uint64`, `uint96`, `address`, `bytes4` and `bytes32` in three slots), with symbolic storage and caller, every theorem that runs the code proved by symbolic execution alone (`vc_prove`, see below), and a first version of the specification language: a specification of each of the seven examples, translated into Lean statements that are proved for the contract (by `vc_meets`, symbolic execution with no reasoning specific to the contract) and disproved for its mutants (see "Specifications"). Four of those specifications, Vault's, Tally's, Token's and Range's, have an invariant (Vault's over two ghost variables): `vc_meets` proves that every function keeps it, and a proof about each contract's creation code shows that the deployment establishes it (see "Creation code and deployment"). `ratsol-core` proves all seven, for the four with an invariant the deployment too, and, with `cvc5`, disproves each mutant with a counterexample.
 
 ## What lives here
 
@@ -71,7 +71,7 @@ A result counts as `PROVED` only if the theorem depends on Lean's standard axiom
 | `Ratsol/Abi/Panic.lean` | `panicData code`, the ABI encoding of the error `Panic(uint256)` that `solc`'s checks revert with (code `0x11` for arithmetic, `0x01` for `assert`), and `panic_H_return`: after `solc`'s panic writes (`mstore(0, shl(224, 0x4e487b71))`, `mstore(4, code)`), `revert(0, 0x24)` returns exactly `panicData code`, whatever memory held before |
 | `Ratsol/Abi/PanicLibrary.lean` | `panicLibrary_H_return`: OpenZeppelin's `Panic.panic(code)` writes its error differently from `solc` and reverts with the same `panicData code`; the code `0x12` for a division by zero |
 | `Ratsol/Abi/Error.lean` | `errorData msg`, the ABI encoding of the error `Error(string)` that `require` with a message reverts with (messages of at most 32 bytes), and `error_H_return`: after `solc`'s four writes from the free memory pointer, `revert(memPtr, 100)` returns the selector, the offset, the length and the message, whatever memory held before |
-| `Ratsol/Abi/Types.lean` | `SolType`, the Solidity types of the supported subset (`uintN`, `bytesN`, `address`, `bool`, mappings with a value-type key), with the name `solc` prints for each, its size in storage, and the ABI word of a value (`encode`: a `bytesN` is at the high end of its word) |
+| `Ratsol/Abi/Types.lean` | `SolType`, the Solidity types of the supported subset (`uintN`, `intN`, `bytesN`, `address`, `bool`, mappings with a value-type key), with the name `solc` prints for each, its size in storage, and the ABI word of a value (`encode`: a `bytesN` is at the high end of its word, and the sign of an `intN` fills the bits above it) |
 | `Ratsol/Abi/Selector.lean` | A function's canonical signature (`signature`), the parameters of a public variable's getter (`getterParams`), and `selector`, the first 4 bytes of keccak256 of a signature, computed by native code |
 | `Ratsol/Abi/Calldata.lean` | Static ABI calldata (`calldataOf`) and what a dispatcher reads from it for any arguments: `calldatasize`, `calldataload` of each argument (`calldataload(4)`, `calldataload(36)`, ...), and the selector of any calldata of at least 4 bytes |
 | `Ratsol/Yul/Storage.lean` | `Std.TransCmp` for the storage and account map comparators, so `simp` can read a slot back after `sstore` on symbolic storage; reading the same slot or any other slot after `sstore` of 0 (which erases the slot); `sstore` keeps the account's code, so Yul functions are still found after a write |
@@ -100,7 +100,7 @@ A result counts as `PROVED` only if the theorem depends on Lean's standard axiom
 | `Ratsol/Yul/CodeCopy.lean` | Memory lemmas for creation code: bytes copied from the code past the end of memory (`write_slice_past_end`) are the part of the creation bytecode or of the arguments they come from, reads inside or after a prefix of memory read the prefix or the rest, and `mstore` into memory split into words |
 | `Ratsol/Yul/DeployExec.lean` | `deploy_exec [extra lemmas]`: `yul_exec` that also unfolds `datasize`, `dataoffset` and the copies from the code's bytes |
 | `Ratsol/Tactic/KernelRfl.lean` | `kernel_rfl`: an equality checked by the kernel alone, for claims such as "the parser reads this text as this contract" |
-| `Ratsol/VC/Omega.lean` | `vc_omega`: `omega` with the bounds of the words (`< 2^256`), addresses (`< 2^160`), storage slots and other `Fin n` values in the goal and the hypotheses, with a normal form and simple bounds for products, quotients and remainders of variables, with the squares around a root `Nat.sqrt a`, and with the powers of two around a logarithm `Nat.log2 a`; also as the discharger of a `simp` rewrite; `proveByOmega?` for simprocs. A building block of `vc_meets` |
+| `Ratsol/VC/Omega.lean` | `vc_omega`: `omega` with the bounds of the words (`< 2^256`), addresses (`< 2^160`), storage slots and other `Fin n` values in the goal and the hypotheses, with a normal form and simple bounds for products, quotients and remainders of variables, with the squares around a root `Nat.sqrt a`, with the powers of two around a logarithm `Nat.log2 a`, and with the value of a signed number (`signedValue`, `signExtend`) in each case of its sign; also as the discharger of a `simp` rewrite; `proveByOmega?` for simprocs. A building block of `vc_meets` |
 | `Ratsol/VC/Bitwise.lean` | `andMask` and `orSep`, simprocs that turn `solc`'s packed-storage masks into arithmetic `omega` reads: `x &&& mask` (mask on either side) for a run of ones, a hole or several runs of whole bytes as `/`, `%`, `*`, `+`, and `a ||| b` as `a + b` when their bits are apart. They run only when named in `simp only [...]` |
 | `Ratsol/VC/Code.lean` | `add_code_eqns`: the equations `c.dispatcher = …` and `c.functions = …` for each contract constant in the goal, as hypotheses, so `simp` reads the code where the interpreter needs it and the contract stays folded elsewhere; `clear_code_eqns` |
 | `Ratsol/VC/Library.lean` | Calls of library functions with a proved definition: `provedByTable`, by which the kernel checks that a contract's function table holds the definition, and `rewriteCall`, which replaces a call by its result |
@@ -108,6 +108,7 @@ A result counts as `PROVED` only if the theorem depends on Lean's standard axiom
 | `Ratsol/VC/Division.lean` | `truncDiv` and `truncMod`, simprocs that write a specification's `/` and `%`, which round toward zero, with Lean's: unchanged for a dividend that cannot be negative, by its sign otherwise |
 | `Ratsol/VC/Log2.lean` | The rewrites of `vc_simp` that turn the words OpenZeppelin's `log2` computes into the logarithm, whether `solc` keeps the function or writes it into the caller |
 | `Ratsol/VC/Step.lean` | `vc_simp`: one step of symbolic execution (`yul_exec` with the mapping lemmas) that stops at an `if` on the execution whose condition it cannot decide (`stopIte`, `pushMatch`), with storage reads as `slotWord`, masks as arithmetic, `solc`'s address cleaning (`% 2^160`) dropped when the value is an address, a word returned at `128` or at the free memory pointer as the word itself, the revert data of `solc`'s `Panic` and `Error` as bytes, an address read from a slot (`AccountAddress.ofUInt256`) as the word's low 160 bits, `solc`'s check that a `bool` argument is clean as a condition on the argument (`eq_ite`), and its overflow check of a product as whether the product fits in a word (`checked_mul`). It keeps a proof step for every rewrite by an `rfl` lemma (`implicitDefEqProofs := false`) and reduces a `match` by the matcher's equations rather than by evaluation (`matchEqn`, with `iota` off): without these, the kernel check of the proof can run out of memory (see the module docstring) |
+| `Ratsol/VC/Signed.lean` | What `vc_simp` makes of signed code: `signextend`, `slt` and `sgt` as terms on the integers the words stand for (`signedValue`), sums and differences of `intN` narrower than a word, and the flags of `solc`'s overflow checks as one condition |
 | `Ratsol/VC/Memory.lean` | The memory lemmas `vc_simp` uses: memory as three words after the free memory pointer and a slot computation, `mload(64)` read from them, and the return of a word written past them; `vc_mem_disch`, which computes the active words for their side conditions |
 | `Ratsol/VC/Revert.lean` | The revert data of `solc`'s `Panic(code)` and `Error("message")` (`panic_H_return`, `error_H_return`) restated for `vc_simp`, with each offset and the shifted selector as a variable and an equation as a side condition, since `vc_simp` has made them literals by then |
 | `Ratsol/VC/Mapping.lean` | Mapping slots under `MappingSlotsInjective n`: a comparison of two mapping slots is a comparison of the keys (`slot_eq_slot`), and a mapping slot is no static slot (`slot_eq_static`); `vc_mapping_simp` rewrites with them, for keys that fit in an address |
@@ -164,12 +165,13 @@ A result counts as `PROVED` only if the theorem depends on Lean's standard axiom
 | `test/RatsolTest/Receiver/Code.lean`, `Scenarios.lean` | Runtime Yul of the Receiver example (`receive` and `fallback`) and its mutant, and eight concrete scenarios, the same as the Foundry tests in `ratsol-examples` |
 | `test/RatsolTest/Vault/Code.lean`, `Scenarios.lean` | Runtime Yul of the Vault example and its two mutants, its creation code, and ten concrete scenarios, the same as the Foundry tests in `ratsol-examples` |
 | `test/RatsolTest/Vault/Withdraw.lean`, `Deposit.lean`, `Getter.lean`, `Calldata.lean` | Proofs about Vault's whole runtime dispatcher (see below) |
-| `test/RatsolTest/Vault/VC.lean`, `Tally/VC.lean`, `Token/VC.lean`, `Range/VC.lean` | `vault_meets`, `tally_meets`, `token_meets` and `range_meets` by `vc_meets`, and the reports on the mutants (see below) |
+| `test/RatsolTest/Vault/VC.lean`, `Tally/VC.lean`, `Token/VC.lean`, `Range/VC.lean`, `Position/VC.lean` | `vault_meets`, `tally_meets`, `token_meets`, `range_meets` and `position_meets` by `vc_meets`, and the reports on the mutants (see below) |
 | `test/RatsolTest/Tally/Code.lean`, `Scenarios.lean` | Runtime Yul of the Tally example (with Yul functions) and its mutant, its creation code, and twelve concrete scenarios (three of them deploy the contract), the same as the Foundry tests in `ratsol-examples` |
 | `test/RatsolTest/Tally/Functions.lean`, `Add.lean`, `Calldata.lean`, `Getters.lean` | Proofs about Tally's Yul functions, called directly, and about its whole runtime dispatcher (see below) |
 | `test/RatsolTest/Token/Code.lean`, `Scenarios.lean` | Runtime Yul of the Token example and its mutant, its creation code, and twelve concrete scenarios (two of them deploy the contract), the same as the Foundry tests in `ratsol-examples` |
 | `test/RatsolTest/Token/Transfer.lean`, `Getters.lean`, `Calldata.lean` | Proofs about Token's whole runtime dispatcher (see below) |
 | `test/RatsolTest/Range/Code.lean`, `Scenarios.lean` | Runtime Yul of the Range example (packed storage) and its mutant, its creation code, and thirteen concrete scenarios (one of them deploys the contract), the same as the Foundry tests in `ratsol-examples` |
+| `test/RatsolTest/Position/Code.lean`, `Interface.lean` | Runtime Yul of the Position example (an `int256`, and two `int24` packed with an address) and its mutant, with its state variables and selectors |
 | `test/RatsolTest/Range/Fields.lean` | Range's four packed fields, proved equal to what `layout` gives its declarations (`fields_layout`), and `word`, a slot's word as a number |
 | `test/RatsolTest/Range/Include.lean`, `SetFrozen.lean`, `Getters.lean`, `Calldata.lean` | Proofs about Range's whole runtime dispatcher (see below) |
 | `test/RatsolTest/Listing/Code.lean`, `Scenarios.lean` | Runtime Yul of the Listing example (state variables of several widths) and its two mutants, its creation code, and sixteen concrete scenarios (one of them deploys the contract), the same as the Foundry tests in `ratsol-examples` |
@@ -310,6 +312,16 @@ A `bytesN` has two places. In calldata, in return data and on the stack `solc` k
 
 Limits: as for Range. The constructor is run in a scenario, not proved.
 
+### Position: signed integers
+
+`src/Position.sol` in `ratsol-examples` keeps a profit or loss `pnl`, an `int256` in slot 0, and in slot 1 a `tick` and its limit `lower`, two `int24`, packed with the `keeper` address. `position_meets` (`test/RatsolTest/Position/VC.lean`) is `by vc_meets`: `settle(delta)` and `charge(fee)` add and subtract exactly, and revert exactly when the result is not an `int256`; `shift(by)` does the same on `int24`; `moveTick(to)` reverts exactly when `to` is below `lower`, compared as signed numbers; and each write to slot 1 keeps the other fields.
+
+`solc` checks a signed sum by comparing it with an operand (`int256`) or with the ends of the type (`int24`), and rejects an `int24` argument that is not its own `signextend`. `vc_simp` turns these into statements on the integers the words stand for (`Ratsol/VC/Signed.lean`), the ones the specification is written with.
+
+Control: `PositionBuggy`, whose `settle` skips the addition unless `delta > 0`, does not meet the specification: `vc_meets` proves the other functions and leaves `settle` open.
+
+Products, quotients and remainders of signed numbers are proved for the Yul functions `solc` compiles them to (`Ratsol/Yul/CheckedSigned.lean`); `vc_meets` does not use these theorems yet. Mappings to `intN` and `intN` ghost variables are outside the subset.
+
 ### Proof time: hand-written proofs and `vc_prove`
 
 The theorems above were first proved by hand: each proof ran `yul_exec` with the lemmas its path needed and closed the goal with its own steps. They are now proved by `vc_prove`, with nothing written for each theorem. The table compares the files that hold them (`AccessCheck*.lean` and `Dispatcher.lean` for Owner; `Withdraw.lean`, `Deposit.lean`, `Getter.lean` and `Calldata.lean` for Vault; `Functions.lean`, `Add.lean`, `Getters.lean` and `Calldata.lean` for Tally; `Transfer.lean`, `Getters.lean` and `Calldata.lean` for Token; `Include.lean`, `SetFrozen.lean`, `Fields.lean`, `Getters.lean` and `Calldata.lean` for Range) at commit `4abbe8e`, before the symbolic execution tactics of `Ratsol/VC/` were added, when every proof was written by hand, and today. Each file was checked alone with `lake env lean`, one after the other, at the lowest priority (`nice -n 19`), on a 10-core machine shared with other work: the load average was 5.2 to 10.4 for the first run and 3.3 to 6.4 for the second, so the numbers are rough.
@@ -419,22 +431,23 @@ before the call; `reverts_if`, which says exactly when the call reverts (several
 Expressions are made of `msg.sender`, `msg.value`, the parameters, the state variables (a packed
 variable is read as its own field), `m[k]` for a mapping from `address` to `uint256`, `old(e)` (the
 value of `e` before the call, in `ensures`), `result` (the single return value), `forall (T x) e`
-(over the values of `uintN`, `bytesN`, `address` or `bool`; its body extends as far right as
-possible), `type(uintN).max`, `true`, `false`, `+ - * / % **`,
-`< <= > >= == !=`, `&& || ! ==>` and `c ? a : b`.
-Arithmetic is on mathematical integers, so `a + b` does not wrap: `balances[msg.sender] + msg.value
-> type(uint256).max` says that the sum overflows. `/` and `%` are Solidity's, also for a negative
-number, such as `a - b` can be: the quotient is rounded toward zero (`-7 / 2` is `-3`) and the
-remainder has the sign of the dividend (`-7 % 2` is `-1`). But an expression never reverts: `a / 0`
-is 0 and `a % 0` is `a`, so a function that reverts on a zero divisor needs a `reverts_if` for it.
-`a ** b` is a power, which binds tighter than `*` and associates to the right, as in Solidity; a
-negative exponent, which Solidity does not allow, gives 1. A `bool` is true when it is not 0. A
-`bytesN` is the number its bytes write, whatever its place in a word; it can only be compared, with
-`==` and `!=`, to another `bytesN` of the same size, and has no literals. Not in v0: revert data,
-events, several return values, other mappings and calls. A specification names its contract
-(`spec Owner`) and specifies every function the contract's dispatcher selects, public getters
-included, exactly once; anything else is an error, so an empty specification is not met by every
-contract.
+(over the values of `uintN`, `intN`, `bytesN`, `address` or `bool`; its body extends as far right as
+possible), `type(T).max` and `type(T).min` for `uintN` and `intN`, `-e`, `true`, `false`,
+`+ - * / % **`, `< <= > >= == !=`, `&& || ! ==>` and `c ? a : b`. Arithmetic is on mathematical
+integers, so `a + b` does not wrap: `balances[msg.sender] + msg.value > type(uint256).max` says that
+the sum overflows. An `intN` value is the integer it stands for in two's complement, so signed and
+unsigned numbers can be added and compared, and `tick + by < type(int24).min` says that the sum is too
+small. `/` and `%` are Solidity's, also for a negative number, such as an `intN` or `a - b`
+can be: the quotient is rounded toward zero (`-7 / 2` is `-3`) and the remainder has the sign of the
+dividend (`-7 % 2` is `-1`). But an expression never reverts: `a / 0` is 0 and `a % 0` is `a`, so a
+function that reverts on a zero divisor needs a `reverts_if` for it. `a ** b` is a power, which binds
+tighter than `*` and associates to the right, as in Solidity; a negative exponent, which Solidity does
+not allow, gives 1. A `bool` is true when it is not 0. A `bytesN` is the number its bytes write,
+whatever its place in a word; it can only be compared, with `==` and `!=`, to another `bytesN` of the
+same size, and has no literals. Not in v0: revert data, events, several return values, other mappings
+and calls. A specification names its contract (`spec Owner`) and specifies every function the
+contract's dispatcher selects, public getters included, exactly once; anything else is an error, so an
+empty specification is not met by every contract.
 
 **Invariants and ghost variables.** `invariant e;`, next to the functions, states a property of the
 storage that every call must keep. `sum(m)` is the sum of a mapping's values over every address,
@@ -507,6 +520,7 @@ so the kernel can run them.
 | Token | `transfer`, `balanceOf`, `totalSupply`, and the invariant `sum(balanceOf) == totalSupply` | TokenBuggy (a transfer to oneself mints) |
 | Range | `include`, `setFrozen`, `low`, `high`, `keeper`, `frozen`, and the invariant `low <= high` | RangeBuggy (an `x` inside the range shrinks it) |
 | Listing | `raise`, `extend`, `describe`, `isTagged`, `seller`, `price`, `expiry`, `extensions`, `tag`, `terms` | ListingTruncatedPrice (the price wraps around), ListingWrongTag (the tag is taken from the terms) |
+| Position | `settle`, `charge`, `moveTick`, `shift`, `pnl`, `tick`, `lower`, `keeper` | PositionBuggy (`settle` ignores a loss) |
 
 **The hash.** A report names a specification by `specHash`: the SHA-256 of the file's bytes, computed
 in Lean. `lake exe specCheck` checks each example's specification against its interface and prints
@@ -740,7 +754,7 @@ lean-smt imports much of Mathlib, whose simp lemmas change what `simp` does in t
 
 `test/RatsolTest/VC/Solver.lean` tests it on `Square`, a contract written by hand whose function returns its `uint128` argument, with a specification asking `result * result <= type(uint256).max`: `vc_meets` alone leaves the goal open, and with the solver it proves the specification with the standard axioms only. It also tests goals in the form `vc_meets` leaves them (a product of storage words, entries of a mapping under collision freedom), a false goal (the solver finds a model), two goals whose proof lean-smt rebuilds wrongly (`x ≤ y → x * x ≤ y * y`, and `solc`'s check `y ≤ (2^256 - 1) / x` before a multiplication), which the kernel rejects, so they stay open, and `Square` with the solver's heartbeats used up, whose goal stays open with that reason. Token and Range are proved with the solver imported and asked for, as in the file `ratsol-core` writes. `test/RatsolTest/VC/Meets.lean` checks that without `Ratsol/VC/Solver.lean` imported, the option leaves the goals open with a reason that says so.
 
-On the examples in `ratsol-examples`, with the default heartbeat limit, Owner, Listing, Vault, Tally, Token and Range are `PROVED`, the last four with their invariants: every function keeps the invariant, and the deployment establishes it. With `--cvc5`, each of the eight mutants that has a specification is `DISPROVED`.
+On the examples in `ratsol-examples`, with the default heartbeat limit, Owner, Listing, Position, Vault, Tally, Token and Range are `PROVED`, the last four with their invariants: every function keeps the invariant, and the deployment establishes it. With `--cvc5`, each of the nine mutants that has a specification is `DISPROVED`.
 
 ## Counterexamples
 

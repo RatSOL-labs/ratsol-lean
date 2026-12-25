@@ -35,6 +35,24 @@ example (a : AccountAddress) (b : Nat) (hb : 2 ^ 160 ≤ b) : ¬ a.val = b := by
 example (a : AccountAddress) (f : Nat → Nat) (h : ∀ x, x < 2 ^ 160 → f x = 0) : f a.val = 0 := by
   simp (disch := vc_omega) only [h]
 
+-- a signed value and a sign extension, by the sign: `-1` is the greatest `int24` number
+example (x : Nat) (hx : x < 2 ^ 24) (h : Ratsol.Math.signedValue 24 x = -1) : x = 2 ^ 24 - 1 := by
+  vc_omega
+example (x : Nat) (hx : x < 2 ^ 24) : Ratsol.Abi.signExtend 24 x % 2 ^ 24 = x := by vc_omega
+
+-- the same number written in two ways, in each part of a conjunction, and a hypothesis that has
+-- nothing to do with it
+example (w y v : Nat) (hy : y < 2 ^ 24) (_hv : v < 2 ^ 256) :
+    Ratsol.Math.signedValue 24 ((w / 2 ^ 24 * 2 ^ 24 + y) % 2 ^ 24) = Ratsol.Math.signedValue 24 y ∧
+      Ratsol.Math.signedValue 24 ((w / 2 ^ 24 * 2 ^ 24 + y) / 2 ^ 24 % 2 ^ 24)
+        = Ratsol.Math.signedValue 24 (w / 2 ^ 24 % 2 ^ 24) := by
+  vc_omega
+
+-- the order of the numbers is not that of the signed values
+example (x y : Nat) : (x < y → Ratsol.Math.signedValue 24 x < Ratsol.Math.signedValue 24 y) ∨ True := by
+  fail_if_success (left; vc_omega)
+  right; trivial
+
 -- a false claim fails
 example (x : UInt256) : x.toNat < 2 ^ 255 ∨ True := by
   fail_if_success (left; vc_omega)
@@ -109,6 +127,24 @@ example (x : Nat) (h : ((2 : Nat) : Int) ^ x ≤ 8) : 2 ^ x ≤ 8 := by
 example (x y d : Nat) : x * y / d = x * d / y ∨ True := by
   fail_if_success (left; vc_omega)
   right; trivial
+
+-- An `int128` written at byte 1 of a word and read back is the difference that was written. The kernel
+-- must not unfold `signedValue 128` here: it would compare a symbolic number with `2 ^ 127` by
+-- counting, and never end.
+example (w x : Nat) (hw : w < 2 ^ 256) (hx : x < 2 ^ 128)
+    (h1 : -2 ^ 127 ≤ Ratsol.Math.signedValue 128 (w / 256 % 340282366920938463463374607431768211456)
+      - Ratsol.Math.signedValue 128 x)
+    (h2 : Ratsol.Math.signedValue 128 (w / 256 % 340282366920938463463374607431768211456)
+      - Ratsol.Math.signedValue 128 x < 2 ^ 127) :
+    Ratsol.Math.signedValue 128
+      ((w / 2 ^ 136 * 2 ^ 136 +
+        ((Ratsol.Abi.signExtend 128 (w / 256 % 340282366920938463463374607431768211456) +
+          (2 ^ 256 - Ratsol.Abi.signExtend 128 x)) * 256 % 2 ^ 256 / 256
+          % 340282366920938463463374607431768211456 * 256 + w % 256)) /
+        256 % 340282366920938463463374607431768211456)
+    = Ratsol.Math.signedValue 128 (w / 256 % 340282366920938463463374607431768211456)
+      - Ratsol.Math.signedValue 128 x := by
+  vc_omega
 
 -- the lemmas a tactic uses to make words and slots arithmetic
 example (x : UInt256) : ∃ v, v < 2 ^ 256 ∧ x = UInt256.ofNat v := Ratsol.UInt256.exists_ofNat x

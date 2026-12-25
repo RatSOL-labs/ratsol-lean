@@ -1,4 +1,5 @@
 import Lean.Elab.Tactic.Omega
+import Ratsol.Math.Signed
 import Ratsol.Spec.Lemmas
 
 /-!
@@ -11,8 +12,10 @@ it `omega` fails on facts such as `x.toNat % 2 ^ 256 = x.toNat`.
 
 `vc_omega` collects these atoms from the goal and from the hypotheses, adds the bound of each
 (`< 2 ^ 256`, `< 2 ^ 160` for an address, `< n` for any `Fin n` with a numeral `n`), and calls
-`omega`. `proveByOmega?` does the same for a
-proposition and returns the proof, for simprocs that need a side condition (`Ratsol.VC.orSep`).
+`omega`. The signed value of a number (`signedValue N x`) and its sign extension (`signExtend N x`)
+are atoms too: what is added for them is their value in each case of the sign. `proveByOmega?` does
+the same for a proposition and returns the proof, for simprocs that need a side condition
+(`Ratsol.VC.orSep`).
 
 `omega` takes a product of two variables, and a quotient or a remainder by a variable, as an atom,
 and compares atoms as they are written. The code's `x * y / d` is on natural numbers and the
@@ -43,6 +46,43 @@ def numeral? (n : Expr) : MetaM (Option Nat) := do
   -- whatever the transparency of the caller, such as a `simp` discharger
   let some v ← withTransparency .default (unfoldDefinition? n) | return none
   evalNat v
+
+/-- A signed value, by the sign: `h` is `2 ^ (bits - 1)` and `p` is `2 ^ bits`, as numerals. -/
+theorem signedValue_cases {bits h p : Nat} (x : Nat) (hh : 2 ^ (bits - 1) = h) (hp : 2 ^ bits = p) :
+    (x < h ∧ Ratsol.Math.signedValue bits x = x) ∨
+      (h ≤ x ∧ Ratsol.Math.signedValue bits x = (x : Int) - p) := by
+  subst hh hp
+  unfold Ratsol.Math.signedValue
+  split
+  · exact .inl ⟨‹_›, rfl⟩
+  · exact .inr ⟨Nat.le_of_not_lt ‹_›, by push_cast; rfl⟩
+
+/-- A sign extension, by the sign: `h` is `2 ^ (bits - 1)` and `d` is `2 ^ 256 - 2 ^ bits`, as
+    numerals. -/
+theorem signExtend_cases {bits h d : Nat} (x : Nat) (hh : 2 ^ (bits - 1) = h)
+    (hd : 2 ^ 256 - 2 ^ bits = d) :
+    (x < h ∧ Ratsol.Abi.signExtend bits x = x) ∨
+      (h ≤ x ∧ Ratsol.Abi.signExtend bits x = x + d) := by
+  subst hh hd
+  unfold Ratsol.Abi.signExtend
+  split
+  · exact .inl ⟨‹_›, rfl⟩
+  · exact .inr ⟨Nat.le_of_not_lt ‹_›, rfl⟩
+
+/-- `signedValue_cases` or `signExtend_cases` for the atom `a`, if its width is a numeral. -/
+def signProof? (a : Expr) : MetaM (Option Expr) := do
+  let some bits ← evalNat (a.getArg! 0) | return none
+  if bits > 256 then return none
+  let half := mkNatLit (2 ^ (bits - 1))
+  let refl (n : Nat) : Expr := mkApp2 (mkConst ``Eq.refl [1]) (mkConst ``Nat) (mkNatLit n)
+  let (thm, n) := if a.isAppOf ``Ratsol.Math.signedValue then (``signedValue_cases, 2 ^ bits)
+    else (``signExtend_cases, 2 ^ 256 - 2 ^ bits)
+  return some (mkAppN (mkConst thm) #[a.getArg! 0, half, mkNatLit n, a.getArg! 1,
+    refl (2 ^ (bits - 1)), refl n])
+
+/-- Is `e` a signed value or a sign extension? -/
+def isSignAtom (e : Expr) : Bool :=
+  e.isAppOfArity ``Ratsol.Math.signedValue 2 || e.isAppOfArity ``Ratsol.Abi.signExtend 2
 
 /-- The bound of an atom: `slotWord σ k` and `x.toNat` are below `2 ^ 256`, and `x.val` for
     `x : Fin n` is below `n` when `numeral?` reads `n`. This covers a word's `x.val.val` and an
@@ -144,6 +184,8 @@ theorem pow_pos_or (b k : Nat) : b = 0 ∨ 0 < b ^ k :=
 structure Terms where
   /-- The atoms that have a bound (`isBoundedAtom`). -/
   atoms : Std.HashSet Expr := {}
+  /-- The signed values and sign extensions (`isSignAtom`). -/
+  signs : Std.HashSet Expr := {}
   /-- The products, quotients and remainders of variables (`isNonlinear`). -/
   nonlinear : Std.HashSet Expr := {}
   /-- The roots `Nat.sqrt a`. -/
@@ -159,6 +201,7 @@ def Terms.collect (e : Expr) (acc : IO.Ref Terms) : MetaM Unit := do
   (← instantiateMVars e).forEach' fun s => do
     unless s.hasLooseBVars do
       if isBoundedAtom s then acc.modify fun t => { t with atoms := t.atoms.insert s }
+      else if isSignAtom s then acc.modify fun t => { t with signs := t.signs.insert s }
       else if isNonlinear s then acc.modify fun t => { t with nonlinear := t.nonlinear.insert s }
       else if isSqrt s then acc.modify fun t => { t with roots := t.roots.insert s }
       else if isLog2 s then acc.modify fun t => { t with logs := t.logs.insert s }
@@ -303,22 +346,111 @@ def nonlinearFacts (nonlinear : Std.HashSet Expr) : MetaM (List Expr) := do
       | _ => pure ()
   return out
 
-/-- Closes `g` by `omega` with the local hypotheses, the bounds of the atoms and the normal forms of
-    the nonlinear terms and powers, and what defines the roots and logarithms. Returns `false`, and leaves the state as
-    it was, if `omega` fails. -/
-def vcOmega (g : MVarId) : MetaM Bool := do
+/-- Closes `g`, whose target is `False`, by `omega` with `facts`, in which every signed value and sign
+    extension is a variable. `omega` proves by `rfl` which entry of its list of atoms an atom is, and
+    there the kernel would unfold `signedValue` and compare a symbolic number with `2 ^ 127` by
+    counting: a proof that does not end. So `omega` gets the facts with variables for these terms, and
+    the proof is applied to them. -/
+def omegaWithSigns (g : MVarId) (facts : List Expr) : MetaM Unit := g.withContext do
+  let facts ← facts.toArray.filterMapM fun h => do
+    let ty ← instantiateMVars (← inferType h)
+    return if ← isProp ty then some (h, ty) else none
+  -- the outermost ones: what is inside a signed value is not seen by `omega` anyway
+  let found ← IO.mkRef (#[] : Array Expr)
+  for (_, ty) in facts do
+    ty.forEach' fun s => do
+      if s.hasLooseBVars || !isSignAtom s then return true
+      unless (← found.get).contains s do found.modify (·.push s)
+      return false
+  let signs ← found.get
+  if signs.isEmpty then
+    Lean.Elab.Tactic.Omega.omega (facts.toList.map (·.1)) g
+    return
+  let vars ← signs.mapIdxM fun i a => return (Name.mkSimple s!"s{i}", ← inferType a)
+  let pf ← withLocalDeclsDND vars fun xs => do
+    let abstracted (e : Expr) : Expr := e.replace fun s =>
+      if isSignAtom s then (signs.idxOf? s).map (xs[·]!) else none
+    let hyps := facts.mapIdx fun i (_, ty) => (Name.mkSimple s!"h{i}", abstracted ty)
+    withLocalDeclsDND hyps fun hs => do
+      let m ← mkFreshExprMVar (mkConst ``False)
+      Lean.Elab.Tactic.Omega.omega hs.toList m.mvarId!
+      mkLambdaFVars (xs ++ hs) (← instantiateMVars m)
+  g.assign (mkAppN pf (signs ++ facts.map (·.1)))
+
+/-- Closes `g` by `omega` with the local hypotheses and `facts`, or throws. -/
+def omegaWith (g : MVarId) (facts : List Expr) : MetaM Unit := do
+  let some g ← g.falseOrByContra | return
+  g.withContext do
+    let hyps := (← getLCtx).foldl (init := #[]) fun hs d =>
+      if d.isImplementationDetail then hs else hs.push d.toExpr
+    omegaWithSigns g (hyps.toList ++ facts)
+
+/-- A proof of `p` by `omega` with the local hypotheses and `facts`, or `none`. -/
+def omegaProof? (p : Expr) (facts : List Expr) : MetaM (Option Expr) := do
   let s ← saveState
   try
-    let some g ← g.falseOrByContra | return true
+    let m ← mkFreshExprMVar p
+    omegaWith m.mvarId! facts
+    return some (← instantiateMVars m)
+  catch _ =>
+    s.restore
+    return none
+
+/-- What `omega` is told of the signed values and sign extensions `atoms`. The same number is often
+    written in two ways, as a field read from a word and as the argument written into it, and each
+    atom whose sign is to be told apart doubles the cases. So an atom whose number is equal to that of
+    an earlier one, by `omega` with the facts `bounds`, is given as equal to it, and only the first of
+    them by the sign. -/
+def signFacts (atoms bounds : List Expr) : MetaM (List Expr) := do
+  let mut firsts : Array Expr := #[]
+  let mut out := []
+  for a in atoms do
+    let mut found := false
+    for b in firsts do
+      unless a.appFn! == b.appFn! do continue
+      if let some h ← omegaProof? (← mkEq a.appArg! b.appArg!) bounds then
+        out := (← mkCongrArg a.appFn! h) :: out
+        found := true
+        break
+    unless found do
+      if let some h ← signProof? a then
+        firsts := firsts.push a
+        out := h :: out
+  return out
+
+/-- Closes `g` by `omega` with the local hypotheses, the bounds of the atoms, the normal forms of the
+    nonlinear terms and powers, and what defines the roots and logarithms. Returns `false`, and leaves
+    the state as it was, if `omega` fails. Signed values and sign extensions are first left as they are, and then given
+    their values (`signFacts`), for each part of a conjunction by itself: `omega` would try the cases
+    of every part together. -/
+partial def vcOmega (g : MVarId) : MetaM Bool := g.withContext do
+  let s ← saveState
+  let acc ← IO.mkRef ({} : Terms)
+  let run (useSigns : Bool) : MetaM Unit := do
+    let some g ← g.falseOrByContra | return
     g.withContext do
       let hyps := (← getLCtx).foldl (init := #[]) fun hs d =>
         if d.isImplementationDetail then hs else hs.push d.toExpr
-      let acc ← IO.mkRef {}
+      acc.set {}
       collectTerms (← g.getType) acc
       let defining ← definingFacts acc
       let terms ← acc.get
-      Lean.Elab.Tactic.Omega.omega (hyps.toList ++ defining ++ (← boundFacts terms.atoms)
-        ++ (← powerFacts terms.powers) ++ (← nonlinearFacts terms.nonlinear)) g
+      let facts := defining ++ (← boundFacts terms.atoms) ++ (← powerFacts terms.powers)
+        ++ (← nonlinearFacts terms.nonlinear)
+      let signs ← if useSigns then signFacts terms.signs.toList facts else pure []
+      omegaWithSigns g (hyps.toList ++ facts ++ signs)
+  try
+    run false
+    return true
+  catch _ => s.restore
+  if (← acc.get).signs.isEmpty then return false
+  if (← instantiateMVars (← g.getType)).consumeMData.isAppOfArity ``And 2 then
+    let parts ← g.apply (mkConst ``And.intro)
+    if ← parts.allM vcOmega then return true
+    s.restore
+    return false
+  try
+    run true
     return true
   catch _ =>
     s.restore

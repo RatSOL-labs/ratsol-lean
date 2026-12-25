@@ -21,8 +21,9 @@ import Ratsol.VC.Sum
    statement asks for (`∃ res < bound, the call returns res ∧ …`, or without `∧ …` when the function
    has no `ensures`) is the word the call returned (`exists_returned_word`,
    `exists_returned_word_only`), or, for a `bytesN`, the bytes at the high end of that word
-   (`exists_returned_scaled_word`). A goal with no variable left, such as revert data compared with
-   the bytes a statement expects, is decided (`vc_decide`).
+   (`exists_returned_scaled_word`), or, for an `intN`, the low bits of that word, which must be their
+   sign extension (`exists_returned_signed_word`). A goal with no variable left, such as revert data
+   compared with the bytes a statement expects, is decided (`vc_decide`).
 
 A path has at most 40 steps (a decided condition or a split each). Goals that `vc_loop` cannot close are left open, so the
 proof fails with them as unsolved goals.
@@ -105,6 +106,42 @@ theorem exists_returned_scaled_word_only (v : EvmYul.UInt256) (K B : Nat) (hK : 
     (∃ res, res < B ∧ v.toByteArray = (EvmYul.UInt256.ofNat (K * res)).toByteArray)
       ↔ v.toNat % K = 0 ∧ v.toNat / K < B := by
   have := exists_returned_scaled_word v K B hK hB fun _ => True
+  simpa only [and_true] using this
+
+/-- `exists_returned_word` for an `intN` with `N = bits`, whose word is the sign extension of its
+    value: the only candidate is the low `bits` bits of the word. -/
+theorem exists_returned_signed_word (v : EvmYul.UInt256) (bits B : Nat) (hB : B = 2 ^ bits)
+    (hbits : bits ≤ 256) (Q : Nat → Prop) :
+    (∃ res, res < B ∧
+        v.toByteArray = (EvmYul.UInt256.ofNat (Ratsol.Abi.signExtend bits res)).toByteArray ∧ Q res)
+      ↔ Ratsol.Abi.signExtend bits (v.toNat % B) = v.toNat ∧ Q (v.toNat % B) := by
+  subst hB
+  have hle : 2 ^ bits ≤ 2 ^ 256 := Nat.pow_le_pow_right (by decide) hbits
+  have hword (x : Nat) (hx : x < 2 ^ bits) : Ratsol.Abi.signExtend bits x < 2 ^ 256 := by
+    unfold Ratsol.Abi.signExtend; split <;> omega
+  constructor
+  · rintro ⟨res, hr, he, hq⟩
+    obtain rfl := Ratsol.Yul.toByteArray_inj.1 he
+    rw [Ratsol.UInt256.toNat_ofNat, Nat.mod_eq_of_lt (hword res hr)]
+    have : Ratsol.Abi.signExtend bits res % 2 ^ bits = res := by
+      unfold Ratsol.Abi.signExtend
+      split
+      · exact Nat.mod_eq_of_lt hr
+      · obtain ⟨k, hk⟩ := Nat.pow_dvd_pow 2 hbits
+        rw [show res + (2 ^ 256 - 2 ^ bits) = res + 2 ^ bits * (k - 1) by
+          rw [Nat.mul_sub, ← hk, Nat.mul_one], Nat.add_mul_mod_self_left, Nat.mod_eq_of_lt hr]
+    rw [this]
+    exact ⟨rfl, hq⟩
+  · rintro ⟨he, hq⟩
+    exact ⟨_, Nat.mod_lt _ (Nat.two_pow_pos _), by rw [he, Ratsol.UInt256.ofNat_toNat], hq⟩
+
+/-- `exists_returned_signed_word` for a statement with no `ensures`. -/
+theorem exists_returned_signed_word_only (v : EvmYul.UInt256) (bits B : Nat) (hB : B = 2 ^ bits)
+    (hbits : bits ≤ 256) :
+    (∃ res, res < B ∧
+        v.toByteArray = (EvmYul.UInt256.ofNat (Ratsol.Abi.signExtend bits res)).toByteArray)
+      ↔ Ratsol.Abi.signExtend bits (v.toNat % B) = v.toNat := by
+  have := exists_returned_signed_word v bits B hB hbits fun _ => True
   simpa only [and_true] using this
 
 /-- Addresses are equal when their numbers are. A statement compares addresses (`caller ≠ owner`,
@@ -190,7 +227,9 @@ macro_rules | `(tactic| vc_leaf) => `(tactic| first
      first
      | (simp (config := { implicitDefEqProofs := false }) (disch := vc_hyp_disch) only
          [Ratsol.VC.exists_returned_word, Ratsol.VC.exists_returned_word_only,
-         Ratsol.VC.exists_returned_scaled_word, Ratsol.VC.exists_returned_scaled_word_only, ne_eq,
+         Ratsol.VC.exists_returned_scaled_word, Ratsol.VC.exists_returned_scaled_word_only,
+         Ratsol.VC.exists_returned_signed_word, Ratsol.VC.exists_returned_signed_word_only,
+         Ratsol.VC.signExtend_mod, Ratsol.VC.signExtend_mod_word, Ratsol.VC.signedValue_signExtend, ne_eq,
          Ratsol.VC.addr_eq_iff, Ratsol.UInt256.land_ofNat, Ratsol.VC.ofUInt256_ofNat_val,
          Ratsol.UInt256.toNat_ofNat, Nat.mod_eq_of_lt, Ratsol.VC.orSep,
          Ratsol.VC.andMask, Nat.reducePow, Nat.reduceMul, Nat.pow_zero, Nat.div_one, Nat.mul_zero,
@@ -208,15 +247,17 @@ macro_rules | `(tactic| vc_leaf) => `(tactic| first
     one of the same name is not used). An equation whose right side contains its left side would
     loop as a rewrite from left to right; it is marked (`true`) and used as `eq_true h` instead, which
     rewrites the equation itself to `True`, as when a branch condition such as `x = x % 2 ^ 160` was
-    decided. -/
+    decided. So is an implication, such as the condition of a checked signed sum: `simp` would use it to
+    rewrite its conclusion, not itself, and the branch it decides would stay undecided. -/
 def simpHyps : MetaM (Array (Expr × Bool)) := do
   let mut out := #[]
   for d in ← getLCtx do
     if d.isImplementationDetail then continue
     unless ← isProp d.type do continue
-    let loops := match (← instantiateMVars d.type).eq? with
+    let ty ← instantiateMVars d.type
+    let loops := match ty.eq? with
       | some (_, l, r) => (r.find? (· == l)).isSome
-      | none => false
+      | none => ty.isArrow
     out := out.push (d.toExpr, loops)
   return out
 

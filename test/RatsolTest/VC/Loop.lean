@@ -158,6 +158,31 @@ example (w : Nat) (hw : w / 1461501637330902918203684832716283019655932542976 % 
       (¬res = 0 ↔ ¬(w : Int) / 1461501637330902918203684832716283019655932542976 % 256 = 0) := by
   vc_leaf
 
+-- a returned `int24`: the word is the sign extension of a field, with or without an `ensures`
+example (w : Nat) :
+    ∃ res, res < 2 ^ 24 ∧ (EvmYul.UInt256.ofNat (Ratsol.Abi.signExtend 24 (w % 2 ^ 24))).toByteArray
+        = (EvmYul.UInt256.ofNat (Ratsol.Abi.signExtend 24 res)).toByteArray ∧
+      Ratsol.Math.signedValue 24 res = Ratsol.Math.signedValue 24 (w % 2 ^ 24) := by
+  vc_leaf
+example (w : Nat) :
+    ∃ res, res < 2 ^ 24 ∧ (EvmYul.UInt256.ofNat (Ratsol.Abi.signExtend 24 (w % 2 ^ 24))).toByteArray
+        = (EvmYul.UInt256.ofNat (Ratsol.Abi.signExtend 24 res)).toByteArray := by
+  vc_leaf
+
+-- not the field itself, whose bits above the 24 are 0 when it is negative
+set_option linter.unusedTactic false in
+example : True := by
+  leaves_goal (∀ w : Nat, ∃ res, res < 2 ^ 24 ∧ (EvmYul.UInt256.ofNat (w % 2 ^ 24)).toByteArray
+      = (EvmYul.UInt256.ofNat (Ratsol.Abi.signExtend 24 res)).toByteArray) by
+    intro w
+    first | vc_leaf | skip
+  trivial
+
+-- a condition that is an implication, as that of a checked signed sum becomes, is decided once
+example (a b : Int) (h : a ≤ 5 → b < 0) :
+    (if a ≤ 5 → b < 0 then (Except.ok 1 : Except Nat Nat) else Except.ok 2) = Except.ok 1 := by
+  vc_loop
+
 -- not when the word can be above the bound
 set_option linter.unusedTactic false in
 example : True := by

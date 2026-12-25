@@ -38,6 +38,8 @@ CASES = [  # (forge target, snapshot)
     ("src/mutants/ListingTruncatedPrice.sol:ListingTruncatedPrice",
      TEST / "Listing" / "ListingTruncatedPrice.yul"),
     ("src/mutants/ListingWrongTag.sol:ListingWrongTag", TEST / "Listing" / "ListingWrongTag.yul"),
+    ("src/Position.sol:Position", TEST / "Position" / "Position.yul"),
+    ("src/mutants/PositionBuggy.sol:PositionBuggy", TEST / "Position" / "PositionBuggy.yul"),
 ]
 
 
