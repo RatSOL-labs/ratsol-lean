@@ -24,7 +24,8 @@ What it knows:
 
 - numbers (`Nat`, `Int`): literals, `+`, `-` (truncated at 0 on `Nat`), `*`, `/` and `%` (with
   Lean's results for a zero divisor), `^` of literals, casts, `Int.toNat`, `if`, and the
-  specification's `c ? a : b`; a bitwise `&&&` with a mask `2^k - 1`, a `|||` of disjoint bit ranges
+  specification's `c ? a : b`; `Nat.sqrt`, as the number whose square is the last one up to its
+  argument; a bitwise `&&&` with a mask `2^k - 1`, a `|||` of disjoint bit ranges
   (a packed field) and shifts by a literal, as remainder, sum, division and multiplication;
 - words (`UInt256`): `ofNat` and `toNat`, as the number modulo `2^256`; addresses (`Fin.val`);
 - storage: `slotWord σ k`, the word in slot `k` of the storage before the call, as the
@@ -262,6 +263,13 @@ partial def natE (e : Expr) : M String := do
     return s!"(ite (>= {i} 0) {i} 0)"
   | (``ite, #[_, c, _, a, b]) => return s!"(ite {← propE c} {← natE a} {← natE b})"
   | (``Bool.toNat, #[b]) => return s!"(ite {← boolE b} 1 0)"
+  | (``Nat.sqrt, #[a]) =>
+    if let some r := (← get).atoms[← instantiateMVars e]? then return r
+    let a ← natE a
+    let r ← atom e "Int" true
+    assertSmt s!"(<= (* {r} {r}) {a})"
+    assertSmt s!"(< {a} (* (+ {r} 1) (+ {r} 1)))"
+    return r
   | (``Ratsol.Spec.slotWord, #[σ, k]) => slotRead e σ k
   | (``Ratsol.Ghost.mappingSum, #[w, p]) => sumE e w p
   | _ => atom e "Int" true
