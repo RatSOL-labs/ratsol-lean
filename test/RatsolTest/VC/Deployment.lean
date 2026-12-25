@@ -15,8 +15,8 @@ specifications are proved in their `Constructor.lean`. Here:
   entry of a mapping, the deployer's or a fixed address's;
 - creation codes that read constructor arguments: two of them, one that is not used, and arguments
   copied elsewhere than to the usual start of the free memory;
-- creation codes that write entries of a mapping with the arguments in memory: one entry, and two that
-  may be the same;
+- creation codes that write entries of a mapping with the arguments in memory: one entry, two that
+  may be the same, and one in each of two mappings;
 - Owner's constructor, compiled by `solc`, with an invariant about the slot it writes;
 - controls: an invariant that is false after the deployment, by the storage or by a ghost variable's
   initial value, and creation code that does not end, are reported open, by part of the statement;
@@ -167,6 +167,24 @@ theorem mintsTwice_deploys :
   vc_deployment
 
 #assert_proved mintsTwice_deploys
+
+def sharesIface : Interface :=
+  ⟨"C", [⟨"m", .mapping .address (.uint 256)⟩, ⟨"n", .mapping .address (.uint 256)⟩,
+    ⟨"t", .uint 256⟩], [("f()", 7)]⟩
+
+/-- Gives the address `x` the supply `y` in one mapping, and the deployer in another. -/
+def mintsBoth : String :=
+  withHolder "sstore(2, y) mstore(0, x) mstore(32, 0) sstore(keccak256(0, 64), y)
+    mstore(0, caller()) mstore(32, 1) sstore(keccak256(0, 64), y)"
+
+-- two sums, each over three writes
+set_option maxHeartbeats 1000000 in
+theorem mintsBoth_deploys :
+    DeploymentEstablishes sharesIface [.address, .uint 256] mintsBoth creation runtime
+      "spec C { invariant sum(m) == t; invariant sum(n) == t; function f() { } }" := by
+  vc_deployment
+
+#assert_proved mintsBoth_deploys
 
 /-! ### Owner -/
 
