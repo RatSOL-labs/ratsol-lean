@@ -22,7 +22,13 @@ of a product in one order.
 It also adds the bounds of a quotient and of a remainder, and nothing else about them.
 
 For a root `Nat.sqrt a`, the result of `sqrt`, it adds what defines it (`sqrt_facts`): `a` is between
-its square and the square of the next number.
+its square and the square of the next number. For a logarithm `Nat.log2 a`, the result of `log2`, it
+adds the same with powers of two (`log2_facts`).
+
+A power with a variable exponent is an atom for `omega` too, one on natural numbers and another on
+integers. For each, `vc_omega` adds that the two are equal, with the exponent as the code has it
+(`powerFacts`), that a power of a positive number is positive, which powers of two fit in a word,
+and how `b ^ (k - n)` relates to `b ^ k`.
 -/
 
 namespace Ratsol.VC
@@ -87,6 +93,53 @@ theorem sqrt_facts (a : Nat) : a.sqrt * a.sqrt ≤ a ∧ a < (a.sqrt + 1) * (a.s
     · have h4 := Nat.mul_le_mul h h
       exact .inr (by omega)
 
+/-- Is `e` a logarithm `Nat.log2 a`? -/
+def isLog2 (e : Expr) : Bool := e.isAppOfArity ``Nat.log2 1
+
+/-- `Nat.log2 a` is the largest exponent whose power of two is at most `a`, or 0 for `a = 0`. The last
+bound says that the logarithm of a word is below 256. -/
+theorem log2_facts (a : Nat) : (a = 0 ∧ a.log2 = 0 ∨ 2 ^ a.log2 ≤ a) ∧ a < 2 ^ (a.log2 + 1) ∧
+    (a.log2 < 256 ∨ 2 ^ 256 ≤ a) := by
+  refine ⟨?_, Nat.lt_log2_self, ?_⟩
+  · rcases Nat.eq_zero_or_pos a with rfl | h
+    · exact .inl ⟨rfl, Nat.log2_zero⟩
+    · exact .inr (Nat.log2_self_le (by omega))
+  · rcases Nat.lt_or_ge a (2 ^ 256) with h | h
+    · rcases Nat.eq_zero_or_pos a with rfl | h0
+      · exact .inl (by rw [Nat.log2_zero]; decide)
+      · exact .inl ((Nat.log2_lt (by omega)).2 h)
+    · exact .inr h
+
+/-- Is `e` a power that `omega` may not read: one with a variable, or any on `Int`, such as a
+    specification's `10 ** 18`, whose exponent is an integer made a natural number? -/
+def isPower (e : Expr) : Bool :=
+  match e.getAppFnArgs with
+  | (``HPow.hPow, #[.const t _, .const ``Nat _, _, _, _, _]) =>
+    t == ``Int || (t == ``Nat && e.hasFVar)
+  | _ => false
+
+theorem pow_eq_cast {b : Int} {b' : Nat} (k : Nat) (hb : b = b') : b ^ k = ((b' ^ k : Nat) : Int) := by
+  rw [hb, Int.natCast_pow]
+
+theorem pow_toNat_eq_cast {b i : Int} {b' k : Nat} (hb : b = b') (hi : i = k) :
+    b ^ i.toNat = ((b' ^ k : Nat) : Int) := by
+  rw [hb, hi, Int.toNat_natCast, Int.natCast_pow]
+
+/-- A power with a smaller exponent, such as `2 ^ (r - 1)`. -/
+theorem pow_sub_or (b k n : Nat) : k < n ∨ b ^ k = b ^ n * b ^ (k - n) := by
+  rcases Nat.lt_or_ge k n with h | h
+  · exact .inl h
+  · exact .inr (by rw [← Nat.pow_add, Nat.add_sub_cancel' h])
+
+/-- Which powers of two fit in a word. -/
+theorem two_pow_word (k : Nat) : k < 256 ∧ 2 ^ k < 2 ^ 256 ∨ 256 ≤ k ∧ 2 ^ 256 ≤ 2 ^ k := by
+  rcases Nat.lt_or_ge k 256 with h | h
+  · exact .inl ⟨h, Nat.pow_lt_pow_right (by decide) h⟩
+  · exact .inr ⟨h, Nat.pow_le_pow_right (by decide) h⟩
+
+theorem pow_pos_or (b k : Nat) : b = 0 ∨ 0 < b ^ k :=
+  (Nat.eq_zero_or_pos b).imp_right (Nat.pow_pos ·)
+
 /-- The terms `vc_omega` adds facts about. -/
 structure Terms where
   /-- The atoms that have a bound (`isBoundedAtom`). -/
@@ -95,6 +148,10 @@ structure Terms where
   nonlinear : Std.HashSet Expr := {}
   /-- The roots `Nat.sqrt a`. -/
   roots : Std.HashSet Expr := {}
+  /-- The logarithms `Nat.log2 a`. -/
+  logs : Std.HashSet Expr := {}
+  /-- The powers with a variable (`isPower`). -/
+  powers : Std.HashSet Expr := {}
 
 /-- Adds the terms of `e`, outside binders. All kinds in one pass, in which shared subterms are
     visited once: `vc_omega` runs very often. -/
@@ -104,6 +161,8 @@ def Terms.collect (e : Expr) (acc : IO.Ref Terms) : MetaM Unit := do
       if isBoundedAtom s then acc.modify fun t => { t with atoms := t.atoms.insert s }
       else if isNonlinear s then acc.modify fun t => { t with nonlinear := t.nonlinear.insert s }
       else if isSqrt s then acc.modify fun t => { t with roots := t.roots.insert s }
+      else if isLog2 s then acc.modify fun t => { t with logs := t.logs.insert s }
+      else if isPower s then acc.modify fun t => { t with powers := t.powers.insert s }
     return true
 
 /-- The terms of the goal `ty` and of the propositions in the local context. -/
@@ -113,10 +172,13 @@ def collectTerms (ty : Expr) (acc : IO.Ref Terms) : MetaM Unit := do
     unless d.isImplementationDetail do
       if ← isProp d.type then Terms.collect d.type acc
 
-/-- `sqrt_facts` for each root. Their products are added to the terms in `acc`. -/
-def sqrtBounds (acc : IO.Ref Terms) : MetaM (List Expr) := do
-  (← acc.get).roots.toList.mapM fun r => do
-    let pf := mkApp (mkConst ``sqrt_facts) r.appArg!
+/-- `sqrt_facts` for each root and `log2_facts` for each logarithm. Their products and powers are added
+    to the terms in `acc`. -/
+def definingFacts (acc : IO.Ref Terms) : MetaM (List Expr) := do
+  let terms ← acc.get
+  let facts := terms.roots.toList.map (``sqrt_facts, ·) ++ terms.logs.toList.map (``log2_facts, ·)
+  facts.mapM fun (thm, r) => do
+    let pf := mkApp (mkConst thm) r.appArg!
     Terms.collect (← inferType pf) acc
     return pf
 
@@ -125,23 +187,85 @@ def boundFacts (atoms : Std.HashSet Expr) : MetaM (List Expr) :=
   atoms.toList.filterMapM fun a => boundProof? a
 
 /-- The natural number that the integer `e` is the cast of, when `e` is built from casts and numerals
-    with `+`, `*`, `/` and `%`: `x * (s + 1)` for `↑x * (↑s + 1)`. -/
+    with `+`, `*`, `/`, `%` and `^`: `x * (s + 1)` for `↑x * (↑s + 1)`. -/
 partial def uncast? (e : Expr) : MetaM (Option Expr) := do
   let bin (op : Name) (a b : Expr) : MetaM (Option Expr) := do
     let some a ← uncast? a | return none
     let some b ← uncast? b | return none
     return some (← mkAppM op #[a, b])
-  match e.getAppFnArgs with
+  -- `simp` leaves a mark on the numerals that a cast lemma writes
+  match e.consumeMData.getAppFnArgs with
   | (``Nat.cast, #[_, _, n]) => return some n
   | (``OfNat.ofNat, #[_, .lit (.natVal n), _]) => return some (mkNatLit n)
   | (``HAdd.hAdd, #[_, _, _, _, a, b]) => bin ``HAdd.hAdd a b
   | (``HMul.hMul, #[_, _, _, _, a, b]) => bin ``HMul.hMul a b
   | (``HDiv.hDiv, #[_, _, _, _, a, b]) => bin ``HDiv.hDiv a b
   | (``HMod.hMod, #[_, _, _, _, a, b]) => bin ``HMod.hMod a b
+  | (``HPow.hPow, #[_, .const ``Nat _, _, _, a, k]) =>
+    let some a ← uncast? a | return none
+    let k ← match k.getAppFnArgs with
+      | (``Int.toNat, #[i]) => pure ((← uncast? i).getD k)
+      | _ => pure k
+    return some (← mkAppM ``HPow.hPow #[a, k])
   | _ => return none
 
 theorem mod_lt_or (a b : Nat) : b = 0 ∨ a % b < b :=
   (Nat.eq_zero_or_pos b).imp_right (Nat.mod_lt a)
+
+/-- The `simp` context that moves the casts of natural numbers to the variables, with `extra`. -/
+def castContext (extra : List Name := []) : MetaM Simp.Context := do
+  let mut thms : SimpTheorems := {}
+  for n in [``Int.natCast_mul, ``Int.natCast_ediv, ``Int.natCast_emod, ``Int.natCast_add,
+      ``Int.natCast_pow, ``Nat.cast_ofNat, ``Int.natCast_one, ``Int.natCast_zero,
+      ``Int.toNat_natCast, ``Int.toNat_natCast_add_one] ++ extra do
+    thms ← thms.addConst n
+  -- with a proof step for `rfl` lemmas too: without it, `simp` reports no proof for them
+  Simp.mkContext { implicitDefEqProofs := false } (simpTheorems := #[thms])
+    (congrTheorems := ← getSimpCongrTheorems)
+
+/-- A proof that the integer `e` is the cast of `n`, its `uncast?`. -/
+def castProof? (e n : Expr) (ctx : Simp.Context) : MetaM (Option Expr) := do
+  let cast := mkApp3 (mkConst ``Nat.cast [0]) (mkConst ``Int) (mkConst ``instNatCastInt) n
+  let (r, _) ← Meta.simp e ctx
+  let (r', _) ← Meta.simp cast ctx
+  -- a numeral has another instance when it comes from a cast
+  unless ← withReducibleAndInstances (isDefEq r.expr r'.expr) do return none
+  return some (← mkExpectedTypeHint (← mkEqTrans (← r.getProof) (← mkEqSymm (← r'.getProof)))
+    (← mkEq e cast))
+
+/-- What `powerFacts` adds about the power `b ^ k` on `Nat`: that it is positive when `b` is; for
+    `b = 2`, whether it fits in a word; and for an exponent `k' - n` with a numeral `n` of at most 256,
+    how it relates to `b ^ k'`. -/
+def natPowerFacts (b k : Expr) : MetaM (List Expr) := do
+  let mut out := [mkApp2 (mkConst ``pow_pos_or) b k]
+  if (← evalNat b) == some 2 && k.hasFVar then out := mkApp (mkConst ``two_pow_word) k :: out
+  if let (``HSub.hSub, #[_, _, _, _, k', n]) := k.getAppFnArgs then
+    if let some v ← evalNat n then
+      if v ≤ 256 then out := mkApp3 (mkConst ``pow_sub_or) b k' n :: out
+  return out
+
+/-- For each of the `powers`: on `Int`, that it is the cast of the power on `Nat` (`uncast?`); and what
+    `natPowerFacts` says of the power on `Nat`. -/
+def powerFacts (powers : Std.HashSet Expr) : MetaM (List Expr) := do
+  if powers.isEmpty then return []
+  let ctx ← castContext
+  let mut out := []
+  for t in powers do
+    let (``HPow.hPow, #[ty, _, _, _, b, k]) := t.getAppFnArgs | continue
+    if ty.isConstOf ``Nat then
+      out := (← natPowerFacts b k) ++ out
+      continue
+    let some b' ← uncast? b | continue
+    let some hb ← castProof? b b' ctx | continue
+    let mut k' := k
+    let mut pf ← mkAppM ``pow_eq_cast #[k, hb]
+    if let (``Int.toNat, #[i]) := k.getAppFnArgs then
+      if let some n ← uncast? i then
+        if let some hi ← castProof? i n ctx then
+          k' := n
+          pf ← mkAppM ``pow_toNat_eq_cast #[hb, hi]
+    out := pf :: (← natPowerFacts b' k') ++ out
+  return out
 
 /-- For each of the `nonlinear` terms, as an integer, the equation with its normal form: the casts at
     the variables, products of sums multiplied out, and the factors of a product in one order. Two
@@ -156,15 +280,8 @@ def nonlinearFacts (nonlinear : Std.HashSet Expr) : MetaM (List Expr) := do
   for t in nonlinear do
     if (← whnfR (← inferType t)).isConstOf ``Int then
       if let some n ← uncast? t then all := all.insert n
-  let mut thms : SimpTheorems := {}
-  for n in [``Int.natCast_mul, ``Int.natCast_ediv, ``Int.natCast_emod, ``Int.natCast_add,
-      ``Nat.cast_ofNat, ``Int.natCast_one, ``Int.natCast_zero, ``Int.mul_comm, ``Int.mul_assoc,
-      ``Int.mul_left_comm, ``Int.add_mul, ``Int.mul_add, ``Int.sub_mul, ``Int.mul_sub,
-      ``Int.one_mul, ``Int.mul_one] do
-    thms ← thms.addConst n
-  -- with a proof step for `rfl` lemmas too: without it, `simp` reports no proof for them
-  let ctx ← Simp.mkContext { implicitDefEqProofs := false } (simpTheorems := #[thms])
-    (congrTheorems := ← getSimpCongrTheorems)
+  let ctx ← castContext [``Int.mul_comm, ``Int.mul_assoc, ``Int.mul_left_comm, ``Int.add_mul,
+    ``Int.mul_add, ``Int.sub_mul, ``Int.mul_sub, ``Int.one_mul, ``Int.mul_one]
   let mut out := []
   for t in all do
     let isNat := (← whnfR (← inferType t)).isConstOf ``Nat
@@ -187,7 +304,7 @@ def nonlinearFacts (nonlinear : Std.HashSet Expr) : MetaM (List Expr) := do
   return out
 
 /-- Closes `g` by `omega` with the local hypotheses, the bounds of the atoms and the normal forms of
-    the nonlinear terms, and the squares around the roots. Returns `false`, and leaves the state as
+    the nonlinear terms and powers, and what defines the roots and logarithms. Returns `false`, and leaves the state as
     it was, if `omega` fails. -/
 def vcOmega (g : MVarId) : MetaM Bool := do
   let s ← saveState
@@ -198,10 +315,10 @@ def vcOmega (g : MVarId) : MetaM Bool := do
         if d.isImplementationDetail then hs else hs.push d.toExpr
       let acc ← IO.mkRef {}
       collectTerms (← g.getType) acc
-      let roots ← sqrtBounds acc
+      let defining ← definingFacts acc
       let terms ← acc.get
-      Lean.Elab.Tactic.Omega.omega (hyps.toList ++ roots ++ (← boundFacts terms.atoms)
-        ++ (← nonlinearFacts terms.nonlinear)) g
+      Lean.Elab.Tactic.Omega.omega (hyps.toList ++ defining ++ (← boundFacts terms.atoms)
+        ++ (← powerFacts terms.powers) ++ (← nonlinearFacts terms.nonlinear)) g
     return true
   catch _ =>
     s.restore
