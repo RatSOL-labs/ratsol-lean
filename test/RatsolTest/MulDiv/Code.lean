@@ -40,7 +40,8 @@ theorem constantCode_read : readRuntime constantYul = .ok constantCode := by ker
 theorem once_mulDiv : onceCode.functions.lookup "fun_mulDiv" = some (mulDivDef divideInline) := by
   kernel_rfl
 
-theorem twice_mulDiv : twiceCode.functions.lookup "fun_mulDiv" = some (mulDivDef divideByCall) := by
+theorem twice_mulDiv : twiceCode.functions.lookup "fun_mulDiv" =
+    some (mulDivDef (divideByCall "wrapping_div_uint256")) := by
   kernel_rfl
 
 theorem twice_wrappingDiv :
@@ -51,10 +52,10 @@ def hasMulDiv (code : YulContract) (f : FunctionDefinition) : Bool :=
   code.functions.lookup "fun_mulDiv" == some f
 
 #guard hasMulDiv onceCode (mulDivDef divideInline)
-#guard hasMulDiv twiceCode (mulDivDef divideByCall)
-#guard !hasMulDiv onceCode (mulDivDef divideByCall)
+#guard hasMulDiv twiceCode (mulDivDef (divideByCall "wrapping_div_uint256"))
+#guard !hasMulDiv onceCode (mulDivDef (divideByCall "wrapping_div_uint256"))
 #guard !hasMulDiv constantCode (mulDivDef divideInline)
-#guard !hasMulDiv constantCode (mulDivDef divideByCall)
+#guard !hasMulDiv constantCode (mulDivDef (divideByCall "wrapping_div_uint256"))
 
 /-! ## Calls -/
 

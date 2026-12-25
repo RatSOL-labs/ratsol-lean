@@ -17,7 +17,7 @@ The theorem is about a function definition, `mulDivDef`, not about a name: it ap
 whose function table holds exactly this definition, which the kernel checks for each compilation
 (`kernel_rfl`). Two forms are covered, which differ in how the product is divided when it fits in
 one word: with the check for a zero divisor written out (`divideInline`), or, when the
-contract has other divisions, by a call of `wrapping_div_uint256` (`divideByCall`).
+contract has other divisions, by a call of `solc`'s helper function for them (`divideByCall`).
 
 Other forms are not: `solc` specializes the function when every caller passes the same constant (as
 in `mulDiv(x, rate, 10000)`), and other versions of OpenZeppelin compile to other definitions.
@@ -51,9 +51,11 @@ def divideInline : List Stmt := [
   <s var_result := div(var_low, var_denominator)>,
   <s leave>]
 
-/-- The division of a product that fits in one word, by `solc`'s helper function. -/
-def divideByCall : List Stmt := [
-  <s var_result := wrapping_div_uint256(var_low, var_denominator)>,
+/-- The division of a product that fits in one word, by `solc`'s helper function, called `helper`:
+`wrapping_div_uint256`, or `checked_div_uint256` when the contract also divides outside an
+`unchecked` block (the two are the same function, and `solc` keeps one of them). -/
+def divideByCall (helper : YulFunctionName) : List Stmt := [
+  .Let ["var_result"] (some (.Call (.inr helper) [.Var "var_low", .Var "var_denominator"])),
   <s leave>]
 
 /-- The rest of the body: the check that the quotient fits, then the 512-bit division. -/
@@ -82,7 +84,7 @@ def mulDivDef (divide : List Stmt) : FunctionDefinition :=
   .Def ["var_x", "var_y", "var_denominator"] ["var_result"]
     (product ++ .If <<eq(_2, _1)>> divide :: divideWide)
 
-/-- `solc`'s helper for a division in an `unchecked` block, which still checks the divisor. -/
+/-- `solc`'s helper for a division, which checks the divisor in an `unchecked` block too. -/
 def wrappingDivDef : FunctionDefinition := <f
   function wrapping_div_uint256(x, y) -> r
   {
@@ -306,11 +308,11 @@ theorem call_narrow_inline (fuel : Nat) (x y d : UInt256)
     yul_exec [hhigh, hd]
   · exact panic_revert _ _
 
-/-- The product fits in one word, division by `wrapping_div_uint256`. -/
-theorem call_narrow_byCall (fuel : Nat) (x y d : UInt256)
+/-- The product fits in one word, division by `solc`'s helper. -/
+theorem call_narrow_byCall {helper : YulFunctionName} (fuel : Nat) (x y d : UInt256)
     (hacc : shared.accountMap.find? shared.executionEnv.codeOwner = some acc)
-    (hf : (co.getD acc.code).functions.lookup f = some (mulDivDef divideByCall))
-    (hw : (co.getD acc.code).functions.lookup "wrapping_div_uint256" = some wrappingDivDef)
+    (hf : (co.getD acc.code).functions.lookup f = some (mulDivDef (divideByCall helper)))
+    (hw : (co.getD acc.code).functions.lookup helper = some wrappingDivDef)
     (hhigh : (differenceWord x y).eq (borrowWord x y) = .ofNat 1) :
     (d.isZero = .ofNat 0 → call (fuel + 50) [x, y, d] (some f) co (.Ok shared store)
       = .ok (.Ok shared store, [(x.mul y).div d])) ∧
@@ -324,11 +326,12 @@ theorem call_narrow_byCall (fuel : Nat) (x y d : UInt256)
   · exact panic_revert _ _
 
 /-- How `fun_mulDiv` divides a product that fits in one word, in the contract with functions `fs`:
-the check written out, or a call of `wrapping_div_uint256`, which must then be `solc`'s. -/
+the check written out, or a call of a helper, which must then be `solc`'s. -/
 inductive Divides (fs : Finmap (fun _ : YulFunctionName => FunctionDefinition)) :
     List Stmt → Prop where
   | inline : Divides fs divideInline
-  | byCall (h : fs.lookup "wrapping_div_uint256" = some wrappingDivDef) : Divides fs divideByCall
+  | byCall {helper : YulFunctionName} (h : fs.lookup helper = some wrappingDivDef) :
+    Divides fs (divideByCall helper)
 
 /-- What a call of `fun_mulDiv(x, y, d)` does, with fuel at least 50: it reverts with `Panic(0x12)` if `d`
 is zero and with `Panic(0x11)` if `⌊x * y / d⌋` does not fit in 256 bits, and otherwise returns
