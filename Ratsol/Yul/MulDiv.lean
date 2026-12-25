@@ -117,4 +117,113 @@ def shiftedWord (x y d : UInt256) : UInt256 :=
 /-- `var_result` at the end of the body. -/
 def quotientWord (x y d : UInt256) : UInt256 := (shiftedWord x y d).mul (inverseWord (oddWord d))
 
+/-! ## Its value -/
+
+section Value
+
+variable {x y d : Nat}
+
+theorem residueWord_ofNat (hx : x < 2 ^ 256) (hy : y < 2 ^ 256) :
+    residueWord (.ofNat x) (.ofNat y) = .ofNat (x * y % (2 ^ 256 - 1)) := by
+  simp only [residueWord, UInt256.mulMod_ofNat, Nat.mod_eq_of_lt hx, Nat.mod_eq_of_lt hy,
+    show (2 ^ 256 - 1) % 2 ^ 256 = 2 ^ 256 - 1 by omega]
+  exact ite_eq_right (by omega)
+
+/-- The high word of the product, and when it is zero, as the code tests it. -/
+theorem highWord_ofNat (hx : x < 2 ^ 256) (hy : y < 2 ^ 256) :
+    highWord (.ofNat x) (.ofNat y) = .ofNat (x * y / 2 ^ 256) ∧
+      (differenceWord (.ofNat x) (.ofNat y)).eq (borrowWord (.ofNat x) (.ofNat y))
+        = if x * y / 2 ^ 256 = 0 then .ofNat 1 else .ofNat 0 := by
+  have h := high_eq hx hy
+  have hle : x * y ≤ (2 ^ 256 - 1) * (2 ^ 256 - 1) := Nat.mul_le_mul (by omega) (by omega)
+  simp only [highWord, differenceWord, borrowWord, residueWord_ofNat hx hy, UInt256.mul_ofNat,
+    UInt256.sub_ofNat, UInt256.lt_ofNat]
+  generalize x * y = p at *
+  generalize p % (2 ^ 256 - 1) = m at *
+  constructor
+  · split <;> simp only [UInt256.sub_ofNat, UInt256.ofNat_eq_ofNat] <;> split at h <;> omega
+  · split <;> simp only [UInt256.eq_ofNat] <;> split at h <;> congr 1 <;> apply propext <;> omega
+
+/-- `d & -d`, for `d = 2 ^ k * o` with `o` odd. -/
+theorem twosWord_ofNat {k m : Nat} (hd : 2 ^ k * (2 * m + 1) < 2 ^ 256) :
+    twosWord (.ofNat (2 ^ k * (2 * m + 1))) = .ofNat (2 ^ k) := by
+  have hpos : 0 < 2 ^ k * (2 * m + 1) := Nat.mul_pos (Nat.two_pow_pos k) (by omega)
+  have h := land_neg hd
+  simp only [twosWord, UInt256.sub_ofNat, UInt256.land_ofNat]
+  generalize 2 ^ k * (2 * m + 1) = d at *
+  rw [Nat.mod_mod, Nat.zero_mod, Nat.zero_add, Nat.mod_eq_of_lt hd,
+    Nat.mod_eq_of_lt (Nat.sub_lt (Nat.two_pow_pos 256) hpos), h]
+
+theorem oddWord_ofNat {k m : Nat} (hk : 2 ^ k < 2 ^ 256) (hd : 2 ^ k * (2 * m + 1) < 2 ^ 256) :
+    oddWord (.ofNat (2 ^ k * (2 * m + 1))) = .ofNat (2 * m + 1) := by
+  rw [oddWord, twosWord_ofNat hd, UInt256.div_ofNat, Nat.mod_eq_of_lt hd, Nat.mod_eq_of_lt hk,
+    Nat.mul_div_cancel_left _ (Nat.two_pow_pos k)]
+
+theorem stepWord_ofNat (o i : Nat) : stepWord (.ofNat o) (.ofNat i) = .ofNat (newtonStep o i) := by
+  simp only [stepWord, newtonStep, UInt256.mul_ofNat, UInt256.sub_ofNat, Nat.mod_mod,
+    show 2 % 2 ^ 256 = 2 from rfl]
+
+theorem inverseWord_ofNat (o : Nat) : inverseWord (.ofNat o) = .ofNat (inverse o) := by
+  simp only [inverseWord, inverse, UInt256.mul_ofNat, UInt256.xor_ofNat, stepWord_ofNat,
+    Nat.mod_mod, show 2 % 2 ^ 256 = 2 from rfl]
+
+/-- The exact number `x * y - x * y % d` divided by `2 ^ k`, modulo `2 ^ 256`. -/
+theorem shiftedWord_ofNat {k m : Nat} (hx : x < 2 ^ 256) (hy : y < 2 ^ 256) (hk : k < 256)
+    (hd : 2 ^ k * (2 * m + 1) < 2 ^ 256)
+    (hfit : x * y / 2 ^ 256 < 2 ^ k * (2 * m + 1)) :
+    shiftedWord (.ofNat x) (.ofNat y) (.ofNat (2 ^ k * (2 * m + 1)))
+      = .ofNat (x * y / (2 ^ k * (2 * m + 1)) * (2 * m + 1) % 2 ^ 256) := by
+  have hk' : 2 ^ k < 2 ^ 256 := Nat.pow_lt_pow_right (by decide) hk
+  have hpos : 0 < 2 ^ k * (2 * m + 1) := Nat.mul_pos (Nat.two_pow_pos k) (by omega)
+  have hflip := flip_twos hk
+  have hq : 2 ^ k * (x * y / (2 ^ k * (2 * m + 1)) * (2 * m + 1))
+      = x * y - x * y % (2 ^ k * (2 * m + 1)) := by
+    have := Nat.div_add_mod (x * y) (2 ^ k * (2 * m + 1))
+    rw [← Nat.mul_assoc, Nat.mul_right_comm]
+    omega
+  have hr := Nat.mod_lt (x * y) hpos
+  have hrle := Nat.mod_le (x * y) (2 ^ k * (2 * m + 1))
+  simp only [shiftedWord, (highWord_ofNat hx hy).1, twosWord_ofNat hd, UInt256.mulMod_ofNat,
+    Nat.mod_eq_of_lt hx, Nat.mod_eq_of_lt hy, Nat.mod_eq_of_lt hd, Nat.ne_of_gt hpos, ite_false,
+    UInt256.mul_ofNat, UInt256.gt_ofNat]
+  have hh : x * y / 2 ^ 256 < 2 ^ 256 := Nat.lt_trans hfit hd
+  generalize x * y / (2 ^ k * (2 * m + 1)) * (2 * m + 1) = q at *
+  generalize 2 ^ k * (2 * m + 1) = d at *
+  generalize x * y = p at *
+  generalize p % d = r at *
+  -- the exact number, in two words
+  obtain ⟨h, l, hl, hhl, hp, e1, e2⟩ : ∃ h l, l < 2 ^ 256 ∧ h < 2 ^ 256 ∧ h * 2 ^ 256 + l = p - r ∧
+      (UInt256.ofNat (p % 2 ^ 256)).sub (.ofNat r) = .ofNat l ∧
+      (UInt256.ofNat (p / 2 ^ 256)).sub
+        (if p % 2 ^ 256 % 2 ^ 256 < r % 2 ^ 256 then .ofNat 1 else .ofNat 0) = .ofNat h := by
+    by_cases c : p % 2 ^ 256 < r
+    · refine ⟨p / 2 ^ 256 - 1, p % 2 ^ 256 + 2 ^ 256 - r, by omega, by omega, by omega, ?_, ?_⟩
+      · rw [UInt256.sub_ofNat, UInt256.ofNat_eq_ofNat]; omega
+      · rw [ite_eq_left (by omega), UInt256.sub_ofNat, UInt256.ofNat_eq_ofNat]; omega
+    · refine ⟨p / 2 ^ 256, p % 2 ^ 256 - r, by omega, by omega, by omega, ?_, ?_⟩
+      · rw [UInt256.sub_ofNat, UInt256.ofNat_eq_ofNat]; omega
+      · rw [ite_eq_right (by omega), UInt256.sub_ofNat, UInt256.ofNat_eq_ofNat]; omega
+  have e3 : (((UInt256.ofNat 0).sub (.ofNat (2 ^ k))).div (.ofNat (2 ^ k))).add (.ofNat 1)
+      = .ofNat (2 ^ (256 - k) % 2 ^ 256) := by
+    rw [UInt256.sub_ofNat, UInt256.div_ofNat, UInt256.add_ofNat, Nat.mod_mod, Nat.zero_mod,
+      Nat.zero_add, Nat.mod_eq_of_lt hk',
+      Nat.mod_eq_of_lt (Nat.sub_lt (Nat.two_pow_pos 256) (Nat.two_pow_pos k)), hflip]
+  rw [e1, e2, e3, UInt256.div_ofNat, UInt256.mul_ofNat, UInt256.lor_ofNat, Nat.mod_eq_of_lt hl,
+    Nat.mod_eq_of_lt hk', Nat.mod_mod,
+    Nat.mod_eq_of_lt (Nat.lt_of_le_of_lt (Nat.div_le_self _ _) hl), shift_in hk hl, hp, ← hq,
+    Nat.mul_div_cancel_left _ (Nat.two_pow_pos k)]
+
+/-- The word the 512-bit path returns is the quotient, when it fits. -/
+theorem quotientWord_ofNat (hx : x < 2 ^ 256) (hy : y < 2 ^ 256) (hd : d < 2 ^ 256)
+    (hfit : x * y / 2 ^ 256 < d) :
+    quotientWord (.ofNat x) (.ofNat y) (.ofNat d) = .ofNat (x * y / d) := by
+  obtain ⟨k, m, rfl⟩ := exists_two_pow_mul_odd (Nat.zero_lt_of_lt hfit)
+  have hle : 2 ^ k ≤ 2 ^ k * (2 * m + 1) := Nat.le_mul_of_pos_right _ (by omega)
+  have hk : k < 256 := (Nat.pow_lt_pow_iff_right (by decide)).1 (Nat.lt_of_le_of_lt hle hd)
+  have hq := (div_lt_iff (p := x * y) (Nat.zero_lt_of_lt hfit)).2 hfit
+  rw [quotientWord, shiftedWord_ofNat hx hy hk hd hfit, oddWord_ofNat (Nat.lt_of_le_of_lt hle hd) hd,
+    inverseWord_ofNat, UInt256.mul_ofNat, exact_div hq (inverse_eq (by omega))]
+
+end Value
+
 end Ratsol.Yul.MulDiv
