@@ -88,9 +88,9 @@ example : parse "spec C { function f() { ensures x } }" =
 example : parse "spec C { function f() { ensures a + ; } }" =
     .error "line 1, column 37: expected an expression, found ';'" := by decide
 example : parse "spec C { function f(int x) { } }" =
-    .error "line 1, column 21: expected a type (uintN, address or bool), found 'int'" := by decide
+    .error "line 1, column 21: expected a type (uintN, bytesN, address or bool), found 'int'" := by decide
 example : parse "spec C { function f(uint7 x) { } }" =
-    .error "line 1, column 21: expected a type (uintN, address or bool), found 'uint7'" := by decide
+    .error "line 1, column 21: expected a type (uintN, bytesN, address or bool), found 'uint7'" := by decide
 example : parse "spec C { function f() { ensures old == 1; } }" =
     .error "line 1, column 37: expected '(', found '=='" := by decide
 example : parse "spec C { function f() { ensures msg.data; } }" =
