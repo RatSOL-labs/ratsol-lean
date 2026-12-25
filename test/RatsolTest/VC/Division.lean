@@ -1,5 +1,6 @@
 import Ratsol.VC.Division
 import Ratsol.VC.Omega
+import Ratsol.Math.Signed
 
 /-!
 # Tests of `truncDiv` and `truncMod`
@@ -42,6 +43,13 @@ example (x y : Nat) (h : (x : Int) - y = -7) :
   simp only [truncMod]; vc_omega
 example (x : Nat) : (x : Int).tmod (0 - 2) = (x : Int) % 2 := by
   simp only [truncMod]
+
+-- an `intN` operand
+open Ratsol.Math in
+example (x : Nat) (hx : x < 2 ^ 128) (h : signedValue 128 x < 0) :
+    (signedValue 128 x).tmod 2 ≤ 0 ∧ (signedValue 128 x).tdiv 2 ≤ 0
+      ∧ (signedValue 128 x).tdiv 2 * 2 + (signedValue 128 x).tmod 2 = signedValue 128 x := by
+  simp only [truncDiv, truncMod]; vc_omega
 
 -- a zero divisor
 example (x y : Nat) : ((x : Int) - y).tdiv 0 = 0 ∧ ((x : Int) - y).tmod 0 = (x : Int) - y := by
