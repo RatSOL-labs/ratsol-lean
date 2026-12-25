@@ -20,6 +20,7 @@ import Ratsol.Yul.Checked
 import Ratsol.Math.MulDiv
 import Ratsol.Math.Sqrt
 import Ratsol.Yul.MulDiv
+import Ratsol.Yul.Sqrt
 import Ratsol.Yul.Harness
 import Ratsol.Yul.Cst
 import Ratsol.Yul.Lexer
