@@ -25,7 +25,8 @@ def skeletonOf (outText name : String) : Except Result String := do
   let iface ← readInterface r c
   let headers ← orStop r .error "solc's output" (readHeaders c.out c.source name)
   let text := skeleton c.source name (iface.vars.map (·.name)) headers
-  let _ ← orStop r .unsupported "a specification cannot be written for this contract yet"
+  let _ ← orStop r .unsupported
+    "a specification cannot be written for this contract yet; its skeleton does not check"
     (checkText iface text)
   return text
 
