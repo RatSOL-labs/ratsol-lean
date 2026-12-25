@@ -6,9 +6,24 @@ import Ratsol.Yul.Checked
 # OpenZeppelin's `Math.mulDiv`, as `solc` compiles it
 
 `fun_mulDiv(x, y, d)` in `solc` 0.8.39's optimized Yul is `Math.mulDiv(x, y, d)` of OpenZeppelin
-Contracts 5.7. Two forms of it are written down here, which differ in how the product is divided when
-it fits in one word: with the check for a zero divisor written out (`divideInline`), or, when the contract
-has other divisions, by a call of `wrapping_div_uint256` (`divideByCall`).
+Contracts 5.7. `call_mulDiv` proves what a call of it does, from any storage, memory and variables,
+with fuel at least 50:
+
+* `d = 0`: it reverts with `Panic(0x12)`;
+* `⌊x * y / d⌋` does not fit in 256 bits: it reverts with `Panic(0x11)`;
+* otherwise it returns `⌊x * y / d⌋` and changes nothing.
+
+The theorem is about a function definition, `mulDivDef`, not about a name: it applies to a contract
+whose function table holds exactly this definition, which the kernel checks for each compilation
+(`kernel_rfl`). Two forms are covered, which differ in how the product is divided when it fits in
+one word: with the check for a zero divisor written out (`divideInline`), or, when the
+contract has other divisions, by a call of `wrapping_div_uint256` (`divideByCall`).
+
+Other forms are not: `solc` specializes the function when every caller passes the same constant (as
+in `mulDiv(x, rate, 10000)`), and other versions of OpenZeppelin compile to other definitions.
+
+The proof has two parts. Symbolic execution on arbitrary words gives the result as a word expression
+(`quotientWord`); the lemmas of `Ratsol.Math.MulDiv` then give its value.
 -/
 
 namespace Ratsol.Yul.MulDiv
@@ -307,6 +322,67 @@ theorem call_narrow_byCall (fuel : Nat) (x y d : UInt256)
     simp only [mulDivDef, product, divideByCall, List.cons_append, List.nil_append] <;>
     yul_exec [hhigh, hd, hacc, hw, wrappingDivDef]
   · exact panic_revert _ _
+
+/-- How `fun_mulDiv` divides a product that fits in one word, in the contract with functions `fs`:
+the check written out, or a call of `wrapping_div_uint256`, which must then be `solc`'s. -/
+inductive Divides (fs : Finmap (fun _ : YulFunctionName => FunctionDefinition)) :
+    List Stmt → Prop where
+  | inline : Divides fs divideInline
+  | byCall (h : fs.lookup "wrapping_div_uint256" = some wrappingDivDef) : Divides fs divideByCall
+
+/-- What a call of `fun_mulDiv(x, y, d)` does, with fuel at least 50: it reverts with `Panic(0x12)` if `d`
+is zero and with `Panic(0x11)` if `⌊x * y / d⌋` does not fit in 256 bits, and otherwise returns
+`⌊x * y / d⌋` and leaves the state as it was. `code` is the code the call runs in. -/
+theorem call_mulDiv (fuel : Nat) {x y d : Nat} (hx : x < 2 ^ 256) (hy : y < 2 ^ 256)
+    (hd : d < 2 ^ 256)
+    (hacc : shared.accountMap.find? shared.executionEnv.codeOwner = some acc)
+    (hf : (co.getD acc.code).functions.lookup f = some (mulDivDef divide))
+    (hdiv : Divides (co.getD acc.code).functions divide) :
+    call (fuel + 50) [.ofNat x, .ofNat y, .ofNat d] (some f) co (.Ok shared store)
+      = if d = 0 then .error (.Revert (panicData panicDivision))
+        else if x * y / d < 2 ^ 256 then .ok (.Ok shared store, [.ofNat (x * y / d)])
+        else .error (.Revert (panicData panicOverflow)) := by
+  obtain ⟨hhigh, heq⟩ := highWord_ofNat hx hy
+  have hlt : x * y / 2 ^ 256 < 2 ^ 256 := by
+    rw [Nat.div_lt_iff_lt_mul (by decide)]
+    exact Nat.mul_lt_mul'' hx hy
+  have hzero := UInt256.isZero_ofNat d
+  rw [Nat.mod_eq_of_lt hd] at hzero
+  have hgt : (UInt256.ofNat d).gt (highWord (.ofNat x) (.ofNat y))
+      = if x * y / 2 ^ 256 < d then .ofNat 1 else .ofNat 0 := by
+    rw [hhigh, UInt256.gt_ofNat, Nat.mod_eq_of_lt hd, Nat.mod_eq_of_lt hlt]
+  by_cases hh : x * y / 2 ^ 256 = 0
+  · -- the product fits in one word
+    rw [ite_eq_left hh] at heq
+    have hp : x * y < 2 ^ 256 := by omega
+    have hn : ((UInt256.ofNat d).isZero = .ofNat 0 →
+          call (fuel + 50) [.ofNat x, .ofNat y, .ofNat d] (some f) co (.Ok shared store)
+            = .ok (.Ok shared store, [((UInt256.ofNat x).mul (.ofNat y)).div (.ofNat d)])) ∧
+        ((UInt256.ofNat d).isZero = .ofNat 1 →
+          call (fuel + 50) [.ofNat x, .ofNat y, .ofNat d] (some f) co (.Ok shared store)
+            = .error (.Revert (panicData panicDivision))) := by
+      cases hdiv with
+      | inline => exact call_narrow_inline fuel _ _ _ hacc hf heq
+      | byCall hw => exact call_narrow_byCall fuel _ _ _ hacc hf hw heq
+    by_cases hd0 : d = 0
+    · rw [ite_eq_left hd0] at hzero ⊢
+      exact hn.2 hzero
+    · rw [ite_eq_right hd0] at hzero ⊢
+      rw [ite_eq_left (Nat.lt_of_le_of_lt (Nat.div_le_self _ _) hp), hn.1 hzero,
+        UInt256.mul_ofNat, UInt256.div_ofNat, Nat.mod_mod, Nat.mod_eq_of_lt hp, Nat.mod_eq_of_lt hd]
+  · rw [ite_eq_right hh] at heq
+    by_cases hfit : x * y / 2 ^ 256 < d
+    · rw [ite_eq_left hfit] at hgt
+      have hpos := Nat.zero_lt_of_lt hfit
+      rw [ite_eq_right (Nat.ne_of_gt hpos), ite_eq_left ((div_lt_iff hpos).2 hfit),
+        call_wide fuel _ _ _ hacc hf heq hgt, quotientWord_ofNat hx hy hd hfit]
+    · rw [ite_eq_right hfit] at hgt
+      by_cases hd0 : d = 0
+      · rw [ite_eq_left hd0] at hzero ⊢
+        exact call_tooLarge fuel panicDivision _ _ _ hacc hf heq hgt (by rw [hzero]; decide)
+      · rw [ite_eq_right hd0] at hzero ⊢
+        rw [ite_eq_right (fun h => hfit ((div_lt_iff (Nat.pos_of_ne_zero hd0)).1 h))]
+        exact call_tooLarge fuel panicOverflow _ _ _ hacc hf heq hgt (by rw [hzero]; decide)
 
 end Call
 
