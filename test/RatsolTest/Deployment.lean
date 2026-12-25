@@ -47,8 +47,4 @@ def deployThen (c : Compiled) (code : YulContract) (caller value : Nat) (args : 
   | .ok storage => k storage
   | .error e => e
 
-/-- The ABI encoding of static constructor arguments: one 32-byte word each. -/
-def abiWords (xs : List Nat) : ByteArray :=
-  xs.foldl (fun b x => b ++ (UInt256.ofNat x).toByteArray) .empty
-
 end RatsolTest

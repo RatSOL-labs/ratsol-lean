@@ -97,6 +97,15 @@ def deployStateWith (code : YulContract) (bytes : ByteArray) (objects : List Dat
     , H_return := ByteArray.mk #[] }
   .Ok shared ∅
 
+/-- The ABI encoding of constructor arguments of value types: one 32-byte word each, in order. -/
+def abiWords (args : List Nat) : ByteArray :=
+  args.foldr (fun x b => (UInt256.ofNat x).toByteArray ++ b) .empty
+
+@[simp] theorem abiWords_nil : abiWords [] = .empty := rfl
+
+theorem abiWords_cons (x : Nat) (xs : List Nat) :
+    abiWords (x :: xs) = (UInt256.ofNat x).toByteArray ++ abiWords xs := rfl
+
 /-- The code a deployment leaves at the address: what the creation code returned (`return`, or
     nothing after `stop()` or the end of the code); `none` if it failed. -/
 def deployedCode : Except EvmYul.Yul.Exception (EvmYul.Yul.State × List EvmYul.Literal) →
