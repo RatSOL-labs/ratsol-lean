@@ -36,6 +36,13 @@ example (x y : Nat) (h : (x : Int) - y = -7) :
 example (x y : Nat) (h : y ≤ x) : ((x : Int) - y).tdiv 2 = ((x - y) / 2 : Nat) := by
   simp only [truncDiv]; vc_omega
 
+-- a remainder by a negative literal
+example (x y : Nat) (h : (x : Int) - y = -7) :
+    ((x : Int) - y).tmod (-2) = -1 ∧ ((x : Int) - y).tmod (0 - 2) = -1 := by
+  simp only [truncMod]; vc_omega
+example (x : Nat) : (x : Int).tmod (0 - 2) = (x : Int) % 2 := by
+  simp only [truncMod]
+
 -- a zero divisor
 example (x y : Nat) : ((x : Int) - y).tdiv 0 = 0 ∧ ((x : Int) - y).tmod 0 = (x : Int) - y := by
   simp only [truncDiv, truncMod]; vc_omega
