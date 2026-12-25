@@ -108,6 +108,7 @@ def Checked.hasInvariant (c : Checked) : Bool :=
 numbers below it. -/
 def _root_.Ratsol.Abi.SolType.bound : SolType → Nat
   | .uint bits => 2 ^ bits
+  | .fixedBytes size => 2 ^ (8 * size)
   | .address => 2 ^ 160
   | .bool => 2
   | .mapping _ _ => 0
