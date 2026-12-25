@@ -113,7 +113,7 @@ theorem forall_mem_cons' {α : Type} {P : α → Prop} {a : α} {l : List α} (h
   List.forall_mem_cons.2 ⟨ha, hl⟩
 
 /-- Unfolds a function's statement (`Checked.statement code f` with `f` known) into a proposition
-    about the call. -/
+    about the call. A power of literals, such as `10 ** 18`, becomes its value. -/
 syntax "unfold_statement" : tactic
 macro_rules | `(tactic| unfold_statement) => `(tactic|
   simp only [Ratsol.Spec.Checked.statement, Ratsol.Spec.FunSpec.statement, Ratsol.Spec.forallArgs,
@@ -122,7 +122,8 @@ macro_rules | `(tactic| unfold_statement) => `(tactic|
     Ratsol.Abi.encodeArgs_nil, Ratsol.Abi.encodeArgs_cons, Ratsol.Abi.SolType.encode, Nat.reduceSub,
     Nat.reduceMul, Nat.pow_zero, Nat.one_mul, List.map, List.length_nil, List.length_cons,
     Nat.zero_add, Nat.reduceAdd, List.getD_cons_zero, List.getD_cons_succ,
-    Nat.cast_ofNat, Nat.cast_zero, Nat.cast_one, Ratsol.VC.truncDiv, Ratsol.VC.truncMod])
+    Nat.cast_ofNat, Nat.cast_zero, Nat.cast_one, Ratsol.VC.truncDiv, Ratsol.VC.truncMod,
+    Int.reduceToNat, Int.reducePow])
 
 /-- Gives the binders named `x` along the spine of `∀`s of `e`, in order, the names `names`: the
     statement binds every argument as `x` (`forallArgs`), the goal shows the parameters' names. -/
@@ -220,7 +221,8 @@ elab "establishes_goal" : tactic => do
     simp only [Ratsol.Spec.Formula.holds, Ratsol.Spec.Term.eval, Ratsol.Spec.Env.storage,
       Ratsol.Abi.SolType.bound, List.map, List.getD_cons_zero, List.getD_cons_succ,
       Nat.cast_ofNat, Nat.cast_zero, Nat.cast_one, Ratsol.Layout.Field.get, Ratsol.Layout.bits,
-      Ratsol.Spec.cond_eq_if, Int.toNat_natCast, Ratsol.VC.truncDiv, Ratsol.VC.truncMod]))
+      Ratsol.Spec.cond_eq_if, Int.toNat_natCast, Ratsol.VC.truncDiv, Ratsol.VC.truncMod,
+      Int.reduceToNat, Int.reducePow]))
 
 /-- The names the proof of a function's statement gives the call's parts. -/
 def reservedNames : List String :=

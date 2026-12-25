@@ -81,6 +81,30 @@ example (a : Nat) : a < a.sqrt * a.sqrt + 2 * a.sqrt ∨ True := by
   fail_if_success (left; vc_omega)
   right; trivial
 
+-- a logarithm is known by the powers of two around it, on numbers and on integers
+example (a : Nat) (h : a ≠ 0) : 2 ^ a.log2 ≤ a := by vc_omega
+example (a : Nat) (h : a ≠ 0) : (2 : Int) ^ (a.log2 : Int).toNat ≤ a := by vc_omega
+example (a : Nat) : (a : Int) < 2 ^ ((a.log2 : Int) + 1).toNat := by vc_omega
+example (a : Nat) (h : a < 2 ^ 256) : a.log2 < 256 := by vc_omega
+example (a : Nat) : 2 ^ a.log2 ≤ a ∨ True := by
+  fail_if_success (left; vc_omega) -- not for 0
+  right; trivial
+
+-- a power on integers, as `**` in a specification, is the power on numbers
+example (a : Nat) (h : (a : Int) < 10 ^ (18 : Int).toNat) : a < 10 ^ 18 := by vc_omega
+example (x y : Nat) (h : (x : Int) ^ (y : Int).toNat = 7) : x ^ y = 7 := by vc_omega
+example (x y : Nat) (h : 5 < (x : Int) * 10 ^ (y : Int).toNat) : 5 < 10 ^ y * x := by vc_omega
+example (x : Nat) : 0 < (2 : Int) ^ (x : Int).toNat := by vc_omega
+example (x : Nat) (h : 0 < x) : 2 ^ x = 2 * 2 ^ (x - 1) := by vc_omega
+
+example (x : Nat) (h : ¬255 < x) : 2 ^ x % 2 ^ 256 = 2 ^ x := by vc_omega
+example (x : Nat) (h : 255 < x) : (2 : Int) ^ x > 2 ^ 256 - 1 := by vc_omega
+
+-- `simp` marks the numerals that its cast lemmas write
+example (x : Nat) (h : ((2 : Nat) : Int) ^ x ≤ 8) : 2 ^ x ≤ 8 := by
+  simp only [Nat.cast_ofNat] at h
+  vc_omega
+
 -- different quotients stay different
 example (x y d : Nat) : x * y / d = x * d / y ∨ True := by
   fail_if_success (left; vc_omega)

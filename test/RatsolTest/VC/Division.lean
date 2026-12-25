@@ -47,4 +47,7 @@ example (x : Nat) : (x : Int).tmod (0 - 2) = (x : Int) % 2 := by
 example (x y : Nat) : ((x : Int) - y).tdiv 0 = 0 ∧ ((x : Int) - y).tmod 0 = (x : Int) - y := by
   simp only [truncDiv, truncMod]; vc_omega
 
+-- a power is not negative when its base is not, so the sign of the dividend is known
+example (x y k : Nat) : ((x : Int) * 2 ^ k).tdiv y = (x : Int) * 2 ^ k / y := by simp only [truncDiv]
+
 end RatsolTest.VC

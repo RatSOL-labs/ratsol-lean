@@ -49,7 +49,7 @@ namespace Ratsol.Spec.Syntax
 open Ratsol.Abi
 
 inductive BinOp where
-  | add | sub | mul | div | mod
+  | add | sub | mul | div | mod | pow
   | eq | ne | lt | le | gt | ge
   | and | or | imp
   deriving DecidableEq, Repr, Inhabited

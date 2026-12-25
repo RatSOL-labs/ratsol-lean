@@ -63,6 +63,12 @@ example : expr "a || b ? c : d ==> e" = .ok
 example : expr "a + b * c / d % e" = .ok (.bin .add (n "a")
     (.bin .mod (.bin .div (.bin .mul (n "b") (n "c")) (n "d")) (n "e"))) := by decide
 
+-- `**` binds tighter than `*` and associates to the right.
+example : expr "a * b ** c ** d / e" = .ok (.bin .div (.bin .mul (n "a")
+    (.bin .pow (n "b") (.bin .pow (n "c") (n "d")))) (n "e")) := by decide
+example : expr "a ** b * c + d" = .ok
+    (.bin .add (.bin .mul (.bin .pow (n "a") (n "b")) (n "c")) (n "d")) := by decide
+
 -- Left associativity of `-`, right associativity of `==>` and `?:`.
 example : expr "a - b - c" = .ok (.bin .sub (.bin .sub (n "a") (n "b")) (n "c")) := by decide
 example : expr "a ==> b ==> c" = .ok (.bin .imp (n "a") (.bin .imp (n "b") (n "c"))) := by decide

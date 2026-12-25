@@ -39,10 +39,11 @@ def hexDigit (b : UInt8) : Nat :=
 def decValue (ds : List UInt8) : Nat := ds.foldl (fun n d => 10 * n + (d.toNat - 48)) 0
 def hexValue (ds : List UInt8) : Nat := ds.foldl (fun n d => 16 * n + hexDigit d) 0
 
-/-- The symbols, longest first, so that `==>` is not read as `==` followed by `>`. -/
+/-- The symbols, longest first, so that `==>` is not read as `==` followed by `>`, or
+    `**` as two `*`. -/
 def symbols : List (List UInt8 × String) :=
   [([61, 61, 62], "==>"), ([61, 61], "=="), ([33, 61], "!="), ([60, 61], "<="), ([62, 61], ">="),
-   ([38, 38], "&&"), ([124, 124], "||"),
+   ([38, 38], "&&"), ([124, 124], "||"), ([42, 42], "**"),
    ([123], "{"), ([125], "}"), ([40], "("), ([41], ")"), ([91], "["), ([93], "]"), ([44], ","),
    ([59], ";"), ([46], "."), ([63], "?"), ([58], ":"), ([60], "<"), ([62], ">"), ([43], "+"),
    ([45], "-"), ([42], "*"), ([47], "/"), ([37], "%"),

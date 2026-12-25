@@ -14,9 +14,10 @@ before and after it, the caller, `msg.value`, the arguments and the return value
 
 Numbers are mathematical integers (`Int`): `+`, `-` and `*` never wrap around, and a negative result
 is just negative. `/` rounds toward zero and `%` has the sign of the dividend, as in Solidity, except
-that a zero divisor gives a number: `a / 0` is 0 and `a % 0` is `a`. An address is the number it is,
-and a `bytesN` the number its bytes write in big-endian order. A `bool` is a number that is true when
-it is not zero, which is how Solidity reads a stored `bool` byte and how the ABI encodes one (0 or 1).
+that a zero divisor gives a number: `a / 0` is 0 and `a % 0` is `a`. `**` never wraps around either.
+An address is the number it is, and a `bytesN` the number its bytes write in big-endian order. A
+`bool` is a number that is true when it is not zero, which is how Solidity reads a stored `bool` byte
+and how the ABI encodes one (0 or 1).
 
 Storage is read as the semantics stores it: the word in slot `k` is `σ.find? k`, or 0 if the slot is
 absent (`slotWord`). A state variable that fills its slot is that word; a packed one is its bytes of
@@ -36,6 +37,10 @@ noncomputable def cond (c : Prop) (a b : Int) : Int := if c then a else b
 
 theorem cond_pos {c : Prop} (h : c) (a b : Int) : cond c a b = a := by simp [cond, h]
 theorem cond_neg {c : Prop} (h : ¬c) (a b : Int) : cond c a b = b := by simp [cond, h]
+
+/-- Whether `b ^ k` is small enough to write down, at most `2 ^ 16` bits. A specification can ask for a
+    power that needs more memory than there is, and nothing should try to compute that one. -/
+def powerFits (b : Int) (k : Nat) : Bool := (b.natAbs.log2 + 1) * k ≤ 2 ^ 16
 
 mutual
 /-- A number. A state read says which storage it reads: `old` is the storage before the call. -/
@@ -68,6 +73,8 @@ inductive Term where
   | div (a b : Term)
   /-- `a % b`, with the sign of `a`, so that `a = b * (a / b) + a % b`; `a % 0` is `a`. -/
   | mod (a b : Term)
+  /-- `a ** b`; 1 when `b` is negative, which Solidity does not allow. -/
+  | pow (a b : Term)
   /-- `c ? a : b`. -/
   | ite (c : Formula) (a b : Term)
 
@@ -127,6 +134,7 @@ noncomputable def Term.eval (env : Env) : Term → Int
   | .mul a b => a.eval env * b.eval env
   | .div a b => (a.eval env).tdiv (b.eval env)
   | .mod a b => (a.eval env).tmod (b.eval env)
+  | .pow a b => a.eval env ^ (b.eval env).toNat
   | .ite c a b => cond (c.holds env) (a.eval env) (b.eval env)
 
 noncomputable def Formula.holds (env : Env) : Formula → Prop

@@ -3,10 +3,10 @@
 
 Usage: python3 scripts/check_openzeppelin_yul.py <path-to-openzeppelin-contracts> [--update]
 
-The contracts in test/RatsolTest/MulDiv and test/RatsolTest/Sqrt use OpenZeppelin's `Math`, which
-is not part of this repository: the argument is a checkout of openzeppelin-contracts at the version
-pinned below. Each `X.sol` there is compiled with the settings ratsol-examples pins (via-IR, optimizer with 200 runs,
-evmVersion cancun), and its `irOptimized` output, without source location comments, is compared with
+The contracts in test/RatsolTest/MulDiv, Sqrt and Log2 use OpenZeppelin's `Math`, which is not part
+of this repository: the argument is a checkout of openzeppelin-contracts at the version pinned
+below. Each `X.sol` there is compiled with the settings ratsol-examples pins (via-IR, optimizer with
+200 runs, evmVersion cancun), and its `irOptimized` output, without source location comments, is compared with
 `X.yul` byte for byte. solc is the `solc` on PATH, which must be 0.8.39 (with solc-select, the
 script sets SOLC_VERSION to it). Exits non-zero on any difference.
 With --update it writes the current output to the snapshots instead.
@@ -18,7 +18,7 @@ import subprocess
 import sys
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
-DIRECTORIES = [ROOT / "test" / "RatsolTest" / name for name in ("MulDiv", "Sqrt")]
+DIRECTORIES = [ROOT / "test" / "RatsolTest" / name for name in ("MulDiv", "Sqrt", "Log2")]
 SOLC_VERSION = "0.8.39"
 OPENZEPPELIN_VERSION = "5.7.0"
 IMPORTS = ["utils/Panic.sol", "utils/math/Math.sol", "utils/math/SafeCast.sol"]

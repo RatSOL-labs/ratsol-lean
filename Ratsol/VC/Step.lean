@@ -4,6 +4,7 @@ import Ratsol.VC.Bitwise
 import Ratsol.VC.Memory
 import Ratsol.VC.MulDiv
 import Ratsol.VC.Sqrt
+import Ratsol.VC.Log2
 import Ratsol.VC.Revert
 
 /-!
@@ -25,7 +26,8 @@ the conditions it leaves are arithmetic that `vc_omega` can decide, and a word r
 at the free memory pointer read back with `mload(64)`, into the word itself (`return_word_at_128`,
 `Ratsol.VC.Memory`), and the data of `solc`'s `Panic` and `Error` reverts into bytes
 (`Ratsol.VC.Revert`). A call of a proved `mulDiv` or `sqrt` becomes its result (`mulDivCall`,
-`sqrtCall`, `Ratsol.VC.Library`). Its discharger, `vc_simp_disch`, also tries `vc_omega` with the
+`sqrtCall`, `Ratsol.VC.Library`), and the words that OpenZeppelin's `log2` computes become the
+logarithm (`Ratsol.VC.Log2`). Its discharger, `vc_simp_disch`, also tries `vc_omega` with the
 context, so a rewrite that needs a bound the context gives, such as `mod_addr_of_lt`, applies.
 
 Proofs: `vc_simp` sets `implicitDefEqProofs := false`, so `simp` writes a proof step for every rewrite
@@ -271,6 +273,8 @@ macro_rules
         Ratsol.VC.slotWord_mod, Ratsol.VC.addr_val_mod, Ratsol.VC.mod_addr_of_lt, Ratsol.VC.andMask,
         Ratsol.VC.ofUInt256_ofNat_val, Ratsol.VC.selectorOf_mod,
         Ratsol.VC.eq_ite, Ratsol.VC.add_ite, Ratsol.VC.checked_mul,
+        Ratsol.VC.logTop_ge, Ratsol.VC.logTop_mod, Ratsol.VC.log2_6, Ratsol.VC.log2_5,
+        Ratsol.VC.log2_4, Ratsol.VC.log2_3, Ratsol.VC.log2_2, Ratsol.VC.log2_table,
         Ratsol.VC.ite_ofNat_eq_ofNat, Ratsol.VC.ite_true_false,
         Ratsol.VC.ite_false_true,
         Nat.shiftRight_eq_div_pow, Nat.shiftLeft_eq, Nat.div_one, Nat.mul_one, Nat.mod_mod_of_dvd])

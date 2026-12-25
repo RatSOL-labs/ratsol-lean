@@ -124,6 +124,43 @@ example (caller : AccountAddress) (value a : Nat) : a.sqrt + a.sqrt = 3 := by
   smt_query a
   sorry
 
+-- a logarithm is known by powers of two, which the solver has as `int.pow2`; other powers are unknown
+-- numbers, and so is one with an exponent too large to compute with
+/--
+info: (set-logic ALL)
+(set-option :produce-models true)
+(declare-const v0 Int)
+(assert (>= v0 0))
+(assert (< v0 1461501637330902918203684832716283019655932542976))
+(declare-const v1 Int)
+(assert (>= v1 0))
+(declare-const v2 Int)
+(assert (>= v2 0))
+(declare-const v3 Int)
+(assert (>= v3 0))
+(declare-const v4 Int)
+(assert (>= v4 0))
+(declare-const v5 Int)
+(assert (>= v5 0))
+(declare-const v6 Int)
+(assert (>= v6 0))
+(declare-const v7 Int)
+(assert (>= v7 0))
+(assert (=> (< v2 115792089237316195423570985008687907853269984665640564039457584007913129639936) (< v3 256)))
+(assert (=> (= v2 0) (= v3 0)))
+(assert (=> (and (> v2 0) (< v3 4096)) (and (<= (int.pow2 (mod v3 4096)) v2) (< v2 (* 2 (int.pow2 (mod v3 4096)))))))
+(assert (< (ite (< (ite (>= v3 0) v3 0) 4096) (int.pow2 (mod (ite (>= v3 0) v3 0) 4096)) v4) v2))
+(assert (= (+ (+ v5 (ite (< 1000000000 4096) (int.pow2 (mod 1000000000 4096)) v6)) (ite (< (* 2 v2) 4096) (int.pow2 (mod (* 2 v2) 4096)) v7)) 1))
+(assert (not (= v2 256)))
+(check-sat)
+(get-value (v0 v1 v2))
+-/
+#guard_msgs (info, drop warning) in
+example (caller : AccountAddress) (value a : Nat) (h : (2 : Int) ^ (a.log2 : Int).toNat < a)
+    (h' : 10 ^ a + 2 ^ (10 ^ 9) + 4 ^ a = 1) : a = 2 ^ 8 := by
+  smt_query a
+  sorry
+
 -- arithmetic as Lean computes it: truncated `-`, `/` and `%` by a zero divisor, a mask, shifts;
 -- a hypothesis with a quantifier constrains nothing, and an `∃` in a negative place gets a witness
 /--
