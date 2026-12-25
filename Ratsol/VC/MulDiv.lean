@@ -50,7 +50,7 @@ def mulDivFacts (c : Expr) (names : List String) : MetaM (List (Expr × Expr)) :
 
 /-- A call of a function `f` with a hypothesis `HasMulDiv c f`: its result, by `HasMulDiv.call_eq`. -/
 simproc_decl mulDivCall (EvmYul.Yul.call _ _ _ _ _) :=
-  rewriteCall ``HasMulDiv 3 fun p =>
+  rewriteCall ``HasMulDiv (fun _ => return 3) fun p =>
     let state : Array (Option Expr) := #[p.shared, p.store, p.co]
     mkAppOptM ``HasMulDiv.call_eq (state ++ #[none, none, p.has, p.fuel, p.hfuel]
       ++ Array.replicate 6 none ++ p.values.map some)
