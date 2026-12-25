@@ -1,4 +1,5 @@
 import Ratsol.VC.Code
+import Ratsol.VC.Fields
 import Ratsol.VC.Step
 import Ratsol.VC.Mapping
 import Ratsol.VC.Sum
@@ -216,7 +217,7 @@ elab "vc_decide" : tactic => withMainContext do
 
 /-- Closes a goal with no execution left: the goal is already closed, is decided as a closed term
     (`vc_decide`), or follows by arithmetic once words are numbers, masks are arithmetic,
-    addresses are compared by their numbers (`addr_eq_iff`), mapping slots are compared by their
+    fields are read from the word they were written to (`readDiv`, `readMod`), addresses are compared by their numbers (`addr_eq_iff`), mapping slots are compared by their
     keys and the `if`s of the hypotheses are split. The hypotheses are
     rewritten with `vc_hyp_disch`, the goal then with `vc_disch`, which also drops the `True` and
     `False` that the rewrites leave in it (`vc_omega` does not read `¬True ↔ p`). Like `vc_simp`, its
@@ -236,7 +237,8 @@ macro_rules | `(tactic| vc_leaf) => `(tactic| first
          Ratsol.VC.signExtend_mod, Ratsol.VC.signExtend_mod_word, Ratsol.VC.signedValue_signExtend, ne_eq,
          Ratsol.VC.addr_eq_iff, Ratsol.UInt256.land_ofNat, Ratsol.VC.ofUInt256_ofNat_val,
          Ratsol.UInt256.toNat_ofNat, Nat.mod_eq_of_lt, Ratsol.VC.orSep,
-         Ratsol.VC.andMask, Nat.reducePow, Nat.reduceMul, Nat.pow_zero, Nat.div_one, Nat.mul_zero,
+         Ratsol.VC.andMask, Ratsol.VC.readDiv, Ratsol.VC.readMod, Ratsol.VC.castDiv, Ratsol.VC.castMod,
+         Nat.reducePow, Int.reducePow, Nat.reduceMul, Nat.pow_zero, Nat.div_one, Nat.mul_zero,
          Nat.mul_one, Nat.zero_mul, Ratsol.UInt256.ofNat_eq_ofNat, Option.some.injEq,
          exists_eq_left', exists_eq_left, Option.some_inj, Ratsol.Spec.slotWord_empty,
          Nat.shiftRight_eq_div_pow, Nat.shiftLeft_eq, Nat.mod_mod_of_dvd, Int.toNat_natCast, and_true,
