@@ -91,6 +91,7 @@ import RatsolTest.VC.Deployment
 import RatsolTest.VC.DeploymentSolver
 import RatsolTest.VC.Sum
 import RatsolTest.VC.Invariants
+import RatsolTest.VC.Packing
 import RatsolTest.VC.Solver
 import RatsolTest.Verify.Result
 import RatsolTest.Verify.Environment
