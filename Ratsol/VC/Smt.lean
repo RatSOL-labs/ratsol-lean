@@ -23,9 +23,9 @@ quantifier, constrains nothing.
 What it knows:
 
 - numbers (`Nat`, `Int`): literals, `+`, `-` (truncated at 0 on `Nat`), `*`, `/` and `%` (with
-  Lean's results for a zero divisor), `^` of literals, casts, `Int.toNat`, `if`, and the
-  specification's `c ? a : b`; `Nat.sqrt`, as the number whose square is the last one up to its
-  argument; a bitwise `&&&` with a mask `2^k - 1`, a `|||` of disjoint bit ranges
+  Lean's results for a zero divisor), `^` of literals and of a literal power of two, casts,
+  `Int.toNat`, `if`, and the specification's `c ? a : b`; `Nat.sqrt`, as the number whose square
+  is the last one up to its argument, and `Nat.log2` likewise by powers of two; a bitwise `&&&` with a mask `2^k - 1`, a `|||` of disjoint bit ranges
   (a packed field) and shifts by a literal, as remainder, sum, division and multiplication;
 - words (`UInt256`): `ofNat` and `toNat`, as the number modulo `2^256`; addresses (`Fin.val`);
 - storage: `slotWord σ k`, the word in slot `k` of the storage before the call, as the
@@ -114,10 +114,17 @@ structure State where
   /-- The constants of the sums over the mapping at each slot before the call. -/
   sums : Array (Nat × String) := #[]
 
+/-- The solver is asked for `2 ^ e` only for `e` below this. -/
+def maxExponent : Nat := 4096
+
 abbrev M := ReaderT Roles (StateT State MetaM)
 
 def two256 : Nat := 2 ^ 256
 def two160 : Nat := 2 ^ 160
+
+/-- `2 ^ e` for `0 ≤ e < maxExponent`, by cvc5's `int.pow2`. The remainder keeps the exponent small
+    whatever the solver tries for `e`: it gives up on a power it cannot write down. -/
+def pow2 (e : String) : String := s!"(int.pow2 (mod {e} {maxExponent}))"
 
 def numeral (n : Int) : String := if n < 0 then s!"(- {-n})" else toString n
 
@@ -155,7 +162,15 @@ partial def natLit? (e : Expr) : MetaM (Option Nat) := do
   | (``HAdd.hAdd, #[.const ``Nat _, _, _, _, a, b]) => bin (· + ·) a b
   | (``HSub.hSub, #[.const ``Nat _, _, _, _, a, b]) => bin (· - ·) a b
   | (``HMul.hMul, #[.const ``Nat _, _, _, _, a, b]) => bin (· * ·) a b
-  | (``HPow.hPow, #[.const ``Nat _, .const ``Nat _, _, _, a, b]) => bin (· ^ ·) a b
+  | (``HPow.hPow, #[.const ``Nat _, .const ``Nat _, _, _, a, b]) =>
+    match ← natLit? a, ← natLit? b with
+    | some x, some k => return if Ratsol.Spec.powerFits x k then some (x ^ k) else none
+    | _, _ => return none
+  -- the exponent of a specification's `**`
+  | (``Int.toNat, #[i]) =>
+    match i.consumeMData.getAppFnArgs with
+    | (``Nat.cast, #[_, _, n]) => natLit? n
+    | _ => return (← getIntValue? i).map Int.toNat
   | _ => return none
 
 /-- `k` if `n = 2 ^ k`. -/
@@ -270,6 +285,18 @@ partial def natE (e : Expr) : M String := do
     assertSmt s!"(<= (* {r} {r}) {a})"
     assertSmt s!"(< {a} (* (+ {r} 1) (+ {r} 1)))"
     return r
+  | (``Nat.log2, #[a]) =>
+    if let some r := (← get).atoms[← instantiateMVars e]? then return r
+    let a ← natE a
+    let r ← atom e "Int" true
+    assertSmt s!"(=> (< {a} {two256}) (< {r} 256))"
+    assertSmt s!"(=> (= {a} 0) (= {r} 0))"
+    assertSmt s!"(=> (and (> {a} 0) (< {r} {maxExponent})) (and (<= {pow2 r} {a}) (< {a} (* 2 {pow2 r}))))"
+    return r
+  | (``HPow.hPow, #[.const ``Nat _, .const ``Nat _, _, _, a, k]) =>
+    let some b ← natLit? a | atom e "Int" true
+    let some p ← powE? b k | atom e "Int" true
+    return p
   | (``Ratsol.Spec.slotWord, #[σ, k]) => slotRead e σ k
   | (``Ratsol.Ghost.mappingSum, #[w, p]) => sumE e w p
   | _ => atom e "Int" true
@@ -295,11 +322,23 @@ partial def intE (e : Expr) : M String := do
     return s!"(ite (= {b} 0) {a} (mod {a} {b}))"
   | (``HPow.hPow, #[.const ``Int _, .const ``Nat _, _, _, a, b]) =>
     match ← getIntValue? a, ← natLit? b with
-    | some x, some k => return numeral (x ^ k)
+    | some x, some k => if Ratsol.Spec.powerFits x k then return numeral (x ^ k) else atom e "Int"
+    | some (.ofNat x), none =>
+      let some p ← powE? x b | atom e "Int" true
+      return p
     | _, _ => atom e "Int"
   | (``ite, #[_, c, _, a, b]) => return s!"(ite {← propE c} {← intE a} {← intE b})"
   | (``Ratsol.Spec.cond, #[c, a, b]) => return s!"(ite {← propE c} {← intE a} {← intE b})"
   | _ => atom e "Int"
+
+/-- `b ^ k` for a power of two `b`, if the exponent of 2 is below `maxExponent`, and an unknown number
+    otherwise. Other powers are not expressed. -/
+partial def powE? (b : Nat) (k : Expr) : M (Option String) := do
+  let some j := log2? b | return none
+  let k ← natE k
+  let e := if j = 1 then k else s!"(* {j} {k})"
+  let large ← fresh "Int" true
+  return some s!"(ite (< {e} {maxExponent}) {pow2 e} {large})"
 
 /-- A word, as the number it is (`0 ≤ x < 2^256`). -/
 partial def wordE (e : Expr) : M String := do
