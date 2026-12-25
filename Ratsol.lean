@@ -10,6 +10,7 @@ import Ratsol.Layout.Packed
 import Ratsol.Layout.Storage
 import Ratsol.Ghost.Sum
 import Ratsol.Yul.UInt256
+import Ratsol.Yul.Signed
 import Ratsol.Yul.Storage
 import Ratsol.Yul.Memory
 import Ratsol.Yul.CodeCopy

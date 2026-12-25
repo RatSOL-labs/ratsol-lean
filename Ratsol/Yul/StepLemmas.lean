@@ -17,13 +17,17 @@ open EvmYul EvmYul.Operation
 @[simp] theorem step_SUB : step (τ := .Yul) SUB none = Yul.execBinOp UInt256.sub := rfl
 @[simp] theorem step_MUL : step (τ := .Yul) MUL none = Yul.execBinOp UInt256.mul := rfl
 @[simp] theorem step_DIV : step (τ := .Yul) DIV none = Yul.execBinOp UInt256.div := rfl
+@[simp] theorem step_SDIV : step (τ := .Yul) SDIV none = Yul.execBinOp UInt256.sdiv := rfl
 @[simp] theorem step_MOD : step (τ := .Yul) MOD none = Yul.execBinOp UInt256.mod := rfl
+@[simp] theorem step_SMOD : step (τ := .Yul) SMOD none = Yul.execBinOp UInt256.smod := rfl
 @[simp] theorem step_EXP : step (τ := .Yul) EXP none = Yul.execBinOp UInt256.exp := rfl
+@[simp] theorem step_SIGNEXTEND : step (τ := .Yul) SIGNEXTEND none = Yul.execBinOp UInt256.signextend := rfl
 @[simp] theorem step_ADDMOD : step (τ := .Yul) ADDMOD none = Yul.execTriOp UInt256.addMod := rfl
 @[simp] theorem step_MULMOD : step (τ := .Yul) MULMOD none = Yul.execTriOp UInt256.mulMod := rfl
 @[simp] theorem step_LT : step (τ := .Yul) LT none = Yul.execBinOp UInt256.lt := rfl
 @[simp] theorem step_GT : step (τ := .Yul) GT none = Yul.execBinOp UInt256.gt := rfl
 @[simp] theorem step_SLT : step (τ := .Yul) SLT none = Yul.execBinOp UInt256.slt := rfl
+@[simp] theorem step_SGT : step (τ := .Yul) SGT none = Yul.execBinOp UInt256.sgt := rfl
 @[simp] theorem step_EQ : step (τ := .Yul) EQ none = Yul.execBinOp UInt256.eq := rfl
 @[simp] theorem step_ISZERO : step (τ := .Yul) ISZERO none = Yul.execUnOp UInt256.isZero := rfl
 @[simp] theorem step_AND : step (τ := .Yul) AND none = Yul.execBinOp UInt256.land := rfl
@@ -33,6 +37,7 @@ open EvmYul EvmYul.Operation
 @[simp] theorem step_NOT : step (τ := .Yul) NOT none = Yul.execUnOp UInt256.lnot := rfl
 @[simp] theorem step_SHL : step (τ := .Yul) SHL none = Yul.execBinOp (flip UInt256.shiftLeft) := rfl
 @[simp] theorem step_SHR : step (τ := .Yul) SHR none = Yul.execBinOp (flip UInt256.shiftRight) := rfl
+@[simp] theorem step_SAR : step (τ := .Yul) SAR none = Yul.execBinOp UInt256.sar := rfl
 @[simp] theorem step_CALLER : step (τ := .Yul) CALLER none =
     Yul.executionEnvOp (.ofNat ∘ Fin.val ∘ ExecutionEnv.source) := rfl
 @[simp] theorem step_CALLVALUE : step (τ := .Yul) CALLVALUE none =
