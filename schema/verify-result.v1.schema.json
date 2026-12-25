@@ -292,11 +292,11 @@
             "properties": {
               "name": { "type": "string" },
               "type": {
-                "description": "The parameter's ABI type, such as uint256, address or bool.",
+                "description": "The parameter's ABI type, such as uint256, bytes32, address or bool.",
                 "type": "string"
               },
               "value": {
-                "description": "An address in hexadecimal, a bool as true or false, an integer in decimal.",
+                "description": "An address or a bytesN in hexadecimal, a bool as true or false, an integer in decimal.",
                 "type": "string"
               }
             }
