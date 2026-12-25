@@ -360,11 +360,11 @@ value of `e` before the call, in `ensures`), `result` (the single return value),
 (over the values of `uintN`, `address` or `bool`; its body extends as far right as possible),
 `type(uintN).max`, `true`, `false`, `+ - * / %`, `< <= > >= == !=`, `&& || ! ==>` and `c ? a : b`.
 Arithmetic is on mathematical integers, so `a + b` does not wrap: `balances[msg.sender] + msg.value
-> type(uint256).max` says that the sum overflows. On numbers that are not negative `/` and `%` are
-Solidity's, except that an expression never reverts: `a / 0` is 0 and `a % 0` is `a`, so a function
-that reverts on a zero divisor needs a `reverts_if` for it. A negative number, such as `a - b` can
-be, is divided rounding down (`-7 / 2` is `-4`), where Solidity's signed division rounds toward
-zero. A `bool` is true when it is not 0. Not in v0: revert data, events, several return values,
+> type(uint256).max` says that the sum overflows. `/` and `%` are Solidity's, also for a negative
+number, such as `a - b` can be: the quotient is rounded toward zero (`-7 / 2` is `-3`) and the
+remainder has the sign of the dividend (`-7 % 2` is `-1`). But an expression never reverts: `a / 0`
+is 0 and `a % 0` is `a`, so a function that reverts on a zero divisor needs a `reverts_if` for it.
+A `bool` is true when it is not 0. Not in v0: revert data, events, several return values,
 other mappings and calls. A specification names its contract (`spec Owner`) and specifies every
 function the contract's dispatcher selects, public getters included, exactly once; anything else is
 an error, so an empty specification is not met by every contract.
