@@ -8,9 +8,11 @@ import Ratsol.VC.Omega
 `lor_ofNat`), these are `x &&& c` and `a ||| b` on `Nat`, which `omega` cannot read. This file turns
 them into `/`, `%`, `*` and `+`:
 
-* `andMask`: `x &&& c` (or `c &&& x`) for a literal mask `c` that is one run of ones, from bit `o` to bit `o + w`
-  (`x / 2 ^ o % 2 ^ w * 2 ^ o`, lemma `and_run`), or that is all ones below `2 ^ 256` except one run
-  of zeros (the bits outside the run, lemma `and_hole`).
+* `andMask`: `x &&& c` (or `c &&& x`) for a literal mask `c` that is one run of ones, from bit `o`
+  to bit `o + w` (`x / 2 ^ o % 2 ^ w * 2 ^ o`, lemma `and_run`), or that is all ones below `2 ^ 256`
+  except one run of zeros (the bits outside the run, lemma `and_hole`). A mask with more runs of
+  whole bytes, such as the one that clears two fields with another between them, is split into its
+  lowest run and the rest (lemma `and_split`).
 * `orSep`: `a ||| b` as `a + b` when the bits of `a` are all at or above some bit `p` and `b < 2 ^ p`
   (lemma `or_sep`), and `(h + l) ||| b` as `h + (l ||| b)` when `h` is above `p` and both `l` and
   `b` are below (lemma `or_add_left`), with the operands in either order. The side conditions are proved by `vc_omega`, trying the
@@ -76,14 +78,21 @@ theorem and_hole (x o w n : Nat) :
       Nat.testBit_div_two_pow, Nat.sub_add_cancel (Nat.le_of_not_lt hj)]
     cases x.testBit j <;> simp
 
+/-- A mask of two parts, one above bit `p` and one below it, keeps the bits of each. -/
+theorem and_split (x hi lo p : Nat) (hhi : hi % 2 ^ p = 0) (hlo : lo < 2 ^ p) :
+    x &&& (hi + lo) = (x &&& hi) + (x &&& lo) := by
+  rw [← or_sep hi lo p hhi hlo, Nat.and_or_distrib_left]
+  refine or_sep _ _ p ?_ (Nat.and_lt_two_pow x hlo)
+  rw [Nat.and_mod_two_pow, hhi, Nat.and_zero]
+
 /-- `or` into the low part of a sum whose high part is above bit `p`. -/
 theorem or_add_left (h l b p : Nat) (hh : h % 2 ^ p = 0) (hl : l < 2 ^ p) (hb : b < 2 ^ p) :
     (h + l) ||| b = h + (l ||| b) := by
   have hlb : l ||| b < 2 ^ p := Nat.or_lt_two_pow hl hb
   rw [← or_sep h (l ||| b) p hh hlb, ← or_sep h l p hh hl, Nat.or_assoc]
 
-/-- `x &&& c` (or `c &&& x`) for a literal `c` that is one run of ones, or all ones below `2 ^ 256`
-    except one run of zeros. -/
+/-- `x &&& c` (or `c &&& x`) for a literal `c`: one run of ones, all ones below `2 ^ 256` except one
+    run of zeros, or several runs of whole bytes, split until each part is one of these. -/
 simproc_decl andMask ((_ : Nat) &&& _) := fun e => do
   let_expr HAnd.hAnd _ _ _ _ a b := e | return .continue
   -- the mask on either side: `x &&& c`, or `c &&& x` through `Nat.and_comm`
@@ -110,6 +119,19 @@ simproc_decl andMask ((_ : Nat) &&& _) := fun e => do
       ← mkAppM ``HMod.hMod #[x, mkNatLit (2 ^ o)]]
     let pf := mkApp4 (mkConst ``and_hole) x (mkNatLit o) (mkNatLit (ow - o)) (mkNatLit 256)
     return .visit { expr := rhs, proof? := some (← comm? pf) }
+  else if rs.size > 1 && rs.all (fun (o, w) => o % 8 = 0 && w % 8 = 0) then
+    let p := rs[0]!.1 + rs[0]!.2
+    let lo := cv % 2 ^ p
+    let hi := cv - lo
+    let part (c : Nat) : MetaM Expr := mkAppM ``HAnd.hAnd #[x, mkNatLit c]
+    let hhi ← mkDecideProof
+      (← mkEq (← mkAppM ``HMod.hMod #[mkNatLit hi, ← mkAppM ``HPow.hPow #[mkNatLit 2, mkNatLit p]])
+        (mkNatLit 0))
+    let hlo ← mkDecideProof
+      (← mkAppM ``LT.lt #[mkNatLit lo, ← mkAppM ``HPow.hPow #[mkNatLit 2, mkNatLit p]])
+    let pf := mkApp6 (mkConst ``and_split) x (mkNatLit hi) (mkNatLit lo) (mkNatLit p) hhi hlo
+    return .visit { expr := ← mkAppM ``HAdd.hAdd #[← part hi, ← part lo],
+                    proof? := some (← comm? pf) }
   else return .continue
 
 /-- The exponents of the literal powers of two (above 1) in `e`. -/

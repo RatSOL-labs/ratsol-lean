@@ -36,6 +36,19 @@ example (x : Nat) (hx : x < 2 ^ 256) :
   simp only [Nat.reducePow, Nat.reduceMul, Nat.reduceSub, andMask]
   vc_omega
 
+-- a mask that clears bytes 0 to 7 and 9 to 12 and keeps the byte between them: two runs of ones
+example (x : Nat) (hx : x < 2 ^ 256) :
+    x &&& 2 ^ 256 - 2 ^ 104 + 255 * 2 ^ 64 = x / 2 ^ 104 * 2 ^ 104 + x / 2 ^ 64 % 2 ^ 8 * 2 ^ 64 := by
+  simp only [Nat.reducePow, Nat.reduceMul, Nat.reduceSub, Nat.reduceAdd, andMask]
+  vc_omega
+
+-- and one with two holes, on the left: three runs
+example (x : Nat) (hx : x < 2 ^ 256) :
+    (2 ^ 256 - 2 ^ 104 + 255 * 2 ^ 64 + 255) &&& x
+      = x / 2 ^ 104 * 2 ^ 104 + x / 2 ^ 64 % 2 ^ 8 * 2 ^ 64 + x % 2 ^ 8 := by
+  simp only [Nat.reducePow, Nat.reduceMul, Nat.reduceSub, Nat.reduceAdd, andMask]
+  vc_omega
+
 -- `and(shl(160, b), shl(160, 255))`: the `frozen` byte, in place
 example (b : Nat) (hb : b < 256) : (b * 2 ^ 160) &&& (255 * 2 ^ 160) = b * 2 ^ 160 := by
   simp only [Nat.reducePow, Nat.reduceMul, andMask]
@@ -61,7 +74,7 @@ example (x : Nat) (hx : x < 2 ^ 256) :
   simp only [Nat.reducePow, Nat.reduceMul, Nat.reduceSub, andMask]
   vc_omega
 
--- not a run, nor a hole below `2 ^ 256`: left as it is
+-- not a run, nor a hole below `2 ^ 256`, nor runs of whole bytes: left as it is
 example (x : Nat) (h : x &&& 5 = 1) : x &&& 5 = 1 := by
   fail_if_success simp only [andMask] at h
   exact h
