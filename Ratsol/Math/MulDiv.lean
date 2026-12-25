@@ -13,6 +13,9 @@ it is right; `Ratsol.Yul.MulDiv` connects the steps to the Yul `solc` emits. Wit
 3. `land_neg`: `d & -d` is the largest power of two `2 ^ k` that divides `d = 2 ^ k * o`, `o` odd.
 4. `shift_in`: dividing the exact 512-bit number `high * B + low` by `2 ^ k` modulo `B`, from its
    two words.
+5. `seed_inverse` and `newton`: `(3 * o) xor 2` is an inverse of `o` modulo `2 ^ 4`, and each step
+   `i * (2 - o * i)` doubles the number of correct bits, so six steps give an inverse modulo `B`.
+6. `exact_div`: an exact quotient below `B` is the product with that inverse modulo `B`.
 -/
 
 namespace Ratsol.Math
@@ -119,5 +122,79 @@ theorem shift_in {k h l : Nat} (hk : k < 256) (hl : l < 2 ^ 256) :
       ring
     rw [this, Nat.add_mul_mod_self_left, Nat.mod_eq_of_lt hb]
   rw [e1, e2, e3, Nat.or_comm, Nat.two_pow_add_eq_or_of_lt hlt]
+
+/-- `(3 * o) xor 2` is an inverse of an odd `o` modulo `2 ^ 4`. -/
+theorem seed_inverse {o : Nat} (ho : o % 2 = 1) :
+    o * ((3 * o % 2 ^ 256) ^^^ 2) % 2 ^ 4 = 1 := by
+  have h : ((3 * o % 2 ^ 256) ^^^ 2) % 2 ^ 4 = (3 * (o % 2 ^ 4) % 2 ^ 4) ^^^ 2 := by
+    rw [Nat.xor_mod_two_pow, Nat.mod_mod_of_dvd _ (by decide : 2 ^ 4 ∣ 2 ^ 256)]
+    congr 1
+    omega
+  rw [Nat.mul_mod, h]
+  have hr : o % 2 ^ 4 < 16 := Nat.mod_lt _ (by decide)
+  have hr2 : o % 2 ^ 4 % 2 = 1 := by omega
+  generalize o % 2 ^ 4 = r at hr hr2
+  revert r
+  decide
+
+/-- One step of the word iteration `i * (2 - o * i)`, with every operation modulo `2 ^ 256`. -/
+def newtonStep (o i : Nat) : Nat := i * ((2 + (2 ^ 256 - o * i % 2 ^ 256)) % 2 ^ 256) % 2 ^ 256
+
+/-- A step doubles the number of correct bits of an inverse. -/
+theorem newton {o i n : Nat} (hn : 2 * n ≤ 256) (h : o * i % 2 ^ n = 1 % 2 ^ n) :
+    o * newtonStep o i % 2 ^ (2 * n) = 1 % 2 ^ (2 * n) := by
+  obtain ⟨t, ht⟩ : ∃ t : Int, (newtonStep o i : Int) = i * (2 - o * i) + 2 ^ 256 * t := by
+    have ha : o * i % 2 ^ 256 ≤ 2 ^ 256 := Nat.le_of_lt (Nat.mod_lt _ (by decide))
+    have h1 := Nat.div_add_mod (o * i) (2 ^ 256)
+    have h2 := Nat.div_add_mod (2 + (2 ^ 256 - o * i % 2 ^ 256)) (2 ^ 256)
+    have h3 := Nat.div_add_mod (i * ((2 + (2 ^ 256 - o * i % 2 ^ 256)) % 2 ^ 256)) (2 ^ 256)
+    change _ + newtonStep o i = _ at h3
+    generalize (2 + (2 ^ 256 - o * i % 2 ^ 256)) % 2 ^ 256 = s at h2 h3
+    generalize (2 + (2 ^ 256 - o * i % 2 ^ 256)) / 2 ^ 256 = q2 at h2
+    generalize i * s / 2 ^ 256 = q3 at h3
+    generalize o * i % 2 ^ 256 = a at ha h1 h2
+    generalize hq : o * i / 2 ^ 256 = q1 at h1
+    refine ⟨i * q1 + i - i * q2 - q3, ?_⟩
+    zify [ha] at h1 h2 h3
+    rw [eq_sub_of_add_eq' h3, eq_sub_of_add_eq' h2, eq_sub_of_add_eq' h1]
+    ring
+  obtain ⟨c, hc⟩ : ∃ c : Int, 1 - (o : Int) * i = 2 ^ n * c := by
+    have : ((2 ^ n : Nat) : Int) ∣ 1 - ((o * i : Nat) : Int) := by
+      apply Int.dvd_of_emod_eq_zero
+      rw [Int.sub_emod, ← Int.natCast_emod, h, ← Nat.cast_one, ← Int.natCast_emod, sub_self,
+        Int.zero_emod]
+    obtain ⟨c, hc⟩ := this
+    exact ⟨c, by push_cast at hc; exact hc⟩
+  have hB : (2 : Int) ^ 256 = 2 ^ (2 * n) * 2 ^ (256 - 2 * n) := by
+    rw [← pow_add]; congr 1; omega
+  have h3 : (1 : Int) - ((o * newtonStep o i : Nat) : Int)
+      = ((2 ^ (2 * n) : Nat) : Int) * (c * c - 2 ^ (256 - 2 * n) * (o * t)) := by
+    have hsq : (1 : Int) - o * (i * (2 - o * i)) = (1 - o * i) * (1 - o * i) := by ring
+    have hp : (2 : Int) ^ (2 * n) = 2 ^ n * 2 ^ n := by rw [two_mul, pow_add]
+    push_cast
+    rw [ht, mul_add, ← sub_sub, hsq, hc, hB, hp]
+    ring
+  have h4 : ((o * newtonStep o i : Nat) : Int) % ((2 ^ (2 * n) : Nat) : Int)
+      = ((1 : Nat) : Int) % ((2 ^ (2 * n) : Nat) : Int) :=
+    Int.emod_eq_emod_iff_emod_sub_eq_zero.2 (Int.emod_eq_zero_of_dvd
+      ((dvd_sub_comm).1 ⟨_, h3⟩))
+  exact_mod_cast h4
+
+/-- The word inverse `mulDiv` computes: the seed, then six steps. -/
+def inverse (o : Nat) : Nat :=
+  newtonStep o (newtonStep o (newtonStep o (newtonStep o (newtonStep o (newtonStep o
+    ((3 * o % 2 ^ 256) ^^^ 2))))))
+
+/-- `inverse o` is the inverse of an odd `o` modulo `2 ^ 256`. -/
+theorem inverse_eq {o : Nat} (ho : o % 2 = 1) : o * inverse o % 2 ^ 256 = 1 :=
+  newton (n := 128) (by decide) <| newton (n := 64) (by decide) <| newton (n := 32) (by decide) <|
+    newton (n := 16) (by decide) <| newton (n := 8) (by decide) <| newton (n := 4) (by decide) <|
+    seed_inverse ho
+
+/-- An exact quotient `q = q * o / o` below `2 ^ 256`, as the product with the inverse of `o`. -/
+theorem exact_div {q o i : Nat} (hq : q < 2 ^ 256) (hi : o * i % 2 ^ 256 = 1) :
+    q * o % 2 ^ 256 * i % 2 ^ 256 = q := by
+  rw [Nat.mod_mul_mod, Nat.mul_assoc, Nat.mul_mod, hi, Nat.mul_one, Nat.mod_mod,
+    Nat.mod_eq_of_lt hq]
 
 end Ratsol.Math
