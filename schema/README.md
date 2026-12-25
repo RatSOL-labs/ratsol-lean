@@ -77,7 +77,7 @@ For a specification with an invariant, the theorem above says that every functio
 | `status` | Meaning |
 |---|---|
 | `proved` | Lean proved the statement |
-| `open` | It is not proved: `open` lists each part of the statement with goals left open, as for a function, and `error` gives the error the proof stopped with, if it stopped with one. A constructor with parameters is such an error for now |
+| `open` | It is not proved: `open` lists each part of the statement with goals left open, as for a function, and `error` gives the error the proof stopped with, if it stopped with one. |
 | `notTried` | A constructor parameter has a type outside the supported subset, such as a `string`, so there is no statement; `error` says which |
 
 `deployment` is `null` if the specification has no invariant, or if Lean stopped before it got to the proof. No counterexample is looked for: a constructor that breaks the invariant gives `UNKNOWN`. The field was added to version 1 later, so a result written before does not have it.
