@@ -14,6 +14,7 @@ Everything that decides *what is proved* lives in Lean, so that every `PROVED` r
 |---|---|
 | `Ratsol/Yul/` | Parser from `solc`'s Yul text to a Lean AST, and the bridge to the Yul/EVM semantics ([RatSOL-labs/EVMYulLean](https://github.com/RatSOL-labs/EVMYulLean), a pinned fork of Nethermind's [EVMYulLean](https://github.com/NethermindEth/EVMYulLean) taken from Apache-2.0 commit `047f630`, pinned at tag `ratsol-v0.6`: ported to Lean v4.37.1, with zero padding the Lean kernel can evaluate, the semantics fixes listed in `lakefile.lean`, the revert data of Yul `revert` kept in the outcome, and the bytes and data objects of the code being run, which creation code reads) |
 | `Ratsol/Abi/` | ABI encoding for the supported subset (function selectors, static argument encoding), cross-checked against `solc` |
+| `Ratsol/Math/` | Facts about numbers behind library functions such as `mulDiv` |
 | `Ratsol/Layout/` | Solidity storage layout rules, cross-checked against `solc`'s storage layout, and per-compilation getter lemmas |
 | `Ratsol/Solc/` | Reading `solc`'s standard JSON output, and the cross-check of Lean's layout and selectors against it |
 | `Ratsol/Spec/` | Translation of the specification language into Lean theorem statements |
@@ -40,6 +41,7 @@ lake exe rangeScenarios     # runs the Range example's concrete scenarios
 ./difftest/run.sh           # differential test against the EVM (also needs Foundry and solc 0.8.39)
 python3 scripts/check_yul.py ../ratsol-examples  # checks the Yul snapshots against solc (needs Foundry)
 python3 scripts/check_solc_json.py ../ratsol-examples  # checks the solc JSON snapshots (needs Foundry and solc 0.8.39)
+python3 scripts/check_mul_div_yul.py <openzeppelin-contracts>  # checks the mulDiv snapshots (needs OpenZeppelin Contracts 5.7.0 and solc 0.8.39)
 lake exe crossCheck         # compares Lean's storage layout and selectors with the solc JSON snapshots
 lake exe specCheck          # checks each example's specification and prints its SHA-256
 python3 scripts/check_specs.py ../ratsol-examples  # checks the specification snapshots and their hashes
@@ -64,6 +66,7 @@ A result counts as `PROVED` only if the theorem depends on Lean's standard axiom
 | `Ratsol/Yul/StepLemmas.lean` | One `rfl` lemma per supported opcode, unfolding EVMYulLean's `step` |
 | `Ratsol/Yul/UInt256.lean` | `simp` lemmas that evaluate `UInt256` operations on literals (comparisons, shifts, bitwise including `xor` and `byte`, `add`, `sub`, `mul`, `div`, `mod`, `exp`, `addmod`, `mulmod`, signed less-than), and small facts about words (`ofNat_toNat`, `toNat_lt`, `exists_ofNat`) |
 | `Ratsol/Abi/Panic.lean` | `panicData code`, the ABI encoding of the error `Panic(uint256)` that `solc`'s checks revert with (code `0x11` for arithmetic, `0x01` for `assert`), and `panic_H_return`: after `solc`'s panic writes (`mstore(0, shl(224, 0x4e487b71))`, `mstore(4, code)`), `revert(0, 0x24)` returns exactly `panicData code`, whatever memory held before |
+| `Ratsol/Abi/PanicLibrary.lean` | `panicLibrary_H_return`: OpenZeppelin's `Panic.panic(code)` writes its error differently from `solc` and reverts with the same `panicData code`; the code `0x12` for a division by zero |
 | `Ratsol/Abi/Error.lean` | `errorData msg`, the ABI encoding of the error `Error(string)` that `require` with a message reverts with (messages of at most 32 bytes), and `error_H_return`: after `solc`'s four writes from the free memory pointer, `revert(memPtr, 100)` returns the selector, the offset, the length and the message, whatever memory held before |
 | `Ratsol/Abi/Types.lean` | `SolType`, the Solidity types of the supported subset (`uintN`, `address`, `bool`, mappings with a value-type key), with the name `solc` prints for each and its size in storage |
 | `Ratsol/Abi/Selector.lean` | A function's canonical signature (`signature`), the parameters of a public variable's getter (`getterParams`), and `selector`, the first 4 bytes of keccak256 of a signature, computed by native code |
@@ -71,6 +74,7 @@ A result counts as `PROVED` only if the theorem depends on Lean's standard axiom
 | `Ratsol/Yul/Storage.lean` | `Std.TransCmp` for the storage and account map comparators, so `simp` can read a slot back after `sstore` on symbolic storage; reading the same slot or any other slot after `sstore` of 0 (which erases the slot); `sstore` keeps the account's code, so Yul functions are still found after a write |
 | `Ratsol/Yul/Memory.lean` | The return data of `mstore` followed by `return`: a word written to memory reads back as the same word. The bytes `keccak256(0, 64)` hashes after `mstore(0, k)` and `mstore(32, p)`, the way `solc` computes a mapping slot. The bytes of any memory after `mstore(p, v)` at any offset (`mstore_toList`). `mload(64)` reads back the free memory pointer every call sets first, also after slot computations (`lookupMemory_word2`). Several writes from one offset (`mstore_toList_split`). Memory after `mstore(64, 128)`, as every call starts (`free_pointer_memory`) |
 | `Ratsol/Yul/Checked.lean` | Checked arithmetic: `solc`'s panic block as statements (`panicBlock`), and what running it does (`exec_panicStores`, `exec_panicBlock`) |
+| `Ratsol/Math/MulDiv.lean`, `Ratsol/Yul/MulDiv.lean` | OpenZeppelin's `mulDiv`: the arithmetic behind it on natural numbers, and `call_mulDiv`, what a call of the function `solc` compiles it to does (see below) |
 | `Ratsol/Layout/Mapping.lean` | `mappingSlot p k`, the slot of `m[k]` for a mapping at slot `p`, and `MappingSlotsInjective`, the collision freedom of keccak256 that proofs about mappings take as a hypothesis (see "Assumption: keccak256" below), and what it gives for address keys: different addresses have different slots (`addr_ne`), none of them a static slot (`ne_static`) |
 | `Ratsol/Layout/Packed.lean` | Packed storage: `Field`, a state variable's slot, byte offset and size as `solc`'s `storageLayout` gives them; `bits` and `setBits`, which read and write a range of bits of a slot word; reading a field after writing it gives the value written (`get_set_self`), and writing a field leaves every field of the slot that does not overlap it (`get_set_of_disjoint`) |
 | `Ratsol/Layout/Storage.lean` | `layout`: Solidity's rule placing state variables in storage (declaration order, packing, a slot of its own for each mapping), and its properties: no two variables share a byte (`layout_pairwise_disjoint`), each fits in its slot (`layout_fits`), no variable shares a mapping's slot (`layout_mapping_alone`) |
@@ -154,6 +158,7 @@ A result counts as `PROVED` only if the theorem depends on Lean's standard axiom
 | `test/RatsolTest/Range/Code.lean`, `Scenarios.lean` | Runtime Yul of the Range example (packed storage) and its mutant, its creation code, and thirteen concrete scenarios (one of them deploys the contract), the same as the Foundry tests in `ratsol-examples` |
 | `test/RatsolTest/Range/Fields.lean` | Range's four packed fields, proved equal to what `layout` gives its declarations (`fields_layout`), and `word`, a slot's word as a number |
 | `test/RatsolTest/Range/Include.lean`, `SetFrozen.lean`, `Getters.lean`, `Calldata.lean` | Proofs about Range's whole runtime dispatcher (see below) |
+| `test/RatsolTest/MulDiv/Code.lean` | Three contracts that use `mulDiv` (their sources and snapshots are next to it): `call_mulDiv` applied to two of them, and a check that the third has another definition |
 | `test/RatsolTest/*/Spec.lean` | Each example's specification (a snapshot, `<Example>.spec`), its translation checked by the kernel against statements written out in the file, and the proof that each mutant does not meet it (the proof that the contract does is in `VC.lean`) (see "Specifications") |
 | `test/RatsolTest/Spec/` | Tests of the specification language, from SHA-256 to translation, and `lake exe specCheck` (`Main.lean`); `deployment` run on three examples' snapshots, and `DeploymentEstablishes` proved or refuted for small creation codes |
 | `test/RatsolTest/Verify/` | Tests of `ratsol-core`'s steps: the JSON of a result, the stops of `prepare` before hashing, the interface as printed in the generated file, and the status from Lean's messages; the reading of a solver's answer into a call, and the counterexample a confirmed call becomes |
@@ -161,7 +166,8 @@ A result counts as `PROVED` only if the theorem depends on Lean's standard axiom
 | `test/RatsolTest/Diff/` | The EVMYulLean side of the differential test: Yul programs with their source text (`<yul ... >`), and `lake exe yulDiff` |
 | `difftest/` | The EVM side of the differential test (see below) |
 | `test/RatsolTest/Parser/` | Tests of each stage of the parser, and the check that it agrees with EVMYulLean's notation on the 49 differential test programs |
-| `scripts/check_yul.py` | Checks that the snapshots of `solc`'s output (`test/RatsolTest/*/*.yul`) are current, byte for byte, against `forge inspect` in `ratsol-examples`; `--update` rewrites them |
+| `scripts/check_yul.py` | Checks that the examples' snapshots of `solc`'s output (`test/RatsolTest/*/*.yul`, except `MulDiv/`) are current, byte for byte, against `forge inspect` in `ratsol-examples`; `--update` rewrites them |
+| `scripts/check_mul_div_yul.py` | The same for the snapshots in `test/RatsolTest/MulDiv/`, compiled by `solc` with a checkout of OpenZeppelin Contracts 5.7.0 |
 | `scripts/check_specs.py` | Checks that the specification snapshots (`test/RatsolTest/*/*.spec`) are the files in `ratsol-examples/spec/`, byte for byte, and that the hash Lean computes for each is the SHA-256 that Python computes; `--update` rewrites them |
 | `scripts/check_solc_json.py` | The same for the snapshots of `solc`'s standard JSON output (`test/RatsolTest/*/*.json`: AST, `storageLayout`, `methodIdentifiers`, creation and runtime bytecode), compiled with the input `forge inspect ... standardJson` gives; it also checks that the `irOptimized` of the same compilation is the Yul snapshot, byte for byte |
 
@@ -285,6 +291,20 @@ The theorems above were first proved by hand: each proof ran `yul_exec` with the
 | Total | 76.8 s | 275.8 s | 3118 | 1915 |
 
 The proofs are shorter but slower to check. Most of the extra time is in three files, whose theorems follow `add`, `transfer` and `include` to their end: `Add.lean` (from 13.1 s to 90.6 s), `Transfer.lean` (17.0 s to 83.3 s) and `Include.lean` (5.1 s to 46.5 s). Where the time goes inside `vc_prove` has not been measured yet. A hand-written proof passed `yul_exec` only the lemmas its path needed and named the facts that close each goal, while `vc_prove` uses the same set of lemmas on every path and finds the closing facts itself, so it is expected to be slower.
+
+### `mulDiv`: a 512-bit product divided by a word
+
+OpenZeppelin's `Math.mulDiv(x, y, d)` computes `⌊x * y / d⌋` although `x * y` can need 512 bits. `call_mulDiv` (`Ratsol/Yul/MulDiv.lean`) proves what the Yul function `solc` compiles it to does, for all words `x`, `y` and `d` from any storage, memory and variables, with fuel at least 50 (a specification's call runs with 100):
+
+- `d = 0`: it reverts with `Panic(0x12)`;
+- `⌊x * y / d⌋` does not fit in 256 bits: it reverts with `Panic(0x11)`;
+- otherwise it returns `⌊x * y / d⌋` and changes nothing.
+
+Symbolic execution on arbitrary words gives the result as a word expression, and `Ratsol/Math/MulDiv.lean` proves on natural numbers that its value is the quotient: the high word of the product from its residues modulo `2 ^ 256` and `2 ^ 256 - 1`, the power of two in `d` as `d & -d`, and the inverse of the odd part by six Newton steps.
+
+The theorem is about a function definition, not a name. It applies to a contract when the kernel checks that the contract's function table holds that definition, which `test/RatsolTest/MulDiv/Code.lean` does for two contracts compiled by `solc` 0.8.39 with OpenZeppelin Contracts 5.7.0, one for each form the theorem covers: with the check for a zero divisor inlined (`MulDivOnce`), and with a call of `wrapping_div_uint256` (`MulDivTwice`).
+
+Limits: this is a theorem about calls of the function, and `vc_meets` does not use it yet. When every caller passes the same constant divisor, `solc` specializes the function to another definition, which is not covered (`MulDivConstant`, checked to differ from both forms). Other versions or settings of `solc`, and other versions of OpenZeppelin, can also give another definition; the kernel check then fails, and the theorem does not apply.
 
 ### Assumption: keccak256
 
@@ -499,7 +519,7 @@ theorem ownerCode_read : readRuntime ownerYul = .ok ownerCode := by kernel_rfl
 
 The theorem is checked by the kernel evaluating the parser on the snapshot, so neither the `yul_runtime%` elaborator nor compiled code is trusted for it. Kernel time grows faster than the text: 1–2 s for each example (2–4 KB), 5 s for a 10 KB `irOptimized` output, and 66 s for a 35 KB unoptimized output with 110 functions. What stays trusted is the parser and the lowering themselves, as definitions. They are cross-checked in two ways: the round trip above covers the parser, and the lowering is compared with EVMYulLean's notation, an independent translation from text to AST, on the six example contracts (their old hand-pasted code, removed now, was equal to the parser's result) and on all 49 differential test programs, which cover loops, `break`, `continue`, `leave` and functions with several return values (`test/RatsolTest/Parser/DiffPrograms.lean`).
 
-Snapshots (`test/RatsolTest/*/*.yul`) are compared with `solc`'s current output by `scripts/check_yul.py`, which is not part of `lake build`. Lake does not see files read with `include_str`, so `lakefile.lean` declares the snapshots as an input of the test library: changing one rebuilds the tests.
+Snapshots (`test/RatsolTest/*/*.yul`) are compared with `solc`'s current output by `scripts/check_yul.py` (those in `MulDiv/` by `scripts/check_mul_div_yul.py`), which are not part of `lake build`. Lake does not see files read with `include_str`, so `lakefile.lean` declares the snapshots as an input of the test library: changing one rebuilds the tests.
 
 ## Creation code and deployment
 
