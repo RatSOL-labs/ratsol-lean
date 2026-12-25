@@ -87,6 +87,44 @@ def balances : Json := mappingName (typeName "address") (typeName "uint256") "ma
 -- Rejected: a contract that is not there.
 #guard (readDeclarations (ast []) "D").toOption.isNone
 
+/-! ## The constructor's parameters -/
+
+def constructor (params : List Json) : Json :=
+  function "" params (kind := "constructor") (visibility := "public")
+
+def constructorParams (members : List Json) : Except String (List SolType) :=
+  readConstructorParams (ast members) "C"
+
+/-- The error message, if reading the constructor's parameters fails. -/
+def constructorError? (members : List Json) : Option String :=
+  match constructorParams members with
+  | .ok _ => none
+  | .error e => some e
+
+-- In order; the other members do not count, and no constructor is no parameter.
+#guard (constructorParams [var "x" (typeName "uint256"), function "f" [typeName "bool"],
+  constructor [typeName "uint128", typeName "address", typeName "bool"]]).toOption
+    == some [uint 128, address, bool]
+#guard (constructorParams [constructor []]).toOption == some []
+#guard (constructorParams [function "f" [typeName "bool"], function "" [] (kind := "receive")]).toOption
+  == some []
+
+-- Rejected, with the type: parameters outside the subset.
+#guard constructorError? [constructor [typeName "uint256", typeName "string"]]
+  == some "constructor: type `string` is outside the supported subset"
+#guard constructorError? [constructor [json% {nodeType: "ArrayTypeName",
+  typeDescriptions: {typeString: "uint256[]"}}]]
+  == some "constructor: type `uint256[]` is outside the supported subset"
+#guard constructorError? [constructor [json% {nodeType: "UserDefinedTypeName",
+  typeDescriptions: {typeString: "contract Token"}}]]
+  == some "constructor: type `contract Token` is outside the supported subset"
+#guard constructorError? [constructor [balances]]
+  == some "constructor: only value-type parameters are in the supported subset"
+-- Such a constructor does not stop the rest of the contract from being read.
+#guard (error? [constructor [typeName "string"]]).isNone
+
+#guard (readConstructorParams (ast []) "D").toOption.isNone
+
 -- `solc`'s output for a contract without state variables.
 #guard match readReported (json% {storageLayout: {storage: [], types: null},
     evm: {methodIdentifiers: {"f()": "26121ff0"}}}) with

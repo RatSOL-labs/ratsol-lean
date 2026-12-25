@@ -121,6 +121,14 @@ partial def typeOfTypeName (j : Json) : Except String SolType := do
     | _ => throw outside
   if t.WellFormed then pure t else throw outside
 
+/-- The parameters' types of a function or constructor definition; they must be value types. -/
+def readParams (n : Json) : Except String (List SolType) := do
+  let params ← (← getArr (← n.getObjVal? "parameters") "parameters").mapM fun p => do
+    typeOfTypeName (← p.getObjVal? "typeName")
+  unless params.all (decide ·.IsValue) do
+    throw "only value-type parameters are in the supported subset"
+  return params
+
 /-- What one member of a contract adds to its declarations. -/
 def readMember (decls : Declarations) (n : Json) : Except String Declarations := do
   match ← getStr n "nodeType" with
@@ -139,11 +147,7 @@ def readMember (decls : Declarations) (n : Json) : Except String Declarations :=
     if kind == "function" && (visibility == "external" || visibility == "public") then
       let name ← getStr n "name"
       withContext s!"function `{name}`" do
-        let params ← (← getArr (← n.getObjVal? "parameters") "parameters").mapM fun p => do
-          typeOfTypeName (← p.getObjVal? "typeName")
-        unless params.all (decide ·.IsValue) do
-          throw "only value-type parameters are in the supported subset"
-        return { decls with functions := decls.functions ++ [⟨name, params⟩] }
+        return { decls with functions := decls.functions ++ [⟨name, ← readParams n⟩] }
     else
       -- Constructors, `receive`, `fallback`, internal and private functions have no selector.
       return decls
@@ -152,14 +156,18 @@ def readMember (decls : Declarations) (n : Json) : Except String Declarations :=
     -- definition does neither on its own; a variable or parameter of such a type is rejected above.
     return decls
 
-/-- The declarations of contract `name` in the AST of a source. -/
-def readDeclarations (ast : Json) (name : String) : Except String Declarations := do
+/-- The definition of contract `name` in the AST of a source. -/
+def contractDefinition (ast : Json) (name : String) : Except String Json := do
   let defs ← (← getArr ast "nodes").filterM fun n => do
     if (← getStr n "nodeType") != "ContractDefinition" then return false
     return (← getStr n "name") == name
-  let c ← match defs with
-    | [c] => pure c
-    | _ => throw s!"expected one contract `{name}` in the AST, found {defs.length}"
+  match defs with
+  | [c] => return c
+  | _ => throw s!"expected one contract `{name}` in the AST, found {defs.length}"
+
+/-- The declarations of contract `name` in the AST of a source. -/
+def readDeclarations (ast : Json) (name : String) : Except String Declarations := do
+  let c ← contractDefinition ast name
   let kind ← getStr c "contractKind"
   unless kind == "contract" do throw s!"`{name}` is a {kind}, not a contract"
   unless (← getArr c "baseContracts").isEmpty do
@@ -169,6 +177,19 @@ def readDeclarations (ast : Json) (name : String) : Except String Declarations :
     unless spec.isNull do
       throw s!"`{name}` sets its storage base slot (`layout at`), which is outside the supported subset"
   (← getArr c "nodes").foldlM readMember ⟨[], []⟩
+
+/-- The types of the constructor's parameters, in order, for contract `name` in the AST of a source:
+none if the contract declares no constructor. An error if one is outside the supported subset.
+
+Base contracts are not looked at: `readDeclarations` rejects a contract that has any. -/
+def readConstructorParams (ast : Json) (name : String) : Except String (List SolType) := do
+  let ctors ← (← getArr (← contractDefinition ast name) "nodes").filterM fun n => do
+    if (← getStr n "nodeType") != "FunctionDefinition" then return false
+    return (← getStr n "kind") == "constructor"
+  match ctors with
+  | [] => return []
+  | [c] => withContext "constructor" (readParams c)
+  | _ => throw s!"expected at most one constructor of `{name}` in the AST, found {ctors.length}"
 
 /-! ## What `solc` reported -/
 
