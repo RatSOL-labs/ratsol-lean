@@ -99,10 +99,10 @@ def Term.value? (slots : Nat) (candidates : List Nat) (env : Env) : Term → Opt
     | some x, some y => some (x * y)
     | _, _ => none
   | .div a b => match a.value? slots candidates env, b.value? slots candidates env with
-    | some x, some y => some (x / y)
+    | some x, some y => some (x.tdiv y)
     | _, _ => none
   | .mod a b => match a.value? slots candidates env, b.value? slots candidates env with
-    | some x, some y => some (x % y)
+    | some x, some y => some (x.tmod y)
     | _, _ => none
   | .ite c a b => match c.truth? slots candidates env with
     | some true => a.value? slots candidates env

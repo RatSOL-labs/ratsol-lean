@@ -1,4 +1,5 @@
 import Ratsol.Spec.Lemmas
+import Ratsol.VC.Division
 import Ratsol.VC.Loop
 import Ratsol.VC.Smt
 
@@ -119,7 +120,8 @@ macro_rules | `(tactic| unfold_statement) => `(tactic|
     Ratsol.Spec.forallGhosts, Ratsol.Spec.andAlso, Ratsol.Spec.assuming, Ratsol.Spec.Formula.holds,
     Ratsol.Spec.Term.eval, Ratsol.Spec.Env.storage, Ratsol.Spec.Succeeds, Ratsol.Abi.SolType.bound,
     List.map, List.length_nil, List.length_cons, Nat.zero_add, Nat.reduceAdd, List.getD_cons_zero,
-    List.getD_cons_succ, Nat.cast_ofNat, Nat.cast_zero, Nat.cast_one])
+    List.getD_cons_succ, Nat.cast_ofNat, Nat.cast_zero, Nat.cast_one, Ratsol.VC.truncDiv,
+    Ratsol.VC.truncMod])
 
 /-- Gives the binders named `x` along the spine of `∀`s of `e`, in order, the names `names`: the
     statement binds every argument as `x` (`forallArgs`), the goal shows the parameters' names. -/
@@ -212,7 +214,8 @@ elab "establishes_goal" : tactic => do
     simp only [Ratsol.Spec.Checked.initStatement, Ratsol.Spec.forallArgs, Ratsol.Spec.Formula.holds,
       Ratsol.Spec.Term.eval, Ratsol.Spec.Env.storage, Ratsol.Abi.SolType.bound, List.map,
       List.getD_cons_zero, List.getD_cons_succ, Nat.cast_ofNat, Nat.cast_zero, Nat.cast_one,
-      Ratsol.Layout.Field.get, Ratsol.Layout.bits, Ratsol.Spec.cond_eq_if, Int.toNat_natCast]))
+      Ratsol.Layout.Field.get, Ratsol.Layout.bits, Ratsol.Spec.cond_eq_if, Int.toNat_natCast,
+      Ratsol.VC.truncDiv, Ratsol.VC.truncMod]))
 
 /-- The names the proof of a function's statement gives the call's parts. -/
 def reservedNames : List String :=

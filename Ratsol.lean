@@ -55,6 +55,7 @@ import Ratsol.VC.Bitwise
 import Ratsol.VC.Library
 import Ratsol.VC.MulDiv
 import Ratsol.VC.Sqrt
+import Ratsol.VC.Division
 import Ratsol.VC.Code
 import Ratsol.VC.Step
 import Ratsol.VC.Loop

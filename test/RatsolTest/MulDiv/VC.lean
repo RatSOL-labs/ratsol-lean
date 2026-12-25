@@ -74,6 +74,7 @@ def sharesSpec : String := "spec MulDivShares {
     reverts_if msg.value != 0;
     reverts_if shares == 0;
     ensures result == assets / shares;
+    ensures (0 - result) / 3 == 0 - result / 3 && (0 - result) % 3 == 0 - result % 3;
     ensures assets == old(assets) && shares == old(shares);
   }
   function assets() returns (uint256) { reverts_if msg.value != 0; ensures result == assets; }
