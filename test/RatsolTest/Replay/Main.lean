@@ -13,6 +13,8 @@ import RatsolTest.Range.Code
 import RatsolTest.Range.Interface
 import RatsolTest.Listing.Code
 import RatsolTest.Listing.Interface
+import RatsolTest.Position.Code
+import RatsolTest.Position.Interface
 
 /-!
 # `lake exe counterexampleReplays`
@@ -41,7 +43,7 @@ namespace RatsolTest.Replay.Main
 
 open EvmYul EvmYul.Yul.Ast Ratsol.Spec Ratsol.Replay
 open RatsolTest.Owner RatsolTest.Vault RatsolTest.Tally RatsolTest.Token RatsolTest.Range
-open RatsolTest.Listing
+open RatsolTest.Listing RatsolTest.Position
 
 def describeViolation : Violation → String
   | .notReverted => "violated: not reverted"
@@ -122,6 +124,7 @@ def main : IO UInt32 := do
   let token ← checked "Token" RatsolTest.Token.handWritten
   let range ← checked "Range" RatsolTest.Range.handWritten
   let listing ← checked "Listing" RatsolTest.Listing.handWritten
+  let position ← checked "Position" RatsolTest.Position.handWritten
   let withdrawals ← checkedText "Vault" (vaultWithGhosts true) RatsolTest.Vault.handWritten
   let withdrawalsNoUpdate ← checkedText "Vault" (vaultWithGhosts false)
     RatsolTest.Vault.handWritten
@@ -169,6 +172,11 @@ def main : IO UInt32 := do
   -- ListingWrongTag takes the tag from the terms: with terms 2 the tag becomes 0, not 1.
   let describeCx : Counterexample :=
     { caller := addr alice, value := .ofNat 0, args := [1, 2], storage := [(.slot 0, alice)] }
+  -- PositionBuggy ignores a loss: settle(-1) keeps the profit of 5. The keeper is in the upper bits of
+  -- slot 1, above the two `int24` fields, which are 0.
+  let settleCx : Counterexample :=
+    { caller := addr alice, value := .ofNat 0, args := [2 ^ 256 - 1],
+      storage := [(.slot 0, 5), (.slot 1, alice * 2 ^ 48)] }
   let cases : List Case := [
     ⟨"OwnerBuggy setOwner", ownerBuggyCode, owner, "setOwner(address)", ownerCx,
       "violated: not reverted"⟩,
@@ -201,6 +209,15 @@ def main : IO UInt32 := do
     -- an argument that is not a bytes4
     ⟨"Listing describe, dirty bytes4", listingCode, listing, "describe(bytes4,bytes32)",
       { describeCx with args := [2 ^ 32, 2] }, "not a call"⟩,
+    ⟨"PositionBuggy settle", positionBuggyCode, position, "settle(int256)", settleCx,
+      "violated: ensures fails"⟩,
+    ⟨"Position settle", positionCode, position, "settle(int256)", settleCx, "holds"⟩,
+    -- a negative tick, below the limit 0, and one less than `type(int24).min`
+    ⟨"Position moveTick, negative", positionCode, position, "moveTick(int24)",
+      { settleCx with args := [2 ^ 24 - 1] }, "holds"⟩,
+    ⟨"Position shift, underflow", positionCode, position, "shift(int24)",
+      { settleCx with args := [2 ^ 24 - 1], storage := [(.slot 1, alice * 2 ^ 48 + 2 ^ 23)] },
+      "holds"⟩,
     -- an argument that is not an address
     ⟨"OwnerBuggy setOwner, dirty address", ownerBuggyCode, owner, "setOwner(address)",
       { ownerCx with args := [2 ^ 160] }, "not a call"⟩,
@@ -274,6 +291,11 @@ def main : IO UInt32 := do
       model (.mk "" "v0" "v1" [some "v2"] [(.slot 0, "v3"), (.slot 1, "v4")] [] [] [])
         [("v0", 0), ("v1", 0), ("v2", 1), ("v3", (2 ^ 128 - 1) * 2 ^ 128), ("v4", 0)],
       "violated: ensures fails"⟩,
+    -- pnl is `type(int256).min` and delta is -1: the sum is no `int256`, and nothing reverts
+    ⟨"PositionBuggy settle, solver", positionBuggyCode, position, "settle(int256)",
+      model (.mk "" "v0" "v1" [some "v2"] [(.slot 0, "v3"), (.slot 1, "v4")] [] [] [])
+        [("v0", 0), ("v1", 0), ("v2", 2 ^ 256 - 1), ("v3", 2 ^ 255), ("v4", 0)],
+      "violated: not reverted"⟩,
     -- Vault without the update of `withdrawn`, against the correct contract: the model gives the
     -- ghost variables and the sum before the call, and `ensures` has a `forall` that cannot be
     -- decided, but the invariant is false after the call
