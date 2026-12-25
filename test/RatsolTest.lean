@@ -81,6 +81,7 @@ import RatsolTest.Range.VC
 import RatsolTest.VC.Meets
 import RatsolTest.VC.Establishes
 import RatsolTest.VC.Deployment
+import RatsolTest.VC.DeploymentSolver
 import RatsolTest.VC.Sum
 import RatsolTest.VC.Invariants
 import RatsolTest.VC.Solver

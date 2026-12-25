@@ -32,6 +32,9 @@ object, as `vc_meets` does for each function: `{"ratsol": "deployment", "status"
 gives the goals left open, by part of the statement, and `error` the error the proof stopped with,
 or `null`.
 
+With lean-smt imported (by `Ratsol.VC.Solver`), the proof runs with the default simp set of a file
+without it, as the steps of `vc_meets` do (`withoutSmtSimpSet`). The solver itself is not tried.
+
 A constructor with parameters is an error: its arguments are read from memory that `codecopy` fills
 from the code's bytes, which `vc_loop` does not follow.
 -/
@@ -252,11 +255,8 @@ private def deploymentJson (opens : List (String × List MVarId)) (error : Optio
     ("status", if opens.isEmpty && error.isNone then "proved" else "open"),
     ("open", Json.arr halves.toArray), ("error", (error.map Json.str).getD Json.null)]
 
-/-- Proves `DeploymentEstablishes interface [] yul creation runtime text` by symbolic execution of
-    the creation code (see the module docstring). If goals are left open, fails and shows them, with
-    the part of the statement they belong to. If the proof runs out of heartbeats, that is logged as
-    an error rather than thrown, as `vc_meets` does. -/
-elab "vc_deployment" : tactic => do
+/-- The steps of `vc_deployment`. -/
+private def vcDeploymentCore : TacticM Unit := do
   let g :: rest ← getGoals | throwError "no goals to be proved"
   let s ← saveState
   let report (opens : List (String × List MVarId)) (error : Option String) : TacticM Unit := do
@@ -278,5 +278,20 @@ elab "vc_deployment" : tactic => do
     report opens none
     unless opens.isEmpty do throwError openDeploymentReport opens
   setGoals rest
+
+/-- Proves `DeploymentEstablishes interface [] yul creation runtime text` by symbolic execution of
+    the creation code (see the module docstring). If goals are left open, fails and shows them, with
+    the part of the statement they belong to. If the proof runs out of heartbeats, that is logged as
+    an error rather than thrown, as `vc_meets` does. Importing the solver does not change the steps:
+    they run with the default simp set of a file without lean-smt. -/
+elab "vc_deployment" : tactic => do
+  let some sets ← withoutSmtSimpSet | vcDeploymentCore
+  -- as in `vc_meets`: a declaration elaborated in parallel cannot change the default simp set
+  if (← getEnv).asyncPrefix?.isSome then
+    throwError "vc_deployment: with lean-smt imported (Ratsol.VC.Solver), the proof must not be \
+      elaborated in parallel, so that its steps run without lean-smt's simp lemmas: put \
+      `set_option Elab.async false in` before the declaration"
+  setSimpSet sets.steps
+  try vcDeploymentCore finally setSimpSet sets.full
 
 end Ratsol.VC
