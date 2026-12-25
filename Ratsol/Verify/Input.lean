@@ -92,9 +92,19 @@ def checkPinned (r : Result) (c : Compiler) : Except Result Unit := do
     stop r .error s!"the contract was compiled for the EVM version {c.evmVersion}; ratsol verify \
       supports only {pinned.evmVersion}, the version its semantics models"
 
-/-- Reads `solc`'s output `outText` for contract `name` and the specification `spec`. -/
-def prepare (outText : String) (name : String) (spec : String) : Except Result Prepared := do
-  let r := initial spec
+/-- Contract `name` in `solc`'s output, compiled by the pinned compiler. -/
+structure Compiled where
+  /-- `solc`'s whole output. -/
+  out : Json
+  source : String
+  name : String
+  /-- The contract's entry in the output. -/
+  entry : Json
+  compiler : Compiler
+
+/-- Steps 1 and 2: finds contract `name` in `solc`'s output `outText` and checks its compiler.
+    Returns it with `r` and what it learned. -/
+def readCompiled (r : Result) (outText name : String) : Except Result (Result × Compiled) := do
   let out ← orStop r .error "solc's output is not JSON" (Json.parse outText)
   let errors := compileErrors out
   unless errors.isEmpty do stop r .error s!"solc reported errors:\n{"\n".intercalate errors}"
@@ -106,23 +116,33 @@ def prepare (outText : String) (name : String) (spec : String) : Except Result P
   checkPinned r compiler
   if refersToLibrary entry then
     stop r .unsupported "the contract uses a library, which is outside the supported subset"
-  let artifacts ← orStop r .error "solc's output" (readArtifacts entry)
-  let r := { r with hashes := { r.hashes with
-    yul := Ratsol.Spec.Sha256.hashHex artifacts.irOptimized.toUTF8
-    creationBytecode := keccak256Hex artifacts.creation
-    runtimeBytecode := keccak256Hex artifacts.runtime } }
+  return (r, { out, source, name, entry, compiler })
+
+/-- Step 4: the contract's interface, from its declarations. -/
+def readInterface (r : Result) (c : Compiled) : Except Result Interface := do
   let contract ← orStop r .unsupported "the contract is outside the supported subset"
-    (readContract out source name)
+    (readContract c.out c.source c.name)
   let diffs := (check contract).filter (!·.ok)
   unless diffs.isEmpty do
     stop r .error s!"solc's storage layout or selectors differ from Lean's:\n\
       {"\n".intercalate (diffs.map Finding.render)}"
+  return ⟨c.name, contract.decls.vars,
+    contract.decls.functions.map fun f => (f.signature, Ratsol.Abi.selector f.signature)⟩
+
+/-- Reads `solc`'s output `outText` for contract `name` and the specification `spec`. -/
+def prepare (outText : String) (name : String) (spec : String) : Except Result Prepared := do
+  let (r, c) ← readCompiled (initial spec) outText name
+  let artifacts ← orStop r .error "solc's output" (readArtifacts c.entry)
+  let r := { r with hashes := { r.hashes with
+    yul := Ratsol.Spec.Sha256.hashHex artifacts.irOptimized.toUTF8
+    creationBytecode := keccak256Hex artifacts.creation
+    runtimeBytecode := keccak256Hex artifacts.runtime } }
+  let iface ← readInterface r c
   let _ ← orStop r .unsupported "the Yul is outside the subset the parser reads"
     (Ratsol.Yul.readRuntime artifacts.irOptimized)
-  let iface : Interface := ⟨name, contract.decls.vars,
-    contract.decls.functions.map fun f => (f.signature, Ratsol.Abi.selector f.signature)⟩
   let checked ← orStop r .error "the specification does not check" (checkText iface spec)
-  return { source, name, compiler, hashes := r.hashes, yul := artifacts.irOptimized, spec, iface,
+  return { source := c.source, name, compiler := c.compiler, hashes := r.hashes,
+           yul := artifacts.irOptimized, spec, iface,
            functions := checked.functions.map FunSpec.signature,
            invariant := checked.hasInvariant }
 
