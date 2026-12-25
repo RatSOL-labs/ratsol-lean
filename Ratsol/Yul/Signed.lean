@@ -4,13 +4,13 @@ import Ratsol.Yul.UInt256
 # Signed operations on literals, for `simp`
 
 The EVM reads a word as a signed number in two's complement: a word `x` below `2 ^ 255` is `x`, and
-any other word is `x - 2 ^ 256`. These lemmas do for `sgt` and `sar`
+any other word is `x - 2 ^ 256`. These lemmas do for `sgt`, `signextend` and `sar`
 what `Ratsol.Yul.UInt256` does for the unsigned operations: they rewrite each one on
 `UInt256.ofNat` arguments into `Nat` arithmetic that `simp` evaluates when the arguments are
 numerals. (`slt` is there too, as `slt_ofNat`: `solc` uses it to check the size of the calldata of
 every function.)
 
-When the shift of `sar` is a numeral and the word is symbolic, what
+When the byte index of `signextend` or the shift of `sar` is a numeral and the word is symbolic, what
 is left is a condition on the sign bit and linear arithmetic with literal powers of two, which
 `omega` can read.
 -/
@@ -82,12 +82,122 @@ of its shifted complement, so ones come in from the left. -/
       rw [complement_val, val_ofNat, val_ofNat, Nat.mod_eq_of_lt (a := y) (by omega)]
       exact (Nat.mod_eq_of_lt (by omega)).symm
 
+/-- Bit `p` of `y` is the top bit of its low `p + 1` bits. -/
+theorem and_two_pow_eq_zero_iff (y p : Nat) : y &&& 2 ^ p = 0 ↔ y % 2 ^ (p + 1) < 2 ^ p := by
+  have hp := Nat.two_pow_pos p
+  have hl := Nat.mod_lt y hp
+  have hbit : y &&& 2 ^ p = 0 ↔ y.testBit p = false := by
+    constructor
+    · intro h
+      have := congrArg (Nat.testBit · p) h
+      simpa [Nat.testBit_and, Nat.testBit_two_pow_self] using this
+    · intro h
+      apply Nat.eq_of_testBit_eq
+      intro i
+      rw [Nat.testBit_and, Nat.testBit_two_pow, Nat.zero_testBit]
+      by_cases hi : p = i
+      · subst hi; simp [h]
+      · simp [hi]
+  rw [hbit, Nat.testBit_eq_decide_div_mod_eq, Nat.mod_pow_succ]
+  rcases Nat.mod_two_eq_zero_or_one (y / 2 ^ p) with h | h <;> simp [h]
+  omega
+
+/-- Setting every bit from `p` to 255. -/
+theorem or_high_ones (y p : Nat) (hy : y < 2 ^ 256) (hp : p ≤ 256) :
+    y ||| (2 ^ 256 - 2 ^ p) = y % 2 ^ p + (2 ^ 256 - 2 ^ p) := by
+  have hm : 2 ^ 256 - 2 ^ p = 2 ^ p * (2 ^ (256 - p) - 1) := by
+    rw [Nat.mul_sub, ← Nat.pow_add, Nat.add_sub_cancel' hp, Nat.mul_one]
+  rw [Nat.add_comm, hm]
+  apply Nat.eq_of_testBit_eq
+  intro i
+  rw [Nat.testBit_or, Nat.testBit_two_pow_mul_add _ (Nat.mod_lt _ (Nat.two_pow_pos _)),
+    Nat.testBit_two_pow_mul, Nat.testBit_two_pow_sub_one, Nat.testBit_mod_two_pow]
+  by_cases h : i < p
+  · simp [h, Nat.not_le.2 h]
+  · have h' : p ≤ i := Nat.not_lt.1 h
+    by_cases hi : i < 256
+    · simp [h, h', show i - p < 256 - p by omega]
+    · have : y.testBit i = false :=
+        Nat.testBit_lt_two_pow (Nat.lt_of_lt_of_le hy (Nat.pow_le_pow_right (by decide) (by omega)))
+      simp [h, h', this]
+
+/-- `signextend(k, x)` reads the low `k + 1` bytes of `x` as a signed number: with `w = 8 * (k + 1)`,
+it keeps the low `w` bits when their top bit is zero, and fills the bits above them with ones when it
+is one. For `k > 31` it is `x`. -/
+@[simp] theorem signextend_ofNat (k x : Nat) :
+    (UInt256.ofNat k).signextend (UInt256.ofNat x)
+      = if 31 < k % 2 ^ 256 then UInt256.ofNat x
+        else if x % 2 ^ (8 * (k % 2 ^ 256 + 1)) < 2 ^ (8 * (k % 2 ^ 256) + 7) then
+          UInt256.ofNat (x % 2 ^ (8 * (k % 2 ^ 256 + 1)))
+        else UInt256.ofNat
+          (x % 2 ^ (8 * (k % 2 ^ 256 + 1)) + (2 ^ 256 - 2 ^ (8 * (k % 2 ^ 256 + 1)))) := by
+  unfold UInt256.signextend
+  rw [toNat_ofNat]
+  generalize hj : k % 2 ^ 256 = j
+  by_cases h : 31 < j
+  · rw [ite_eq_right (Nat.not_le.2 h), ite_eq_left h]
+  rw [ite_eq_left (Nat.not_lt.1 h), ite_eq_right h]
+  have hbit : UInt256.ofNat k * ⟨8⟩ + ⟨7⟩ = UInt256.ofNat (8 * j + 7) := by
+    apply ext'
+    show ((UInt256.ofNat k).val.val * 8 % 2 ^ 256 + 7) % 2 ^ 256 = _
+    rw [val_ofNat, val_ofNat, hj]
+    omega
+  have hsign : (⟨1⟩ : UInt256) <<< UInt256.ofNat (8 * j + 7) = UInt256.ofNat (2 ^ (8 * j + 7)) := by
+    show UInt256.shiftLeft (UInt256.ofNat 1) _ = _
+    rw [shiftLeft_ofNat, Nat.mod_eq_of_lt (a := 8 * j + 7) (by omega), ite_eq_right (by omega),
+      Nat.mod_eq_of_lt (a := 1) (by decide), Nat.one_shiftLeft, ofNat_mod]
+  have hw : 8 * (j + 1) = 8 * j + 7 + 1 := by omega
+  have hp : 8 * j + 7 < 256 := by omega
+  rw [hw]
+  generalize 8 * j + 7 = p at hbit hsign hp ⊢
+  have hple : 2 ^ (p + 1) ≤ 2 ^ 256 := Nat.pow_le_pow_right (by decide) (by omega)
+  have hplt : 2 ^ p < 2 ^ 256 := Nat.pow_lt_pow_right (by decide) hp
+  have hpos := Nat.two_pow_pos p
+  have hsucc : 2 ^ (p + 1) = 2 ^ p * 2 := Nat.pow_succ _ _
+  have hmod : x % 2 ^ 256 % 2 ^ (p + 1) = x % 2 ^ (p + 1) :=
+    Nat.mod_mod_of_dvd _ (Nat.pow_dvd_pow 2 (by omega))
+  have hmod' : x % 2 ^ 256 % 2 ^ p = x % 2 ^ p :=
+    Nat.mod_mod_of_dvd _ (Nat.pow_dvd_pow 2 (by omega))
+  have hlow : x % 2 ^ (p + 1) = x % 2 ^ p + 2 ^ p * (x / 2 ^ p % 2) := Nat.mod_pow_succ
+  have hl := Nat.mod_lt x hpos
+  show (if UInt256.ofNat x &&& (⟨1⟩ <<< (UInt256.ofNat k * ⟨8⟩ + ⟨7⟩)) ≠ ⟨0⟩ then
+      UInt256.ofNat x ||| (UInt256.size.toUInt256 - (⟨1⟩ <<< (UInt256.ofNat k * ⟨8⟩ + ⟨7⟩)))
+    else UInt256.ofNat x &&& ((⟨1⟩ <<< (UInt256.ofNat k * ⟨8⟩ + ⟨7⟩)) - ⟨1⟩)) = _
+  rw [hbit, hsign]
+  have hcond : UInt256.ofNat x &&& UInt256.ofNat (2 ^ p) = ⟨0⟩ ↔ x % 2 ^ (p + 1) < 2 ^ p := by
+    show UInt256.land _ _ = UInt256.ofNat 0 ↔ _
+    rw [land_ofNat, ofNat_eq_ofNat, Nat.mod_eq_of_lt hplt, Nat.zero_mod,
+      Nat.mod_eq_of_lt (Nat.and_lt_two_pow _ hplt), and_two_pow_eq_zero_iff, hmod]
+  by_cases hc : x % 2 ^ (p + 1) < 2 ^ p
+  · rw [ite_eq_right (not_not.2 (hcond.2 hc)), ite_eq_left hc]
+    show UInt256.land _ (UInt256.sub _ (UInt256.ofNat 1)) = _
+    have h1 : (UInt256.ofNat (2 ^ p)).sub (UInt256.ofNat 1) = UInt256.ofNat (2 ^ p - 1) := by
+      rw [sub_ofNat]; exact congrArg UInt256.ofNat (by omega)
+    rw [h1, land_ofNat, Nat.mod_eq_of_lt (a := 2 ^ p - 1) (by omega),
+      Nat.and_two_pow_sub_one_eq_mod, hmod']
+    congr 1
+    rcases Nat.mod_two_eq_zero_or_one (x / 2 ^ p) with h2 | h2 <;> rw [h2] at hlow <;> omega
+  · rw [ite_eq_left (fun h' => hc (hcond.1 h')), ite_eq_right hc]
+    show UInt256.lor _ (UInt256.sub (UInt256.ofNat (2 ^ 256)) _) = _
+    have h1 : (UInt256.ofNat (2 ^ 256)).sub (UInt256.ofNat (2 ^ p)) = UInt256.ofNat (2 ^ 256 - 2 ^ p) := by
+      rw [sub_ofNat]; exact congrArg UInt256.ofNat (by omega)
+    rw [h1, lor_ofNat, Nat.mod_eq_of_lt (a := 2 ^ 256 - 2 ^ p) (by omega),
+      or_high_ones _ _ (Nat.mod_lt _ (by decide)) (by omega), hmod']
+    congr 1
+    rcases Nat.mod_two_eq_zero_or_one (x / 2 ^ p) with h2 | h2 <;> rw [h2] at hlow <;> omega
+
 /-! Sanity checks. `2 ^ 256 - n` is the word of `-n`. -/
 
 example : (UInt256.ofNat 0).sgt (UInt256.ofNat (2 ^ 256 - 1)) = UInt256.ofNat 1 := by simp
 example : (UInt256.ofNat (2 ^ 256 - 1)).sgt (UInt256.ofNat 0) = UInt256.ofNat 0 := by simp
 example : (UInt256.ofNat (2 ^ 256 - 1)).sgt (UInt256.ofNat (2 ^ 256 - 2)) = UInt256.ofNat 1 := by simp
 example : (UInt256.ofNat 5).sgt (UInt256.ofNat 5) = UInt256.ofNat 0 := by simp
+example : (UInt256.ofNat 2).signextend (UInt256.ofNat 0x7fffff) = UInt256.ofNat 0x7fffff := by simp
+example : (UInt256.ofNat 2).signextend (UInt256.ofNat 0x800000)
+    = UInt256.ofNat (2 ^ 256 - 0x800000) := by simp
+example : (UInt256.ofNat 2).signextend (UInt256.ofNat 0xab000001) = UInt256.ofNat 1 := by simp
+example : (UInt256.ofNat 31).signextend (UInt256.ofNat (2 ^ 255)) = UInt256.ofNat (2 ^ 255) := by simp
+example : (UInt256.ofNat 32).signextend (UInt256.ofNat 0xff) = UInt256.ofNat 0xff := by simp
 example : (UInt256.ofNat 1).sar (UInt256.ofNat 7) = UInt256.ofNat 3 := by simp
 example : (UInt256.ofNat 1).sar (UInt256.ofNat (2 ^ 256 - 7)) = UInt256.ofNat (2 ^ 256 - 4) := by simp
 example : (UInt256.ofNat 256).sar (UInt256.ofNat (2 ^ 256 - 7)) = UInt256.ofNat (2 ^ 256 - 1) := by simp
