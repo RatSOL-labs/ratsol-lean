@@ -11,7 +11,9 @@ the schema in `schema/verify-result.v1.schema.json` (described in `schema/README
 The status is one of:
 
 - `PROVED`: the Lean kernel accepted the theorem `Ratsol.Spec.Verified` for the contract's Yul and
-  the specification, and the proof depends on the standard axioms only;
+  the specification and, if the specification has an invariant, the theorem
+  `Ratsol.Spec.DeploymentEstablishes` for the contract's deployment, and the proofs depend on the
+  standard axioms only;
 - `DISPROVED`: the theorem was not proved, and for a function of the specification, a call was
   replayed on the semantics (`Ratsol.Replay.replay`) and found to break the function's statement: a
   counterexample;
@@ -109,6 +111,18 @@ structure TheoremResult where
   axioms : List String
   deriving DecidableEq, Repr
 
+/-- The result of the proof that the deployment establishes the invariant. -/
+structure DeploymentResult where
+  /-- `proved`, `open`, or `notTried` if a constructor parameter is outside the supported subset. -/
+  status : String
+  /-- The parts of the statement that are not proved, with the goals left open on them. -/
+  opens : List OpenHalf := []
+  /-- The error the proof stopped with, or why it was not tried. -/
+  error : Option String := none
+  /-- `none` if there is no theorem, or Lean did not report its axioms. -/
+  theoremResult : Option TheoremResult := none
+  deriving DecidableEq, Repr
+
 structure Result where
   status : Status
   /-- Why the status is not `PROVED`; `none` exactly when it is. -/
@@ -119,6 +133,8 @@ structure Result where
   hashes : Hashes := {}
   theoremResult : Option TheoremResult := none
   functions : List FunctionResult := []
+  /-- `none` if the specification has no invariant, or Lean did not report on the deployment. -/
+  deployment : Option DeploymentResult := none
 
 /-- What a `PROVED` result relies on without proof. -/
 def trusted : List String := [
@@ -137,6 +153,15 @@ def trusted : List String := [
   "Gas is not modelled: the result says nothing about running out of gas.",
   "solc's translation of the verified Yul into bytecode, optimizer included.",
   "That the Yul and the bytecode come from the same solc run, which ratsol-cli makes."]
+
+/-- What a `PROVED` result relies on besides `trusted` if the specification has an invariant. -/
+def trustedDeployment : List String := [
+  "ratsol-core also reads the creation and runtime bytecode and the types of the constructor's \
+    parameters from solc's output, for the theorem about the deployment.",
+  "The theorem about the deployment has the same hypothesis on keccak256, for the slots of every \
+    address's entry, and the axioms it depends on are listed under deployment.theorem.axioms.",
+  "That the creation code returns the runtime bytecode: the theorem about the deployment is about \
+    the storage it leaves."]
 
 /-- What a `DISPROVED` result relies on without proof. -/
 def trustedDisproved : List String := [
@@ -202,6 +227,19 @@ def FunctionResult.toJson (f : FunctionResult) : Json :=
     ("open", .arr (f.opens.map OpenHalf.toJson).toArray), ("error", optJson .str f.error),
     ("counterexample", optJson Counterexample.toJson f.counterexample)]
 
+def TheoremResult.toJson (t : TheoremResult) : Json :=
+  .mkObj [("name", t.name), ("statement", t.statement),
+    ("axioms", .arr (t.axioms.map Json.str).toArray)]
+
+def DeploymentResult.toJson (d : DeploymentResult) : Json :=
+  .mkObj [("status", d.status), ("open", .arr (d.opens.map OpenHalf.toJson).toArray),
+    ("error", optJson .str d.error), ("theorem", optJson TheoremResult.toJson d.theoremResult)]
+
+/-- What the result relies on without proof. -/
+def Result.trusted (r : Result) : List String :=
+  if r.status == .disproved then trustedDisproved
+  else Verify.trusted ++ if r.deployment.isSome then trustedDeployment else []
+
 def Result.toJson (r : Result) : Json :=
   let hash (alg : String) : Option String → Json := optJson fun h => .mkObj [(alg, h)]
   .mkObj [
@@ -217,16 +255,13 @@ def Result.toJson (r : Result) : Json :=
       ("yul", hash "sha256" r.hashes.yul),
       ("creationBytecode", hash "keccak256" r.hashes.creationBytecode),
       ("runtimeBytecode", hash "keccak256" r.hashes.runtimeBytecode)]),
-    ("theorem", optJson (fun t => .mkObj [("name", t.name), ("statement", t.statement),
-      ("axioms", .arr (t.axioms.map Json.str).toArray)]) r.theoremResult),
+    ("theorem", optJson TheoremResult.toJson r.theoremResult),
     ("functions", .arr (r.functions.map FunctionResult.toJson).toArray),
-    ("trusted", .arr ((if r.status == .disproved then trustedDisproved else trusted).map
-      Json.str).toArray)]
+    ("deployment", optJson DeploymentResult.toJson r.deployment),
+    ("trusted", .arr (r.trusted.map Json.str).toArray)]
 
-/-- A function's result from the JSON object `vc_meets` logs (`ratsol.vc.jsonReport`). -/
-def FunctionResult.fromJson? (j : Json) : Except String FunctionResult := do
-  let signature ← (← j.getObjVal? "signature").getStr?
-  let status ← (← j.getObjVal? "status").getStr?
+/-- The open halves and the error in the JSON object `vc_meets` or `vc_deployment` logs. -/
+def readOpens (j : Json) : Except String (List OpenHalf × Option String) := do
   let opens ← (← (← j.getObjVal? "open").getArr?).toList.mapM fun h => do
     let goals ← (← (← h.getObjVal? "goals").getArr?).toList.mapM (·.getStr?)
     let solver ← match h.getObjVal? "solver" with
@@ -238,6 +273,19 @@ def FunctionResult.fromJson? (j : Json) : Except String FunctionResult := do
   let error ← match j.getObjVal? "error" with
     | .ok .null | .error _ => pure none
     | .ok e => some <$> e.getStr?
+  return (opens, error)
+
+/-- A function's result from the JSON object `vc_meets` logs (`ratsol.vc.jsonReport`). -/
+def FunctionResult.fromJson? (j : Json) : Except String FunctionResult := do
+  let signature ← (← j.getObjVal? "signature").getStr?
+  let status ← (← j.getObjVal? "status").getStr?
+  let (opens, error) ← readOpens j
   return { signature, status, opens, error }
+
+/-- The deployment's result from the JSON object `vc_deployment` logs, without the theorem. -/
+def DeploymentResult.fromJson? (j : Json) : Except String DeploymentResult := do
+  let status ← (← j.getObjVal? "status").getStr?
+  let (opens, error) ← readOpens j
+  return { status, opens, error }
 
 end Ratsol.Verify

@@ -91,11 +91,82 @@ def openReport (sig : String) (notes : List Json) : String :=
 #guard (outcome 0 [fnReport "setOwner(address)" "proved", fnReport "owner()" "proved",
     axioms standard, message "error" "boom"]).1 == "UNKNOWN"
 
--- every function proved, but the specification has an invariant: the deployment is not proved
-#guard (interpret { prepared with invariant := true } (readMessages 0 ("\n".intercalate
-    [fnReport "setOwner(address)" "proved", fnReport "owner()" "proved", axioms standard]) "")).reason
-  == some "every function keeps the invariant, but that the deployment establishes it is not \
-    proved: the constructor is not verified automatically yet"
+/-! ## With an invariant: the deployment too -/
+
+def withInvariant : Prepared := { prepared with invariant := true }
+
+def deploymentReport (status : String) (opens : List Json := []) (error : Json := Json.null) :
+    String :=
+  message "information" (Json.mkObj [("ratsol", "deployment"), ("status", status),
+    ("open", Json.arr opens.toArray), ("error", error)]).compress
+
+def deploymentAxioms (names : List String) : String :=
+  message "information" (Json.mkObj [("ratsol", "axioms"), ("theorem", deploymentName),
+    ("axioms", Json.arr (names.map Json.str).toArray)]).compress
+
+/-- The result when every function is proved, for the lines about the deployment. -/
+def deployed (code : UInt32) (lines : List String) (p : Prepared := withInvariant) : Result :=
+  interpret p (readMessages code ("\n".intercalate ([fnReport "setOwner(address)" "proved",
+    fnReport "owner()" "proved", axioms standard] ++ lines)) "")
+
+/-- The reason when only the deployment is not proved. -/
+def notDeployed (why : String) : Option String :=
+  some s!"every function keeps the invariant, but that the deployment establishes it is not \
+    proved: {why}"
+
+#guard (deployed 0 [deploymentReport "proved", deploymentAxioms standard]).status == .proved
+#guard (deployed 0 [deploymentReport "proved", deploymentAxioms standard]).reason == none
+#guard (deployed 0 [deploymentReport "proved", deploymentAxioms standard]).deployment ==
+  some { status := "proved",
+         theoremResult := some { name := deploymentName, statement := deploymentStatement [],
+                                 axioms := standard } }
+
+-- the functions alone are not enough
+#guard (deployed 0 []).status == .unknown
+#guard (deployed 0 []).reason == notDeployed "Lean did not report on it:\n"
+#guard (deployed 0 []).deployment == none
+
+-- nor is a report without the theorem's axioms, or with one outside the policy
+#guard (deployed 0 [deploymentReport "proved"]).reason ==
+  notDeployed "Lean did not report the axioms of the theorem about the deployment:\n"
+#guard (deployed 0 [deploymentReport "proved", deploymentAxioms ["sorryAx"]]).reason ==
+  notDeployed "the proof depends on axioms outside the policy: [sorryAx]"
+
+-- nor a proof, when Lean failed elsewhere
+#guard (deployed 1 [deploymentReport "proved", deploymentAxioms standard,
+    message "error" "boom"]).reason == some "Lean exited with code 1:\nboom"
+
+-- goals left open, by part of the statement
+#guard (deployed 1 [deploymentReport "open" [Json.mkObj [("requirement", "r"),
+      ("goals", Json.arr #["g1", "g2"])], Json.mkObj [("requirement", "s"),
+      ("goals", Json.arr #["g"])]], deploymentAxioms ["sorryAx"]]).reason ==
+  notDeployed "r (2 goals left open); s (1 goal left open)"
+
+-- the error the proof stopped with
+#guard (deployed 1 [deploymentReport "open" (error := "vc_deployment: no"),
+    deploymentAxioms ["sorryAx"]]).reason == notDeployed "no"
+
+-- a parameter outside the subset: nothing was stated
+def withString : Prepared := { withInvariant with constructorParams := .error "type string" }
+
+#guard (deployed 0 [] withString).status == .unknown
+#guard (deployed 0 [] withString).reason ==
+  notDeployed "type string"
+#guard (deployed 0 [] withString).deployment ==
+  some { status := "notTried", error := some "type string" }
+
+-- a function that is not proved comes first, and the deployment's result is kept
+#guard (interpret withInvariant (readMessages 1 ("\n".intercalate
+    [fnReport "setOwner(address)" "open", fnReport "owner()" "proved", axioms ["sorryAx"],
+     deploymentReport "proved", deploymentAxioms standard]) "")).reason ==
+  some "1 of 2 functions not proved: setOwner(address)"
+
+-- without an invariant, the constructor does not matter
+#guard (deployed 0 [] prepared).status == .proved
+#guard (deployed 0 [] prepared).deployment == none
+#guard (deployed 0 [] { prepared with constructorParams := .error "type string" }).status == .proved
+
+/-! ## Lean failed -/
 
 -- Lean stopped before the proof
 #guard outcome 1 [message "error" "unknown module prefix 'Ratsol'"] ==

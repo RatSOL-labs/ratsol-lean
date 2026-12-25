@@ -4,6 +4,7 @@ import Ratsol.Abi.Types
 import Ratsol.Abi.Selector
 import Ratsol.Abi.Calldata
 import Ratsol.Abi.Panic
+import Ratsol.Abi.PanicLibrary
 import Ratsol.Abi.Error
 import Ratsol.Layout.Mapping
 import Ratsol.Layout.Packed
@@ -17,6 +18,8 @@ import Ratsol.Yul.CodeCopy
 import Ratsol.Yul.StepLemmas
 import Ratsol.Yul.Exec
 import Ratsol.Yul.Checked
+import Ratsol.Math.MulDiv
+import Ratsol.Yul.MulDiv
 import Ratsol.Yul.Harness
 import Ratsol.Yul.Cst
 import Ratsol.Yul.Lexer
@@ -48,6 +51,7 @@ import Ratsol.Replay.Eval
 import Ratsol.Replay.Replay
 import Ratsol.VC.Omega
 import Ratsol.VC.Bitwise
+import Ratsol.VC.MulDiv
 import Ratsol.VC.Code
 import Ratsol.VC.Step
 import Ratsol.VC.Loop

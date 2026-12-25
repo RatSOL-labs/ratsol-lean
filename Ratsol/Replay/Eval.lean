@@ -98,6 +98,12 @@ def Term.value? (slots : Nat) (candidates : List Nat) (env : Env) : Term → Opt
   | .mul a b => match a.value? slots candidates env, b.value? slots candidates env with
     | some x, some y => some (x * y)
     | _, _ => none
+  | .div a b => match a.value? slots candidates env, b.value? slots candidates env with
+    | some x, some y => some (x / y)
+    | _, _ => none
+  | .mod a b => match a.value? slots candidates env, b.value? slots candidates env with
+    | some x, some y => some (x % y)
+    | _, _ => none
   | .ite c a b => match c.truth? slots candidates env with
     | some true => a.value? slots candidates env
     | some false => b.value? slots candidates env
@@ -156,7 +162,8 @@ theorem Term.value?_sound (slots : Nat) (cs : List Nat) (hinj : MappingSlotsInje
       simp only [Option.some.injEq] at h
       simp [Term.eval, Term.value?_sound slots cs hinj k env x hx, h]
     · cases h
-  | .add a b, env, v, h | .sub a b, env, v, h | .mul a b, env, v, h => by
+  | .add a b, env, v, h | .sub a b, env, v, h | .mul a b, env, v, h
+  | .div a b, env, v, h | .mod a b, env, v, h => by
     simp only [Term.value?] at h
     split at h
     · rename_i x y hx hy

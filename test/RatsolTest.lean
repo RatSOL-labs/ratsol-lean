@@ -2,6 +2,7 @@ import RatsolTest.AxiomPolicy
 import RatsolTest.Addresses
 import RatsolTest.Abi.Types
 import RatsolTest.Abi.Selector
+import RatsolTest.Abi.Calldata
 import RatsolTest.Layout.Storage
 import RatsolTest.Ghost.Sum
 import RatsolTest.Solc.StandardJson
@@ -45,6 +46,7 @@ import RatsolTest.Range.Calldata
 import RatsolTest.Range.Constructor
 import RatsolTest.MulDiv.Code
 import RatsolTest.SignedOps.Code
+import RatsolTest.MulDiv.VC
 import RatsolTest.Parser.Lexer
 import RatsolTest.Parser.Parser
 import RatsolTest.Parser.Print
@@ -83,6 +85,7 @@ import RatsolTest.Range.VC
 import RatsolTest.VC.Meets
 import RatsolTest.VC.Establishes
 import RatsolTest.VC.Deployment
+import RatsolTest.VC.DeploymentSolver
 import RatsolTest.VC.Sum
 import RatsolTest.VC.Invariants
 import RatsolTest.VC.Solver

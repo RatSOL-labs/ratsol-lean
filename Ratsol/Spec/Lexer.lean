@@ -20,7 +20,7 @@ inductive Token where
   | ident (name : String)
   /-- A decimal or `0x` hexadecimal number, as its value. -/
   | number (value : Nat)
-  /-- One of `{ } ( ) [ ] , ; . ? : == != <= >= < > + - * ! && || ==> =`. -/
+  /-- One of `{ } ( ) [ ] , ; . ? : == != <= >= < > + - * / % ! && || ==> =`. -/
   | sym (s : String)
   deriving Repr, DecidableEq, Inhabited
 
@@ -45,7 +45,8 @@ def symbols : List (List UInt8 × String) :=
    ([38, 38], "&&"), ([124, 124], "||"),
    ([123], "{"), ([125], "}"), ([40], "("), ([41], ")"), ([91], "["), ([93], "]"), ([44], ","),
    ([59], ";"), ([46], "."), ([63], "?"), ([58], ":"), ([60], "<"), ([62], ">"), ([43], "+"),
-   ([45], "-"), ([42], "*"), ([33], "!"), ([61], "=")]
+   ([45], "-"), ([42], "*"), ([47], "/"), ([37], "%"),
+   ([33], "!"), ([61], "=")]
 
 /-- The first symbol `bytes` starts with, its length, and what follows it. -/
 def symbolAt (bytes : List UInt8) : Option (String × Nat × List UInt8) :=

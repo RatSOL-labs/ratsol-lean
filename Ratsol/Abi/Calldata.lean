@@ -11,6 +11,7 @@ argument. Only static `uint256`/`address`-like arguments are covered so far.
 For a call with one argument, the lemmas below give what the Yul dispatcher reads, for any argument
 `n`: `calldatasize()` is 36, `calldataload(4)` is `n` (modulo `2 ^ 256`), and
 `shr(224, calldataload(0))` is the selector (the first word also holds the argument's top 28 bytes).
+There are lemmas for two arguments, and for any number of three or more (`calldataload_arg_more`).
 
 For any calldata of at least 4 bytes, `selector_eq` gives `shr(224, calldataload(0))` as
 `selectorOf`, its first 4 bytes.
@@ -187,6 +188,68 @@ theorem calldataload_word0 (sel n : Nat) :
       List.take_of_length_le (by simp)]
   rw [this, uInt256OfByteArray_mk, fromBytes'_reverse_beBytes]
   exact Ratsol.UInt256.ofNat_mod m
+
+/-! ## Calldata with three or more static arguments -/
+
+@[simp] theorem size_calldataOf_more (sel a b c : Nat) (args : List Nat) :
+    (calldataOf sel (a :: b :: c :: args)).size = 100 + 32 * args.length := by
+  have h : ∀ l : List Nat, (l.map (beBytes 32)).flatten.length = 32 * l.length := by
+    intro l
+    induction l with
+    | nil => rfl
+    | cons n l ih => simp only [List.map_cons, List.flatten_cons, List.length_append,
+        length_beBytes, ih, List.length_cons]; omega
+  simp only [calldataOf, ByteArray.size, List.size_toArray, List.length_append, length_beBytes, h,
+    List.length_cons]
+  omega
+
+/-- The `i`-th argument, or 0. Not `List.getD`, which `yul_exec` and `simp` rewrite into each other
+    with `getElem?`, without end. -/
+def argAt : List Nat → Nat → Nat
+  | [], _ => 0
+  | n :: _, 0 => n
+  | _ :: args, i + 1 => argAt args i
+
+@[simp] theorem argAt_zero (n : Nat) (args : List Nat) : argAt (n :: args) 0 = n := rfl
+@[simp] theorem argAt_succ (n : Nat) (args : List Nat) (i : Nat) :
+    argAt (n :: args) (i + 1) = argAt args i := rfl
+
+/-- The `i`-th word of the encoded arguments. -/
+theorem take_drop_flatten_beBytes (args : List Nat) (i : Nat) (hi : i < args.length) :
+    (((args.map (beBytes 32)).flatten).drop (32 * i)).take 32 = beBytes 32 (argAt args i) := by
+  induction args generalizing i with
+  | nil => simp at hi
+  | cons n args ih =>
+    rw [List.map_cons, List.flatten_cons]
+    cases i with
+    | zero => rw [Nat.mul_zero, List.drop_zero, List.take_left' (by simp), argAt_zero]
+    | succ i =>
+      rw [show 32 * (i + 1) = (beBytes 32 n).length + 32 * i by rw [length_beBytes]; omega,
+        List.drop_length_add_append, argAt_succ]
+      exact ih i (by simpa using hi)
+
+/-- `calldataload(k)` with three or more arguments: the one encoded at `k`. -/
+@[simp] theorem calldataload_arg_more (sel a b c : Nat) (args : List Nat) (k : Nat)
+    (hk : k = 4 + 32 * ((k - 4) / 32)) (hi : (k - 4) / 32 < (a :: b :: c :: args).length)
+    (hb : k < 2 ^ 64) :
+    uInt256OfByteArray ((calldataOf sel (a :: b :: c :: args)).readBytes k 32)
+      = UInt256.ofNat (argAt (a :: b :: c :: args) ((k - 4) / 32)) := by
+  have hsize := size_calldataOf_more sel a b c args
+  simp only [List.length_cons] at hi
+  generalize hl : a :: b :: c :: args = l at *
+  have hlen : l.length = args.length + 3 := by rw [← hl]; rfl
+  have : (calldataOf sel l).readBytes k 32
+      = ByteArray.mk (beBytes 32 (argAt l ((k - 4) / 32))).toArray := by
+    simp only [calldataOf, ByteArray.size, List.size_toArray] at hsize
+    have hle : k + 32 ≤ (beBytes 4 sel ++ (l.map (beBytes 32)).flatten).length := by omega
+    have hdrop : (beBytes 4 sel ++ (l.map (beBytes 32)).flatten).drop k
+        = ((l.map (beBytes 32)).flatten).drop (32 * ((k - 4) / 32)) := by
+      have h4 : k = (beBytes 4 sel).length + 32 * ((k - 4) / 32) := by rw [length_beBytes]; exact hk
+      conv => lhs; rw [h4, List.drop_length_add_append]
+    unfold calldataOf
+    rw [readBytes_mk _ _ _ hle hb (by decide), hdrop, take_drop_flatten_beBytes l _ (by omega)]
+  rw [this, uInt256OfByteArray_mk, fromBytes'_reverse_beBytes]
+  exact Ratsol.UInt256.ofNat_mod _
 
 /-! ## Any calldata: the selector -/
 

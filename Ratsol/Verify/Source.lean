@@ -18,8 +18,21 @@ bytes the report's hashes are computed from. The file states and proves:
 - `contractVerified`: the Yul text meets the specification (`Ratsol.Spec.Verified`), and
   `#report_axioms` reports the axioms its proof depends on.
 
+With an invariant, `contractVerified` says that the functions keep it, so the file also states and
+proves (`deploymentSource`):
+
+- `contractCreation` and `contractRuntime`, the creation and runtime bytecode, read from `solc`'s
+  output, which is written to `Contract.json` as received (`solc_bytecode%`);
+- `contractDeploys`: the deployment of this code establishes the invariant
+  (`Ratsol.Spec.DeploymentEstablishes`), by `vc_deployment`, which logs its result as JSON too, and
+  its axioms.
+
+A constructor with a parameter outside the supported subset has no such statement: the file is then
+the same as without an invariant.
+
 If `vc_meets` leaves goals open, `contractMeets` fails and is admitted, so `contractVerified`
-depends on `sorryAx`: the file still reports every function and the axioms.
+depends on `sorryAx`: the file still reports every function and the axioms. The same goes for
+`vc_deployment` and `contractDeploys`.
 
 Nothing from the input is written into the file except as string literals (`String.quote`): a
 source unit's name, for instance, is chosen by whoever runs `solc`, and may contain the characters
@@ -36,6 +49,9 @@ def yulFile : String := "Contract.yul"
 /-- The name of the file with the specification, next to the Lean file. -/
 def specFile : String := "Contract.spec"
 
+/-- The name of the file with `solc`'s output, next to the Lean file. -/
+def outputFile : String := "Contract.json"
+
 /-- The namespace of the generated declarations. -/
 def generatedNamespace : String := "RatsolVerify"
 
@@ -44,6 +60,23 @@ def theoremName : String := generatedNamespace ++ ".contractVerified"
 
 /-- The statement of that theorem, for the report. -/
 def theoremStatement : String := "Ratsol.Spec.Verified contractInterface contractYul contractSpec"
+
+/-- The full name of the theorem about the deployment, for a specification with an invariant. -/
+def deploymentName : String := generatedNamespace ++ ".contractDeploys"
+
+/-- The constructor's parameter types as a Lean term, on one line (see `declTerm`). -/
+def paramsTerm (params : List Ratsol.Abi.SolType) : String :=
+  s!"[{", ".intercalate (params.map fun t => (repr t).pretty (width := 1000000))}]"
+
+/-- The statement of the theorem about the deployment, for the report. -/
+def deploymentStatement (params : List Ratsol.Abi.SolType) : String :=
+  s!"Ratsol.Spec.DeploymentEstablishes contractInterface {paramsTerm params} contractYul \
+    contractCreation contractRuntime contractSpec"
+
+/-- The constructor's parameter types, if the file states the theorem about the deployment: the
+    specification has an invariant and the types are in the supported subset. -/
+def Prepared.deploymentParams? (p : Prepared) : Option (List Ratsol.Abi.SolType) :=
+  if p.invariant then p.constructorParams.toOption else none
 
 /-- A state variable as a Lean term, on one line: a field of a structure instance that went on
     to the next line left of the first field would not parse, as `repr` may print a nested
@@ -56,12 +89,45 @@ def interfaceTerm (i : Interface) : String :=
   let sels := ", ".intercalate (i.selectors.map fun (sig, n) => s!"({sig.quote}, {n})")
   s!"\{ contract := {i.contract.quote}, vars := [{vars}], selectors := [{sels}] }"
 
-/-- The Lean file for `p`, with `maxHeartbeats` for the proof by `vc_meets`. -/
+/-- The part of the Lean file about the deployment of contract `name`, whose constructor has
+    parameters of the types `params`. -/
+def deploymentSource (name : String) (params : List Ratsol.Abi.SolType) (maxHeartbeats : Nat) :
+    String :=
+  s!"
+/-- solc's standard JSON output, as received. -/
+def contractOutput : String := include_str {outputFile.quote}
+
+/-- The creation bytecode in solc's output. -/
+def contractCreation : ByteArray :=
+  solc_bytecode% contractOutput {name.quote} \"bytecode\"
+
+/-- The runtime bytecode in solc's output. -/
+def contractRuntime : ByteArray :=
+  solc_bytecode% contractOutput {name.quote} \"deployedBytecode\"
+
+set_option maxHeartbeats {maxHeartbeats} in
+set_option ratsol.vc.jsonReport true in
+set_option Elab.async false in
+theorem contractDeploys :
+    {deploymentStatement params} := by
+  vc_deployment
+
+#report_axioms contractDeploys
+"
+
+/-- The Lean file for `p`, with `maxHeartbeats` for each proof, by `vc_meets` and, for a
+    specification with an invariant, by `vc_deployment`. -/
 def source (p : Prepared) (maxHeartbeats : Nat) : String :=
+  let deployment := match p.deploymentParams? with
+    | some params => deploymentSource p.name params maxHeartbeats
+    | none => ""
   s!"import Ratsol.Spec.Verified
+import Ratsol.Spec.Deployment
 import Ratsol.Yul.Elab
 import Ratsol.Tactic.KernelRfl
+import Ratsol.Solc.Bytecode
 import Ratsol.VC.Meets
+import Ratsol.VC.Deployment
 import Ratsol.VC.Solver
 import Ratsol.Axioms
 
@@ -100,7 +166,7 @@ theorem contractVerified : Verified contractInterface contractYul contractSpec :
   verified_of_meets contractCode_read contractMeets
 
 #report_axioms contractVerified
-
+{deployment}
 end {generatedNamespace}
 "
 

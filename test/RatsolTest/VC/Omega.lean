@@ -45,6 +45,34 @@ example (f : Nat → Nat) : f 0 < 2 ^ 256 ∨ True := by
   fail_if_success (left; vc_omega)
   right; trivial
 
+-- a product, a quotient and a remainder by a variable: the code's on numbers is the specification's
+-- on integers, whatever the order of the factors
+example (x y d : Nat) (h : 5 < (x : Int) * y / d) : 5 < x * y / d := by vc_omega
+example (x y d : Nat) (h : 5 < (y : Int) * x / d) : 5 < x * y / d := by vc_omega
+example (x y d : Nat) (h : (x : Int) * y % d = 0) : x * y % d = 0 := by vc_omega
+example (x s t : Nat) (h : 5 < (x : Int) * (s + 1) / (t + 1)) : 5 < x * (s + 1) / (t + 1) := by
+  vc_omega
+
+-- their bounds
+example (x y d : Nat) : 0 ≤ (x : Int) * y / d ∨ x * y / d = 7 := by vc_omega
+example (x d : Nat) (h : x < 2 ^ 256) : x / d < 2 ^ 256 := by vc_omega
+example (x d : Nat) (h : d ≠ 0) : x % d < d := by vc_omega
+
+-- also of a term that only the specification writes, on integers
+example (x y d : Nat) : 0 ≤ (x : Int) * y / d := by vc_omega
+example (x y d : Nat) : (x : Int) * y / d ≤ x * y := by vc_omega
+example (x s t : Nat) : 0 ≤ (x : Int) * (s + 1) % (t + 1) := by vc_omega
+
+-- but not of a number that can be negative
+example (x : Int) (y : Nat) : 0 ≤ x * y ∨ True := by
+  fail_if_success (left; vc_omega)
+  right; trivial
+
+-- different quotients stay different
+example (x y d : Nat) : x * y / d = x * d / y ∨ True := by
+  fail_if_success (left; vc_omega)
+  right; trivial
+
 -- the lemmas a tactic uses to make words and slots arithmetic
 example (x : UInt256) : ∃ v, v < 2 ^ 256 ∧ x = UInt256.ofNat v := Ratsol.UInt256.exists_ofNat x
 

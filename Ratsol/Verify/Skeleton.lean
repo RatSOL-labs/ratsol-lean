@@ -23,7 +23,7 @@ open Ratsol.Solc Ratsol.Spec
 /-- The skeleton for contract `name` of `solc`'s output `outText`, or the result it stops with. -/
 def skeletonOf (outText name : String) : Except Result String := do
   let (r, c) ← readCompiled { status := .error, reason := none } outText name
-  let iface ← readInterface r c
+  let (_, iface) ← readInterface r c
   let headers ← orStop r .error "solc's output" (readHeaders c.out c.source name)
   let text := skeleton c.source name (iface.vars.map (·.name)) headers
   let _ ← orStop r .unsupported
