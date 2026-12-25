@@ -14,8 +14,8 @@ specifications are proved in their `Constructor.lean`. Here:
   rejects a value, one that accepts any, one that branches on the caller, and two that write an
   entry of a mapping, the deployer's or a fixed address's;
 - creation codes that read constructor arguments: two of them, one that is not used, arguments
-  copied elsewhere than to the usual start of the free memory, and a `bytes4` and a `bytes32`, whose
-  words are not both their values;
+  copied elsewhere than to the usual start of the free memory, a `bytes4` and a `bytes32`, and an
+  `int24` and an `int256`, whose words are not both their values;
 - creation codes that write entries of a mapping with the arguments in memory: one entry, two that
   may be the same, and one in each of two mappings;
 - Owner's constructor, compiled by `solc`, with an invariant about the slot it writes;
@@ -153,6 +153,24 @@ theorem storesTag_deploys :
   vc_deployment
 
 #assert_proved storesTag_deploys
+
+def tickIface : Interface :=
+  ⟨"C", [⟨"tick", .int 24⟩, ⟨"pnl", .int 256⟩, ⟨"pnl2", .int 256⟩], [("f()", 7)]⟩
+
+/-- `solc`'s check that `x` is an `int24`, then both arguments stored, the first in the low bytes of
+its slot, for `constructor(int24 x, int256 y)`. -/
+def storesTick : String :=
+  withPair 128 "if iszero(eq(x, signextend(2, x))) { revert(0, 0) }
+    if sgt(x, 0) { revert(0, 0) }
+    sstore(0, and(x, 0xffffff)) sstore(1, y) sstore(2, y)"
+
+set_option maxHeartbeats 1000000 in
+theorem storesTick_deploys :
+    DeploymentEstablishes tickIface [.int 24, .int 256] storesTick creation runtime
+      "spec C { invariant tick <= 0 && pnl == pnl2; function f() { } }" := by
+  vc_deployment
+
+#assert_proved storesTick_deploys
 
 /-- Stores the arguments as they come. -/
 def storesPair : String := withPair 128 "sstore(0, x) sstore(1, y)"

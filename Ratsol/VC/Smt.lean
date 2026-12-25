@@ -1,5 +1,6 @@
 import Ratsol.Spec.Term
 import Ratsol.Ghost.Sum
+import Ratsol.Abi.Types
 
 /-!
 # An open goal as an SMT query
@@ -27,6 +28,8 @@ What it knows:
   `Int.toNat`, `if`, and the specification's `c ? a : b`; `Nat.sqrt`, as the number whose square
   is the last one up to its argument, and `Nat.log2` likewise by powers of two; a bitwise `&&&` with a mask `2^k - 1`, a `|||` of disjoint bit ranges
   (a packed field) and shifts by a literal, as remainder, sum, division and multiplication;
+- the integer a number of `N` bits stands for in two's complement (`signedValue N x`) and the word that
+  stands for the same integer (`signExtend N x`), by the sign: `x` itself below `2 ^ (N - 1)`;
 - words (`UInt256`): `ofNat` and `toNat`, as the number modulo `2^256`; addresses (`Fin.val`);
 - storage: `slotWord σ k`, the word in slot `k` of the storage before the call, as the
   application of an uninterpreted function `sw` to the slot; `mappingSlot p k` as an uninterpreted
@@ -45,7 +48,8 @@ What it knows:
 - in the conclusion, `∀ x, P x`: a model gives a value to `x` for which `P x` fails, a witness;
   and the returned word `∃ res < B, v.toByteArray = (UInt256.ofNat res).toByteArray ∧ Q res`
   (without `∧ Q res` for a function with no `ensures`), whose only candidate is `v`, or `v / K` for
-  the word `K * res` of a `bytesN`.
+  the word `K * res` of a `bytesN`, or the low `N` bits of `v` for the word `signExtend N res` of an
+  `intN`.
 -/
 
 namespace Ratsol.VC.Smt
@@ -288,6 +292,10 @@ partial def bitsOf (e : Expr) : MetaM Bits := do
     return ⟨a.mask &&& b.mask, a.high && b.high⟩
   | _ => return .from_ 0
 
+/-- The number `x` (an SMT term) of `bits` bits, `offset` added if its highest bit is set. -/
+def bySign (bits : Nat) (x : String) (offset : Int) : String :=
+  s!"(let ((x {x})) (ite (< x {2 ^ (bits - 1)}) x (+ x {numeral offset})))"
+
 mutual
 /-- A natural number, as an SMT integer. -/
 partial def natE (e : Expr) : M String := do
@@ -347,6 +355,10 @@ partial def natE (e : Expr) : M String := do
     let i ← intE i
     return s!"(ite (>= {i} 0) {i} 0)"
   | (``ite, #[_, c, _, a, b]) => return s!"(ite {← propE c} {← natE a} {← natE b})"
+  | (``Ratsol.Abi.signExtend, #[bits, x]) =>
+    match ← natLit? bits with
+    | some n => return bySign n (← natE x) (2 ^ 256 - 2 ^ n)
+    | none => atom e "Int" true
   | (``Bool.toNat, #[b]) => return s!"(ite {← boolE b} 1 0)"
   | (``Nat.sqrt, #[a]) =>
     if let some r := (← get).atoms[← instantiateMVars e]? then return r
@@ -398,6 +410,10 @@ partial def intE (e : Expr) : M String := do
       return p
     | _, _ => atom e "Int"
   | (``ite, #[_, c, _, a, b]) => return s!"(ite {← propE c} {← intE a} {← intE b})"
+  | (``Ratsol.Math.signedValue, #[bits, x]) =>
+    match ← natLit? bits with
+    | some n => return bySign n (← natE x) (-(2 ^ n))
+    | none => atom e "Int"
   | (``Ratsol.Spec.cond, #[c, a, b]) => return s!"(ite {← propE c} {← intE a} {← intE b})"
   | _ => atom e "Int"
 
@@ -655,22 +671,34 @@ def witnessConst (x : Expr) : M Unit := do
   let c ← valueE x
   modify fun s => { s with witnesses := s.witnesses.push c }
 
-/-- The parts `B`, `K`, `v` and `Q x` of the returned word of a statement, `∃ res, res < B ∧
-    v.toByteArray = (UInt256.ofNat (K * res)).toByteArray ∧ Q res`, for the variable `x` and a
-    literal `K`, 1 if the word is `res` itself; `Q x` is `True` for a function with no `ensures`,
-    where `∧ Q res` is gone. -/
-def returnedWord? (body : Expr) (x : Expr) : MetaM (Option (Expr × Nat × Expr × Expr)) := do
+/-- How the word of a returned value `res` is written in a statement. -/
+inductive WordForm where
+  /-- `K * res`, for a `bytesN`; `res` itself, with `K = 1`, for most types. -/
+  | scaled (k : Nat)
+  /-- `signExtend bits res`, for an `intN`. -/
+  | signed (bits : Nat)
+
+/-- The parts `B`, `w`, `v` and `Q x` of the returned word of a statement,
+    `∃ res, res < B ∧ v.toByteArray = (UInt256.ofNat (w res)).toByteArray ∧ Q res`, for the
+    variable `x`; `Q x` is `True` for a function with no `ensures`, where `∧ Q res` is gone. -/
+def returnedWord? (body : Expr) (x : Expr) : MetaM (Option (Expr × WordForm × Expr × Expr)) := do
   let body := body.instantiate1 x
   let isX (e : Expr) : Bool := e.consumeMData == x
-  -- the `K` of `(UInt256.ofNat (K * x)).toByteArray`
-  let scaleOfX? (e : Expr) : MetaM (Option Nat) := do
+  -- the `w` of `(UInt256.ofNat (w x)).toByteArray`
+  let formOfX? (e : Expr) : MetaM (Option WordForm) := do
     match e.consumeMData.getAppFnArgs with
     | (``EvmYul.UInt256.toByteArray, #[w]) =>
       match w.consumeMData.getAppFnArgs with
       | (``EvmYul.UInt256.ofNat, #[y]) =>
-        if isX y then return some 1
+        if isX y then return some (.scaled 1)
         match y.consumeMData.getAppFnArgs with
-        | (``HMul.hMul, #[_, _, _, _, k, y]) => if isX y then natLit? k else return none
+        | (``HMul.hMul, #[_, _, _, _, k, y]) =>
+          if !isX y then return none
+          match ← natLit? k with
+          | none | some 0 => return none
+          | some k => return some (.scaled k)
+        | (``Ratsol.Abi.signExtend, #[bits, y]) =>
+          if isX y then return (← natLit? bits).map .signed else return none
         | _ => return none
       | _ => return none
     | _ => return none
@@ -686,9 +714,8 @@ def returnedWord? (body : Expr) (x : Expr) : MetaM (Option (Expr × Nat × Expr 
       | (``Eq, #[_, lhs, rhs]) =>
         match lhs.consumeMData.getAppFnArgs with
         | (``EvmYul.UInt256.toByteArray, #[v]) =>
-          match ← scaleOfX? rhs with
-          | some k =>
-            if k = 0 || v.containsFVar x.fvarId! then return none else return some (bound, k, v, q)
+          match ← formOfX? rhs with
+          | some w => if v.containsFVar x.fvarId! then return none else return some (bound, w, v, q)
           | none => return none
         | _ => return none
       | _ => return none
@@ -725,14 +752,21 @@ partial def conclusionE (e : Expr) (pos : Bool) : M String := do
       else if pos then
         withLocalDecl n bi t fun x => do
           match ← returnedWord? body x with
-          | some (bound, k, v, q) =>
+          | some (bound, form, v, q) =>
             let word := mkApp (mkConst ``EvmYul.UInt256.toNat) v
-            let r ← if k = 1 then pure word else mkAppM ``HDiv.hDiv #[word, mkNatLit k]
+            let r ← match form with
+              | .scaled 1 => pure word
+              | .scaled k => mkAppM ``HDiv.hDiv #[word, mkNatLit k]
+              | .signed bits => mkAppM ``HMod.hMod #[word, mkNatLit (2 ^ bits)]
             let q := (q.abstract #[x]).instantiate1 r
             let bound := (bound.abstract #[x]).instantiate1 r
             let fits := s!"(< {← natE r} {← natE bound})"
-            let fits ← if k = 1 then pure fits
-              else pure s!"(= (mod {← natE word} {k}) 0) {fits}"
+            let fits ← match form with
+              | .scaled 1 => pure fits
+              | .scaled k => pure s!"(= (mod {← natE word} {k}) 0) {fits}"
+              | .signed bits =>
+                pure s!"(= {← natE (mkApp2 (mkConst ``Ratsol.Abi.signExtend) (mkNatLit bits) r)} \
+                  {← natE word}) {fits}"
             return s!"(and {fits} {← conclusionE q pos})"
           | none => atom e "Bool"
       else atom e "Bool"

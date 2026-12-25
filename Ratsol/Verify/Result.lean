@@ -1,5 +1,6 @@
 import Lean.Data.Json
 import Ratsol.Abi.Types
+import Ratsol.Math.Signed
 import Ratsol.Solc.Artifacts
 
 /-!
@@ -201,13 +202,14 @@ def bytesHex (size n : Nat) : String :=
 def addressHex (n : Nat) : String := bytesHex 20 n
 
 /-- A value of type `t`: an address and a `bytesN` in hexadecimal, with all their digits, a `bool` as
-    `true` or `false`, an integer in decimal. -/
+    `true` or `false`, an integer in decimal, with a minus sign if it is negative. -/
 def valueText (t : Ratsol.Abi.SolType) (n : Nat) : String :=
   match t, n with
   | .address, n => addressHex n
   | .fixedBytes size, n => bytesHex size n
   | .bool, 0 => "false"
   | .bool, 1 => "true"
+  | .int bits, n => toString (Ratsol.Math.signedValue bits n)
   | _, n => toString n
 
 def StorageWord.toJson (w : StorageWord) : Json :=
