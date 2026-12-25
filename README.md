@@ -42,6 +42,7 @@ lake exe rangeScenarios     # runs the Range example's concrete scenarios
 python3 scripts/check_yul.py ../ratsol-examples  # checks the Yul snapshots against solc (needs Foundry)
 python3 scripts/check_solc_json.py ../ratsol-examples  # checks the solc JSON snapshots (needs Foundry and solc 0.8.39)
 python3 scripts/check_openzeppelin_yul.py <openzeppelin-contracts>  # checks the mulDiv and sqrt snapshots (needs OpenZeppelin Contracts 5.7.0 and solc 0.8.39)
+python3 scripts/check_signed_yul.py   # checks the snapshot of the signed operations (needs solc 0.8.39)
 lake exe crossCheck         # compares Lean's storage layout and selectors with the solc JSON snapshots
 lake exe specCheck          # checks each example's specification and prints its SHA-256
 python3 scripts/check_specs.py ../ratsol-examples  # checks the specification snapshots and their hashes
@@ -77,6 +78,7 @@ A result counts as `PROVED` only if the theorem depends on Lean's standard axiom
 | `Ratsol/Yul/Checked.lean` | Checked arithmetic: `solc`'s panic block as statements (`panicBlock`), and what running it does (`exec_panicStores`, `exec_panicBlock`) |
 | `Ratsol/Math/MulDiv.lean`, `Ratsol/Yul/MulDiv.lean` | OpenZeppelin's `mulDiv`: the arithmetic behind it on natural numbers, and `call_mulDiv`, what a call of the function `solc` compiles it to does (see below) |
 | `Ratsol/Math/Sqrt.lean`, `Ratsol/Yul/Sqrt.lean` | OpenZeppelin's `sqrt`: why six Newton steps give `⌊√a⌋` for every word, on natural numbers, and `call_sqrt`, what a call of the function `solc` compiles it to does |
+| `Ratsol/Math/Signed.lean`, `Ratsol/Yul/CheckedSigned.lean` | The integer a word stands for in two's complement, with what the signed operations do to it; and what a call of the functions `solc` compiles checked `x * y`, `x / y` (on `int256` and `int24`) and `x % y` (on `int256`) to does |
 | `Ratsol/Layout/Mapping.lean` | `mappingSlot p k`, the slot of `m[k]` for a mapping at slot `p`, and `MappingSlotsInjective`, the collision freedom of keccak256 that proofs about mappings take as a hypothesis (see "Assumption: keccak256" below), and what it gives for address keys: different addresses have different slots (`addr_ne`), none of them a static slot (`ne_static`) |
 | `Ratsol/Layout/Packed.lean` | Packed storage: `Field`, a state variable's slot, byte offset and size as `solc`'s `storageLayout` gives them; `bits` and `setBits`, which read and write a range of bits of a slot word; reading a field after writing it gives the value written (`get_set_self`), and writing a field leaves every field of the slot that does not overlap it (`get_set_of_disjoint`) |
 | `Ratsol/Layout/Storage.lean` | `layout`: Solidity's rule placing state variables in storage (declaration order, packing, a slot of its own for each mapping), and its properties: no two variables share a byte (`layout_pairwise_disjoint`), each fits in its slot (`layout_fits`), no variable shares a mapping's slot (`layout_mapping_alone`) |
@@ -171,6 +173,7 @@ A result counts as `PROVED` only if the theorem depends on Lean's standard axiom
 | `test/RatsolTest/MulDiv/VC.lean` | Contracts that call `mulDiv`, rounded down, rounded up and with storage around the call, proved by `vc_meets` against specifications that say `x * y / d`; a specification that rounds the other way is not proved |
 | `test/RatsolTest/Sqrt/Code.lean` | The contracts that use `sqrt` (their sources and snapshots are next to it), the kernel's check that they hold the definition `call_sqrt` covers, and the interpreter's result on squares, their neighbours and the largest word |
 | `test/RatsolTest/Sqrt/VC.lean` | Contracts that call `sqrt`, rounded down, rounded up and on a checked product with storage around the call, proved by `vc_meets` against specifications that give the squares around the result; specifications that are off are not proved |
+| `test/RatsolTest/SignedOps/Code.lean` | A contract with signed products, quotients and remainders (its source and snapshot are next to it), whose function table the kernel compares with the definitions the theorems are about |
 | `test/RatsolTest/*/Spec.lean` | Each example's specification (a snapshot, `<Example>.spec`), its translation checked by the kernel against statements written out in the file, and the proof that each mutant does not meet it (the proof that the contract does is in `VC.lean`) (see "Specifications") |
 | `test/RatsolTest/Spec/` | Tests of the specification language, from SHA-256 to translation, and `lake exe specCheck` (`Main.lean`); `deployment` run on three examples' snapshots, and `DeploymentEstablishes` proved or refuted for small creation codes |
 | `test/RatsolTest/Verify/` | Tests of `ratsol-core`'s steps: the JSON of a result, the stops of `prepare` before hashing, each builtin `checkEnvironment` refuses, the interface as printed in the generated file, and the status from Lean's messages; the reading of a solver's answer into a call, and the counterexample a confirmed call becomes |
@@ -178,8 +181,9 @@ A result counts as `PROVED` only if the theorem depends on Lean's standard axiom
 | `test/RatsolTest/Diff/` | The EVMYulLean side of the differential test: Yul programs with their source text (`<yul ... >`), and `lake exe yulDiff` |
 | `difftest/` | The EVM side of the differential test (see below) |
 | `test/RatsolTest/Parser/` | Tests of each stage of the parser, and the check that it agrees with EVMYulLean's notation on the 49 differential test programs |
-| `scripts/check_yul.py` | Checks that the examples' snapshots of `solc`'s output (`test/RatsolTest/*/*.yul`, except `MulDiv/` and `Sqrt/`) are current, byte for byte, against `forge inspect` in `ratsol-examples`; `--update` rewrites them |
+| `scripts/check_yul.py` | Checks that the examples' snapshots of `solc`'s output (`test/RatsolTest/*/*.yul`, except `MulDiv/`, `Sqrt/` and `SignedOps/`) are current, byte for byte, against `forge inspect` in `ratsol-examples`; `--update` rewrites them |
 | `scripts/check_openzeppelin_yul.py` | The same for the snapshots in `test/RatsolTest/MulDiv/` and `test/RatsolTest/Sqrt/`, compiled by `solc` with a checkout of OpenZeppelin Contracts 5.7.0 |
+| `scripts/check_signed_yul.py` | The same for the snapshot in `test/RatsolTest/SignedOps/`, compiled by `solc` alone |
 | `scripts/check_specs.py` | Checks that the specification snapshots (`test/RatsolTest/*/*.spec`) are the files in `ratsol-examples/spec/`, byte for byte, and that the hash Lean computes for each is the SHA-256 that Python computes; `--update` rewrites them |
 | `scripts/check_solc_json.py` | The same for the snapshots of `solc`'s standard JSON output (`test/RatsolTest/*/*.json`: AST, `storageLayout`, `methodIdentifiers`, creation and runtime bytecode), compiled with the input `forge inspect ... standardJson` gives; it also checks that the `irOptimized` of the same compilation is the Yul snapshot, byte for byte |
 
@@ -566,7 +570,7 @@ theorem ownerCode_read : readRuntime ownerYul = .ok ownerCode := by kernel_rfl
 
 The theorem is checked by the kernel evaluating the parser on the snapshot, so neither the `yul_runtime%` elaborator nor compiled code is trusted for it. Kernel time grows faster than the text: 1–2 s for each example (2–4 KB), 5 s for a 10 KB `irOptimized` output, and 66 s for a 35 KB unoptimized output with 110 functions. What stays trusted is the parser and the lowering themselves, as definitions. They are cross-checked in two ways: the round trip above covers the parser, and the lowering is compared with EVMYulLean's notation, an independent translation from text to AST, on the six example contracts (their old hand-pasted code, removed now, was equal to the parser's result) and on all 49 differential test programs, which cover loops, `break`, `continue`, `leave` and functions with several return values (`test/RatsolTest/Parser/DiffPrograms.lean`).
 
-Snapshots (`test/RatsolTest/*/*.yul`) are compared with `solc`'s current output by `scripts/check_yul.py` (those in `MulDiv/` and `Sqrt/` by `scripts/check_openzeppelin_yul.py`), which are not part of `lake build`. Lake does not see files read with `include_str`, so `lakefile.lean` declares the snapshots as an input of the test library: changing one rebuilds the tests.
+Snapshots (`test/RatsolTest/*/*.yul`) are compared with `solc`'s current output by `scripts/check_yul.py` (those in `MulDiv/` and `Sqrt/` by `scripts/check_openzeppelin_yul.py`, and in `SignedOps/` by `scripts/check_signed_yul.py`), which are not part of `lake build`. Lake does not see files read with `include_str`, so `lakefile.lean` declares the snapshots as an input of the test library: changing one rebuilds the tests.
 
 ## Creation code and deployment
 
