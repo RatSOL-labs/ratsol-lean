@@ -50,6 +50,7 @@ import RatsolTest.MulDiv.VC
 import RatsolTest.Sqrt.Code
 import RatsolTest.Sqrt.VC
 import RatsolTest.Log2.Code
+import RatsolTest.Log2.VC
 import RatsolTest.Parser.Lexer
 import RatsolTest.Parser.Parser
 import RatsolTest.Parser.Print
