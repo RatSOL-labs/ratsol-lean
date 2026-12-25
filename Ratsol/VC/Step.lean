@@ -25,8 +25,8 @@ the conditions it leaves are arithmetic that `vc_omega` can decide, and a word r
 at the free memory pointer read back with `mload(64)`, into the word itself (`return_word_at_128`,
 `Ratsol.VC.Memory`), and the data of `solc`'s `Panic` and `Error` reverts into bytes
 (`Ratsol.VC.Revert`). A call of a proved `mulDiv` or `sqrt` becomes its result (`mulDivCall`,
-`sqrtCall`, `Ratsol.VC.Library`). Its discharger, `vc_simp_disch`, also tries `vc_omega` with the context, so a
-rewrite that needs a bound the context gives, such as `mod_addr_of_lt`, applies.
+`sqrtCall`, `Ratsol.VC.Library`). Its discharger, `vc_simp_disch`, also tries `vc_omega` with the
+context, so a rewrite that needs a bound the context gives, such as `mod_addr_of_lt`, applies.
 
 Proofs: `vc_simp` sets `implicitDefEqProofs := false`, so `simp` writes a proof step for every rewrite
 by an `rfl` lemma too. Without it, `simp` replaces `(UInt256.ofNat x).toNat` by `x % 2 ^ 256`
@@ -114,6 +114,44 @@ theorem eq_ite (p : Prop) [Decidable p] (a b c : EvmYul.UInt256) :
     a.eq (if p then b else c) = if p then a.eq b else a.eq c := by
   split <;> rfl
 
+/-- `solc`'s check of a product, `iszero(or(iszero(x), eq(y, div(mul(x, y), x))))`: it panics when the
+    product does not fit in a word. `a` and `b` are the values of the words `x` and `y`. -/
+theorem checked_mul {x y a b : Nat} [Decidable (a = 0)] [Decidable (b = x * y
+        % 115792089237316195423570985008687907853269984665640564039457584007913129639936 / a
+        % 115792089237316195423570985008687907853269984665640564039457584007913129639936)]
+    (ha : x % 115792089237316195423570985008687907853269984665640564039457584007913129639936 = a)
+    (hb : y % 115792089237316195423570985008687907853269984665640564039457584007913129639936 = b) :
+    ((if a = 0 then EvmYul.UInt256.ofNat 1 else .ofNat 0).lor
+      (if b = x * y
+          % 115792089237316195423570985008687907853269984665640564039457584007913129639936 / a
+          % 115792089237316195423570985008687907853269984665640564039457584007913129639936
+        then .ofNat 1 else .ofNat 0)).isZero
+      = if a * b < 115792089237316195423570985008687907853269984665640564039457584007913129639936
+        then .ofNat 0 else .ofNat 1 := by
+  have hN : 115792089237316195423570985008687907853269984665640564039457584007913129639936 > 0 := by decide
+  have hlt := Nat.mod_lt x hN
+  have hlt' := Nat.mod_lt y hN
+  have hp : x * y % 115792089237316195423570985008687907853269984665640564039457584007913129639936
+      = a * b % 115792089237316195423570985008687907853269984665640564039457584007913129639936 := by
+    rw [← ha, ← hb, ← Nat.mul_mod]
+  rcases Nat.eq_zero_or_pos a with h0 | h0
+  · have h : a * b < 115792089237316195423570985008687907853269984665640564039457584007913129639936 := by
+      rw [h0, Nat.zero_mul]; exact hN
+    rw [ite_eq_left h0, ite_eq_left h]
+    split <;> rfl
+  rw [ite_eq_right (by omega : ¬a = 0)]
+  by_cases h : a * b < 115792089237316195423570985008687907853269984665640564039457584007913129639936
+  · rw [ite_eq_left (by rw [hp, Nat.mod_eq_of_lt h, Nat.mul_div_cancel_left _ h0]; omega),
+      ite_eq_left h]
+    rfl
+  · -- the quotient of the reduced product is smaller than `b`
+    have hm := Nat.mod_lt (a * b) hN
+    have hq : a * b % 115792089237316195423570985008687907853269984665640564039457584007913129639936 / a < b :=
+      Nat.div_lt_of_lt_mul (by omega)
+    rw [ite_eq_right (by rw [hp]; exact Nat.ne_of_gt (Nat.lt_of_le_of_lt (Nat.mod_le _ _) hq)),
+      ite_eq_right h]
+    rfl
+
 /-- `add(a, b)` with `b` a number chosen by a condition, as in a quotient rounded up
     (`add(q, iszero(iszero(mulmod(x, y, d))))`): one number, that `add_ofNat` adds. -/
 theorem add_ite (p : Prop) [Decidable p] (a : EvmYul.UInt256) (b c : Nat) :
@@ -189,7 +227,8 @@ macro_rules
         Ratsol.Spec.getD_find?_eq_slotWord, Ratsol.Spec.slotWord_updateStorage,
         Ratsol.VC.slotWord_mod, Ratsol.VC.addr_val_mod, Ratsol.VC.mod_addr_of_lt, Ratsol.VC.andMask,
         Ratsol.VC.ofUInt256_ofNat_val, Ratsol.VC.selectorOf_mod,
-        Ratsol.VC.eq_ite, Ratsol.VC.add_ite, Ratsol.VC.ite_ofNat_eq_ofNat, Ratsol.VC.ite_true_false,
+        Ratsol.VC.eq_ite, Ratsol.VC.add_ite, Ratsol.VC.checked_mul,
+        Ratsol.VC.ite_ofNat_eq_ofNat, Ratsol.VC.ite_true_false,
         Ratsol.VC.ite_false_true,
         Nat.shiftRight_eq_div_pow, Nat.shiftLeft_eq, Nat.div_one, Nat.mul_one, Nat.mod_mod_of_dvd])
 
