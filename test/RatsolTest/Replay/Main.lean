@@ -11,6 +11,8 @@ import RatsolTest.Token.Code
 import RatsolTest.Token.Interface
 import RatsolTest.Range.Code
 import RatsolTest.Range.Interface
+import RatsolTest.Listing.Code
+import RatsolTest.Listing.Interface
 
 /-!
 # `lake exe counterexampleReplays`
@@ -21,15 +23,14 @@ violates its contract's specification on that call, in the expected way. The sam
 correct contract must not be a violation. A few more calls check the other verdicts: a call the
 statement is not about, and one on which a `forall` cannot be decided. Specifications with an
 invariant over a sum (Tally's, Token's and Vault's, Vault's again without the update of `withdrawn`,
-and a smaller one of Vault's withdrawals written here)
-check that the sum is computed from the storage before and after the call, that a storage in which
-the invariant does not hold is not a call the statement is about, and that a storage with a slot the
-replay cannot name leaves the sum unknown. Then, for every mutant, the model cvc5 gave for a query
-of one of its open goals (`Ratsol.VC.Smt.query`) is read into a call
-(`Ratsol.Verify.counterexample`), and the replay must confirm it too. Last, a model's entry of a
-mapping inside a mapping must be read as the entry of the inner mapping at the slot keccak256 gives
-for it, and a model's sum over a mapping larger than the entries it reads must be made up with
-entries for addresses the call does not use.
+and a smaller one of Vault's withdrawals written here) check that the sum is computed from the
+storage before and after the call, that a storage in which the invariant does not hold is not a call
+the statement is about, and that a storage with a slot the replay cannot name leaves the sum
+unknown. Then, for every mutant but Listing's, the model cvc5 gave for a query of one of its open
+goals (`Ratsol.VC.Smt.query`) is read into a call (`Ratsol.Verify.counterexample`), and the replay
+must confirm it too. Last, a model's entry of a mapping inside a mapping must be read as the entry
+of the inner mapping at the slot keccak256 gives for it, and a model's sum over a mapping larger
+than the entries it reads must be made up with entries for addresses the call does not use.
 
 Each specification is read from its snapshot, `test/RatsolTest/<Contract>/<Contract>.spec`, and
 checked against the contract's interface, so run this from the root of ratsol-lean. Exits non-zero
@@ -40,6 +41,7 @@ namespace RatsolTest.Replay.Main
 
 open EvmYul EvmYul.Yul.Ast Ratsol.Spec Ratsol.Replay
 open RatsolTest.Owner RatsolTest.Vault RatsolTest.Tally RatsolTest.Token RatsolTest.Range
+open RatsolTest.Listing
 
 def describeViolation : Violation → String
   | .notReverted => "violated: not reverted"
@@ -119,6 +121,7 @@ def main : IO UInt32 := do
   let tally ← checked "Tally" RatsolTest.Tally.handWritten
   let token ← checked "Token" RatsolTest.Token.handWritten
   let range ← checked "Range" RatsolTest.Range.handWritten
+  let listing ← checked "Listing" RatsolTest.Listing.handWritten
   let withdrawals ← checkedText "Vault" (vaultWithGhosts true) RatsolTest.Vault.handWritten
   let withdrawalsNoUpdate ← checkedText "Vault" (vaultWithGhosts false)
     RatsolTest.Vault.handWritten
@@ -158,6 +161,14 @@ def main : IO UInt32 := do
   let includeCx : Counterexample :=
     { caller := addr alice, value := .ofNat 0, args := [5],
       storage := [(.slot 0, 2 + 8 * 2 ^ 128)] }
+  -- ListingTruncatedPrice wraps a price that does not fit: alice, the seller, raises the largest
+  -- uint96 by 1.
+  let raiseCx : Counterexample :=
+    { caller := addr alice, value := .ofNat 0, args := [1],
+      storage := [(.slot 0, alice + (2 ^ 96 - 1) * 2 ^ 160)] }
+  -- ListingWrongTag takes the tag from the terms: with terms 2 the tag becomes 0, not 1.
+  let describeCx : Counterexample :=
+    { caller := addr alice, value := .ofNat 0, args := [1, 2], storage := [(.slot 0, alice)] }
   let cases : List Case := [
     ⟨"OwnerBuggy setOwner", ownerBuggyCode, owner, "setOwner(address)", ownerCx,
       "violated: not reverted"⟩,
@@ -181,6 +192,15 @@ def main : IO UInt32 := do
     ⟨"RangeBuggy include", rangeBuggyCode, range, "include(uint128)", includeCx,
       "violated: ensures fails"⟩,
     ⟨"Range include", rangeCode, range, "include(uint128)", includeCx, "holds"⟩,
+    ⟨"ListingTruncatedPrice raise", listingTruncatedPriceCode, listing, "raise(uint96)", raiseCx,
+      "violated: not reverted"⟩,
+    ⟨"Listing raise", listingCode, listing, "raise(uint96)", raiseCx, "holds"⟩,
+    ⟨"ListingWrongTag describe", listingWrongTagCode, listing, "describe(bytes4,bytes32)",
+      describeCx, "violated: ensures fails"⟩,
+    ⟨"Listing describe", listingCode, listing, "describe(bytes4,bytes32)", describeCx, "holds"⟩,
+    -- an argument that is not a bytes4
+    ⟨"Listing describe, dirty bytes4", listingCode, listing, "describe(bytes4,bytes32)",
+      { describeCx with args := [2 ^ 32, 2] }, "not a call"⟩,
     -- an argument that is not an address
     ⟨"OwnerBuggy setOwner, dirty address", ownerBuggyCode, owner, "setOwner(address)",
       { ownerCx with args := [2 ^ 160] }, "not a call"⟩,

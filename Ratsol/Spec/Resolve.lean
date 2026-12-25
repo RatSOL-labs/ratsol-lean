@@ -17,11 +17,12 @@ variable, a parameter or an enclosing `forall` variable. A state variable is pla
 `Ratsol.Layout.layout`, the rule `lake exe crossCheck` compares with `solc`'s `storageLayout`.
 
 Types. Every expression is a number (`uintN` values, `msg.value`, literals, arithmetic), an address
-(`msg.sender`, `address` values) or a proposition (`bool` values, comparisons, connectives):
+(`msg.sender`, `address` values), a `bytesN` or a proposition (`bool` values, comparisons,
+connectives):
 
-- `+ - *` and `< <= > >=` take numbers; `==` and `!=` take two numbers, two addresses or two
-  propositions (then `==` is `↔`); `&& || ! ==>` take propositions; `c ? a : b` takes a proposition and
-  two numbers or two addresses;
+- `+ - *` and `< <= > >=` take numbers; `==` and `!=` take two numbers, two addresses, two `bytesN` of
+  the same `N` or two propositions (then `==` is `↔`); `&& || ! ==>` take propositions; `c ? a : b`
+  takes a proposition and two numbers, two addresses or two `bytesN` of the same `N`;
 - `m[k]` needs a mapping state variable with `address` keys and `uint256` values (the only mappings
   supported so far), and an address `k`;
 - `type(T).max` needs `T = uintN`; `forall (T x) e` ranges over the values of `T`;
@@ -108,21 +109,24 @@ def Checked.hasInvariant (c : Checked) : Bool :=
 numbers below it. -/
 def _root_.Ratsol.Abi.SolType.bound : SolType → Nat
   | .uint bits => 2 ^ bits
+  | .fixedBytes size => 2 ^ (8 * size)
   | .address => 2 ^ 160
   | .bool => 2
   | .mapping _ _ => 0
 
 namespace Resolve
 
-/-- A checked expression: a number, an address or a proposition. -/
+/-- A checked expression: a number, an address, a `bytesN` (for `N = size`) or a proposition. -/
 inductive Typed where
   | num (t : Term)
   | addr (t : Term)
+  | bytes (size : Nat) (t : Term)
   | prop (p : Formula)
 
 def Typed.describe : Typed → String
   | .num _ => "a number"
   | .addr _ => "an address"
+  | .bytes size _ => s!"a bytes{size}"
   | .prop _ => "a proposition"
 
 def _root_.Ratsol.Spec.Syntax.BinOp.symbol : BinOp → String
@@ -158,6 +162,7 @@ def lookup (x : String) : List Param → Option (Nat × SolType)
 def typed (t : SolType) (term : Term) : Typed :=
   match t with
   | .address => .addr term
+  | .fixedBytes size => .bytes size term
   | .bool => .prop (.isTrue term)
   | _ => .num term
 
@@ -244,6 +249,8 @@ def resolve (s : Scope) : Expr → Except String Typed
   | .bin op a b => do
     let ra ← resolve s a
     let rb ← resolve s b
+    let mismatch : Except String Typed :=
+      .error s!"'{op.symbol}' cannot take {ra.describe} and {rb.describe}"
     match op, ra, rb with
     | .add, .num x, .num y => .ok (.num (.add x y))
     | .sub, .num x, .num y => .ok (.num (.sub x y))
@@ -256,22 +263,27 @@ def resolve (s : Scope) : Expr → Except String Typed
     | .ge, .num x, .num y => .ok (.prop (.le y x))
     | .eq, .num x, .num y => .ok (.prop (.eq x y))
     | .eq, .addr x, .addr y => .ok (.prop (.eq x y))
+    | .eq, .bytes m x, .bytes n y => if m = n then .ok (.prop (.eq x y)) else mismatch
     | .eq, .prop p, .prop q => .ok (.prop (.iff p q))
     | .ne, .num x, .num y => .ok (.prop (.not (.eq x y)))
     | .ne, .addr x, .addr y => .ok (.prop (.not (.eq x y)))
+    | .ne, .bytes m x, .bytes n y => if m = n then .ok (.prop (.not (.eq x y))) else mismatch
     | .ne, .prop p, .prop q => .ok (.prop (.not (.iff p q)))
     | .and, .prop p, .prop q => .ok (.prop (.and p q))
     | .or, .prop p, .prop q => .ok (.prop (.or p q))
     | .imp, .prop p, .prop q => .ok (.prop (.imp p q))
-    | _, _, _ => .error s!"'{op.symbol}' cannot take {ra.describe} and {rb.describe}"
+    | _, _, _ => mismatch
   | .cond c a b => do
     let rc ← resolve s c
     let ra ← resolve s a
     let rb ← resolve s b
+    let mismatch : Except String Typed := .error s!"'?:' needs two numbers, two addresses or two \
+      bytesN of the same N, not {ra.describe} and {rb.describe}"
     match rc, ra, rb with
     | .prop p, .num x, .num y => .ok (.num (.ite p x y))
     | .prop p, .addr x, .addr y => .ok (.addr (.ite p x y))
-    | .prop _, _, _ => .error s!"'?:' needs two numbers or two addresses, not {ra.describe} and {rb.describe}"
+    | .prop p, .bytes m x, .bytes n y => if m = n then .ok (.bytes m (.ite p x y)) else mismatch
+    | .prop _, _, _ => mismatch
     | _, _, _ => .error s!"the condition of '?:' must be a proposition, not {rc.describe}"
   | .all t x body => do
     if s.declares x then .error s!"the name '{x}' is already used"

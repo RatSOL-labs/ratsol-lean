@@ -110,6 +110,7 @@ def disproved : Result :=
 -- values by type, and revert data
 #guard valueText .bool 1 == "true" && valueText .bool 0 == "false"
 #guard valueText (.uint 8) 255 == "255"
+#guard valueText (.fixedBytes 4) 0xabcdef == "0x00abcdef" && valueText (.fixedBytes 1) 0 == "0x00"
 #guard (Counterexample.toJson { ownerCounterexample with revertData := some "0x4e487b71" }
   |>.getObjValD "revertData") == "0x4e487b71"
 

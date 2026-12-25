@@ -103,7 +103,7 @@ example : err "spec C { function g(uint256 x, address a) { ensures forall (addre
 example : err "spec C { function g(uint256 x, address a) { ensures x == type(address).max; } }" =
     "line 1, column 45: type(address).max needs an unsigned integer type" := rfl
 example : err "spec C { function g(uint256 x, address a) { ensures (x < 1 ? frozen : true); } }" =
-    "line 1, column 45: '?:' needs two numbers or two addresses, not a proposition and a proposition" :=
+    "line 1, column 45: '?:' needs two numbers, two addresses or two bytesN of the same N, not a proposition and a proposition" :=
   rfl
 example : err "spec C { function q() { } }" = "line 1, column 10: the contract has no function q()" := rfl
 example : err "spec C { function h(address keeper) { } }" =
@@ -112,6 +112,33 @@ example : err "spec C { function g(uint256 x, address x) { } }" =
     "line 1, column 10: the parameter 'x' is declared twice" := rfl
 example : err "spec C { function f() { } function f() { } }" =
     "line 1, column 27: the function f() is specified twice" := rfl
+
+-- `bytesN`: `tag`, `stage` and `code` share slot 0, `hash` fills slot 1. Values of the same `N`
+-- compare with `==` and `!=` only, and `forall` ranges over all of them.
+def bytesEnsures (e : String) : Except String Formula :=
+  (checkText ⟨"C", [⟨"tag", .fixedBytes 4⟩, ⟨"stage", .uint 24⟩, ⟨"code", .fixedBytes 20⟩,
+      ⟨"hash", .fixedBytes 32⟩], [("f(bytes4,bytes32)", 1)]⟩
+    ("spec C { function f(bytes4 t, bytes32 h) returns (bytes20) { ensures " ++ e ++ "; } }")).map
+      fun c => (c.functions.map (·.ensures)).headD .ff
+
+example : bytesEnsures "tag == t && hash != h && result == old(code)" =
+    .ok (.and (.and (.eq (.field false ⟨0, 0, 4⟩) (.param 0)) (.not (.eq (.word false 1) (.param 1))))
+      (.eq .result (.field true ⟨0, 7, 20⟩))) := rfl
+example : bytesEnsures "tag == (stage == 0 ? t : old(tag))" =
+    .ok (.eq (.field false ⟨0, 0, 4⟩) (.ite (.eq (.field false ⟨0, 4, 3⟩) (.lit 0)) (.param 0)
+      (.field true ⟨0, 0, 4⟩))) := rfl
+example : bytesEnsures "forall (bytes2 b) b == b" =
+    .ok (.all (2 ^ 16) (.eq (.bound 0) (.bound 0))) := rfl
+example : bytesEnsures "t == h" =
+    .error "line 1, column 62: '==' cannot take a bytes4 and a bytes32" := rfl
+example : bytesEnsures "t != 0" =
+    .error "line 1, column 62: '!=' cannot take a bytes4 and a number" := rfl
+example : bytesEnsures "tag < t" =
+    .error "line 1, column 62: '<' cannot take a bytes4 and a bytes4" := rfl
+example : bytesEnsures "result == (stage == 0 ? t : h)" =
+    .error "line 1, column 62: '?:' needs two numbers, two addresses or two bytesN of the same N, not a bytes4 and a bytes32" := rfl
+example : bytesEnsures "type(bytes4).max == 0" =
+    .error "line 1, column 62: type(bytes4).max needs an unsigned integer type" := rfl
 
 -- Ghost variables, invariants, updates and sums. An invariant reads the state after (`false`), a sum
 -- is read before or after the call like a state variable, a ghost variable is its value before the

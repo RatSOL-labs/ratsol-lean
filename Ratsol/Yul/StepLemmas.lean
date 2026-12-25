@@ -38,6 +38,7 @@ open EvmYul EvmYul.Operation
 @[simp] theorem step_SHL : step (τ := .Yul) SHL none = Yul.execBinOp (flip UInt256.shiftLeft) := rfl
 @[simp] theorem step_SHR : step (τ := .Yul) SHR none = Yul.execBinOp (flip UInt256.shiftRight) := rfl
 @[simp] theorem step_SAR : step (τ := .Yul) SAR none = Yul.execBinOp UInt256.sar := rfl
+@[simp] theorem step_POP : step (τ := .Yul) POP none = λ s _ ↦ .ok (s, none) := rfl
 @[simp] theorem step_CALLER : step (τ := .Yul) CALLER none =
     Yul.executionEnvOp (.ofNat ∘ Fin.val ∘ ExecutionEnv.source) := rfl
 @[simp] theorem step_CALLVALUE : step (τ := .Yul) CALLVALUE none =

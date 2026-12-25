@@ -16,17 +16,19 @@ For a function `f(T₁ x₁, ..., Tₙ xₙ)` with selector `sel` and code `code
 ```
 ∀ σ caller value, ∀ x₁ < bound T₁, ..., ∀ xₙ < bound Tₙ,
   requires →
-  let r := call code σ caller value sel [x₁, ..., xₙ]
+  let r := call code σ caller value sel [w₁, ..., wₙ]
   (reverts_if → r reverts) ∧
   (¬ reverts_if → ∃ σ', r ends normally with storage σ' ∧ ensures)
 ```
 
-where `requires` and `reverts_if` are read in the storage `σ` before the call, and `ensures` in `σ'`
-(and `σ` under `old`). So the call reverts exactly when `reverts_if` holds: a function that always
-reverts fails the second part, one that never does fails the first. A call that does not revert must
-end normally (with `stop`, `return` or the end of the code), not with another exception or by running
-out of fuel. For a function that returns a value of type `T`, it must also return one word, the ABI
-encoding of some `res < bound T`, and `result` in `ensures` is `res`.
+where `wᵢ` is the ABI word of `xᵢ`: `xᵢ` itself, except for a `bytesN`, whose bytes are at the high
+end of the word (`SolType.encode`). `requires` and `reverts_if` are read in the storage `σ` before
+the call, and `ensures` in `σ'` (and `σ` under `old`). So the call reverts exactly when `reverts_if`
+holds: a function that always reverts fails the second part, one that never does fails the first. A
+call that does not revert must end normally (with `stop`, `return` or the end of the code), not with
+another exception or by running out of fuel. For a function that returns a value of type `T`, it
+must also return one word, the ABI encoding of some `res < bound T`, and `result` in `ensures` is
+`res`.
 
 The arguments range over the values of their types, encoded as the ABI encodes them: a call with
 other calldata (dirty upper bits, too short, an unknown selector) is not covered. The storage, the
@@ -63,8 +65,8 @@ namespace Ratsol.Spec
 
 open EvmYul EvmYul.Yul Ratsol.Abi Ratsol.Yul Ratsol.Layout
 
-/-- The outcome of `caller` calling the function with selector `sel` with arguments `args` and
-`value` wei, on the contract with runtime code `code` and storage `σ`. -/
+/-- The outcome of `caller` calling the function with selector `sel` with the argument words `args`
+and `value` wei, on the contract with runtime code `code` and storage `σ`. -/
 def call (code : Ast.YulContract) (σ : Storage) (caller : AccountAddress) (value : UInt256) (sel : Nat)
     (args : List Nat) : Except Yul.Exception (Yul.State × List Literal) :=
   callDispatcher 100 .none (txStateWith code σ caller value (calldataOf sel args))
@@ -99,7 +101,8 @@ def Succeeds (returns : Option SolType) (r : Except Yul.Exception (Yul.State × 
   ∃ σ', storageAfter r = some σ' ∧
     match returns with
     | none => post σ' 0
-    | some t => ∃ res, res < t.bound ∧ returnData r = some (UInt256.ofNat res).toByteArray ∧ post σ' res
+    | some t => ∃ res, res < t.bound ∧
+        returnData r = some (UInt256.ofNat (t.encode res)).toByteArray ∧ post σ' res
 
 /-- The theorem that `code` meets the specification `f`, for a specification with the invariant
 `inv` and `ghosts` ghost variables, without the keccak256 hypothesis. -/
@@ -110,7 +113,7 @@ def FunSpec.statement (code : Ast.YulContract) (inv : Formula) (ghosts : Nat) (f
       let env : Env := ⟨σ, σ, caller, value, args, [], 0, gs⟩
       assuming inv env <|
       assuming f.requires env <|
-        let r := call code σ caller value f.selector args
+        let r := call code σ caller value f.selector (encodeArgs (f.params.map (·.type)) args)
         (f.revertsIf.holds env → callReverted r = true) ∧
         (¬ f.revertsIf.holds env →
           Succeeds f.returns r fun σ' res =>
@@ -128,16 +131,16 @@ def Checked.statement (c : Checked) (code : Ast.YulContract) (f : FunSpec) : Pro
   | some n => MappingSlotsInjective n → f.statement code c.invariant c.ghosts.length
 
 /-- The theorem that a deployment establishes the invariant: for any caller, value and constructor
-arguments of the types `params`, a deployment `deploy caller value args` that ends normally leaves a
-storage in which the invariant holds, with the ghost variables at their values at deployment. Under
-the specification's keccak256 hypothesis. A deployment that reverts establishes nothing and needs
-nothing. -/
+arguments of the types `params`, a deployment `deploy caller value words`, for the ABI words of the
+arguments, that ends normally leaves a storage in which the invariant holds, with the ghost
+variables at their values at deployment. Under the specification's keccak256 hypothesis. A
+deployment that reverts establishes nothing and needs nothing. -/
 def Checked.initStatement (c : Checked) (params : List SolType)
     (deploy : AccountAddress → UInt256 → List Nat → Except Yul.Exception (Yul.State × List Literal)) :
     Prop :=
   let s := ∀ (caller : AccountAddress) (value : UInt256),
     forallArgs params fun args =>
-      ∀ σ, storageAfter (deploy caller value args) = some σ →
+      ∀ σ, storageAfter (deploy caller value (encodeArgs params args)) = some σ →
         c.invariant.holds ⟨σ, σ, caller, value, args, [], 0, c.ghosts.map fun g => (g.2 : Int)⟩
   match c.slotsHyp with
   | none => s

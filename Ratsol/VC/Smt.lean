@@ -44,7 +44,8 @@ What it knows:
 - the ghost variables' values before the call, which a model gives;
 - in the conclusion, `∀ x, P x`: a model gives a value to `x` for which `P x` fails, a witness;
   and the returned word `∃ res < B, v.toByteArray = (UInt256.ofNat res).toByteArray ∧ Q res`
-  (without `∧ Q res` for a function with no `ensures`), whose only candidate is `v`.
+  (without `∧ Q res` for a function with no `ensures`), whose only candidate is `v`, or `v / K` for
+  the word `K * res` of a `bytesN`.
 -/
 
 namespace Ratsol.VC.Smt
@@ -179,27 +180,98 @@ def finBound? (t : Expr) : MetaM (Option Nat) := do
   | (``Fin, #[n]) => natLit? (← whnf n)
   | _ => return none
 
-/-- Some `k` with `e < 2 ^ k`, read from the form of `e`: a remainder by `2 ^ k`, or a literal. -/
-def lowBits? (e : Expr) : MetaM (Option Nat) := do
-  let e := e.consumeMData
-  if let some n ← natLit? e then return some (Nat.log2 n + 1)
-  match e.getAppFnArgs with
-  | (``HMod.hMod, #[.const ``Nat _, _, _, _, _, b]) => return (← natLit? b).bind log2?
-  | _ => return none
+/-- The bits of a number that can be 1: those of `mask` below bit 512, and those from bit 512 on if
+    `high`. -/
+structure Bits where
+  mask : Nat
+  high : Bool
 
-/-- Some `j` with `2 ^ j ∣ e`, read from the form of `e`: a product with a multiple of `2 ^ j`,
-    or a shift left by `j`. -/
-def zeroBits? (e : Expr) : MetaM (Option Nat) := do
+namespace Bits
+
+def width : Nat := 512
+
+/-- Any bit from `j` on. -/
+def from_ (j : Nat) : Bits := ⟨2 ^ width - 2 ^ min j width, true⟩
+
+/-- Any bit below `k`. -/
+def below (k : Nat) : Bits := if k ≤ width then ⟨2 ^ k - 1, false⟩ else from_ 0
+
+def disjoint (a b : Bits) : Bool := a.mask &&& b.mask == 0 && !(a.high && b.high)
+
+def shiftLeft (a : Bits) (k : Nat) : Bits :=
+  if k > width then from_ width
+  else
+    let m := a.mask <<< k
+    ⟨m % 2 ^ width, a.high || m ≥ 2 ^ width⟩
+
+def shiftRight (a : Bits) (k : Nat) : Bits :=
+  -- bits from 512 on can move into the last `k` places
+  if a.high then ⟨(a.mask >>> k) ||| (from_ (width - k)).mask, true⟩ else ⟨a.mask >>> k, false⟩
+
+/-- The number of zeros `n` ends with in binary, for `n ≠ 0`. -/
+def zeros (n : Nat) : Nat := ((List.range width).takeWhile fun i => n % 2 ^ (i + 1) = 0).length
+
+end Bits
+
+/-- The bits of `e` that can be 1, read from the form of `e`: literals, and sums, `|||`, `&&&`,
+    shifts, products, quotients and remainders of such numbers by literals; words, and variables
+    with a hypothesis `x < n` for a literal `n`. -/
+partial def bitsOf (e : Expr) : MetaM Bits := do
   let e := e.consumeMData
-  let twos (n : Nat) : Option Nat :=
-    if n = 0 then none else some ((List.range 256).takeWhile (fun i => n % 2 ^ (i + 1) = 0)).length
+  if let some n ← natLit? e then
+    return if n < 2 ^ Bits.width then ⟨n, false⟩ else .from_ 0
+  let mul (a : Expr) (n : Nat) : MetaM Bits := do
+    if n = 0 then return ⟨0, false⟩
+    match log2? n with
+    | some k => return (← bitsOf a).shiftLeft k
+    | none => return .from_ (Bits.zeros n)
+  if e.isFVar then
+    for d in ← getLCtx do
+      let (``LT.lt, #[_, _, x, n]) := (← instantiateMVars d.type).getAppFnArgs | continue
+      unless x.consumeMData == e do continue
+      if let some (n + 1) ← natLit? n then return .below (if n = 0 then 0 else Nat.log2 n + 1)
+    return .from_ 0
   match e.getAppFnArgs with
+  | (``Ratsol.Spec.slotWord, #[_, _]) | (``EvmYul.UInt256.toNat, #[_]) => return .below 256
+  | (``HMod.hMod, #[.const ``Nat _, _, _, _, a, b]) =>
+    match ← natLit? b with
+    | some 0 | none => return .from_ 0
+    | some n => match log2? n with
+      | some k => if k ≤ Bits.width then return ⟨(← bitsOf a).mask % 2 ^ k, false⟩ else bitsOf a
+      | none => return .below (Nat.log2 n + 1)
+  | (``HDiv.hDiv, #[.const ``Nat _, _, _, _, a, b]) =>
+    match (← natLit? b).bind log2? with
+    | some k => return (← bitsOf a).shiftRight k
+    | none => return .from_ 0
   | (``HMul.hMul, #[.const ``Nat _, _, _, _, a, b]) =>
     match ← natLit? b, ← natLit? a with
-    | some n, _ | _, some n => return twos n
-    | _, _ => return none
-  | (``HShiftLeft.hShiftLeft, #[.const ``Nat _, _, _, _, _, b]) => natLit? b
-  | _ => return none
+    | some n, _ => mul a n
+    | _, some n => mul b n
+    | _, _ => return .from_ 0
+  | (``HShiftLeft.hShiftLeft, #[.const ``Nat _, _, _, _, a, b]) =>
+    match ← natLit? b with
+    | some k => return (← bitsOf a).shiftLeft k
+    | none => return .from_ 0
+  | (``HShiftRight.hShiftRight, #[.const ``Nat _, _, _, _, a, b]) =>
+    match ← natLit? b with
+    | some k => return (← bitsOf a).shiftRight k
+    | none => return .from_ 0
+  | (``HAdd.hAdd, #[.const ``Nat _, _, _, _, a, b]) =>
+    let a ← bitsOf a
+    let b ← bitsOf b
+    -- without a common bit nothing carries
+    if a.disjoint b then return ⟨a.mask ||| b.mask, a.high || b.high⟩
+    let m := a.mask ||| b.mask
+    return if m = 0 then .from_ Bits.width else .from_ (Bits.zeros m)
+  | (``HOr.hOr, #[.const ``Nat _, _, _, _, a, b]) =>
+    let a ← bitsOf a
+    let b ← bitsOf b
+    return ⟨a.mask ||| b.mask, a.high || b.high⟩
+  | (``HAnd.hAnd, #[.const ``Nat _, _, _, _, a, b]) =>
+    let a ← bitsOf a
+    let b ← bitsOf b
+    return ⟨a.mask &&& b.mask, a.high && b.high⟩
+  | _ => return .from_ 0
 
 mutual
 /-- A natural number, as an SMT integer. -/
@@ -238,10 +310,8 @@ partial def natE (e : Expr) : M String := do
     | _, _ => atom e "Int" true
   | (``HOr.hOr, #[.const ``Nat _, _, _, _, a, b]) =>
     -- `solc` writes a packed field with `or` of disjoint bit ranges: then it is a sum
-    match ← lowBits? a, ← zeroBits? b, ← lowBits? b, ← zeroBits? a with
-    | some k, some j, _, _ | _, _, some k, some j =>
-      if k ≤ j then return s!"(+ {← natE a} {← natE b})" else atom e "Int" true
-    | _, _, _, _ => atom e "Int" true
+    if (← bitsOf a).disjoint (← bitsOf b) then return s!"(+ {← natE a} {← natE b})"
+    else atom e "Int" true
   | (``HShiftRight.hShiftRight, #[.const ``Nat _, _, _, _, a, b]) =>
     match ← natLit? b with
     | some k => return s!"(div {← natE a} {2 ^ k})"
@@ -546,20 +616,25 @@ def witnessConst (x : Expr) : M Unit := do
   let c ← valueE x
   modify fun s => { s with witnesses := s.witnesses.push c }
 
-/-- The parts `B`, `v` and `Q x` of the returned word of a statement,
-    `∃ res, res < B ∧ v.toByteArray = (UInt256.ofNat res).toByteArray ∧ Q res`, for the variable
-    `x`; `Q x` is `True` for a function with no `ensures`, where `∧ Q res` is gone. -/
-def returnedWord? (body : Expr) (x : Expr) : MetaM (Option (Expr × Expr × Expr)) := do
+/-- The parts `B`, `K`, `v` and `Q x` of the returned word of a statement, `∃ res, res < B ∧
+    v.toByteArray = (UInt256.ofNat (K * res)).toByteArray ∧ Q res`, for the variable `x` and a
+    literal `K`, 1 if the word is `res` itself; `Q x` is `True` for a function with no `ensures`,
+    where `∧ Q res` is gone. -/
+def returnedWord? (body : Expr) (x : Expr) : MetaM (Option (Expr × Nat × Expr × Expr)) := do
   let body := body.instantiate1 x
   let isX (e : Expr) : Bool := e.consumeMData == x
-  -- `(UInt256.ofNat x).toByteArray`
-  let isBytesOfX (e : Expr) : Bool :=
+  -- the `K` of `(UInt256.ofNat (K * x)).toByteArray`
+  let scaleOfX? (e : Expr) : MetaM (Option Nat) := do
     match e.consumeMData.getAppFnArgs with
     | (``EvmYul.UInt256.toByteArray, #[w]) =>
       match w.consumeMData.getAppFnArgs with
-      | (``EvmYul.UInt256.ofNat, #[y]) => isX y
-      | _ => false
-    | _ => false
+      | (``EvmYul.UInt256.ofNat, #[y]) =>
+        if isX y then return some 1
+        match y.consumeMData.getAppFnArgs with
+        | (``HMul.hMul, #[_, _, _, _, k, y]) => if isX y then natLit? k else return none
+        | _ => return none
+      | _ => return none
+    | _ => return none
   match body.consumeMData.getAppFnArgs with
   | (``And, #[lt, rest]) =>
     let (eq, q) := match rest.consumeMData.getAppFnArgs with
@@ -572,8 +647,10 @@ def returnedWord? (body : Expr) (x : Expr) : MetaM (Option (Expr × Expr × Expr
       | (``Eq, #[_, lhs, rhs]) =>
         match lhs.consumeMData.getAppFnArgs with
         | (``EvmYul.UInt256.toByteArray, #[v]) =>
-          if isBytesOfX rhs && !v.containsFVar x.fvarId! then return some (bound, v, q)
-          else return none
+          match ← scaleOfX? rhs with
+          | some k =>
+            if k = 0 || v.containsFVar x.fvarId! then return none else return some (bound, k, v, q)
+          | none => return none
         | _ => return none
       | _ => return none
     | _ => return none
@@ -609,11 +686,15 @@ partial def conclusionE (e : Expr) (pos : Bool) : M String := do
       else if pos then
         withLocalDecl n bi t fun x => do
           match ← returnedWord? body x with
-          | some (bound, v, q) =>
-            let r := mkApp (mkConst ``EvmYul.UInt256.toNat) v
+          | some (bound, k, v, q) =>
+            let word := mkApp (mkConst ``EvmYul.UInt256.toNat) v
+            let r ← if k = 1 then pure word else mkAppM ``HDiv.hDiv #[word, mkNatLit k]
             let q := (q.abstract #[x]).instantiate1 r
             let bound := (bound.abstract #[x]).instantiate1 r
-            return s!"(and (< {← wordE v} {← natE bound}) {← conclusionE q pos})"
+            let fits := s!"(< {← natE r} {← natE bound})"
+            let fits ← if k = 1 then pure fits
+              else pure s!"(= (mod {← natE word} {k}) 0) {fits}"
+            return s!"(and {fits} {← conclusionE q pos})"
           | none => atom e "Bool"
       else atom e "Bool"
     | _ => propE e

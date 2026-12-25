@@ -136,7 +136,8 @@ theorem loops_establishes : Establishes iface [] (deploy loopsCode) text := by
 theorem loops_fails : ¬ DeploymentEstablishes iface [] loops creation runtime text := by
   rw [deploymentEstablishes_iff loops_deployment]
   rintro ⟨-, h, -⟩
-  have hf := loops_outOfFuel contractAddr ⟨0⟩
+  have hf : outOfFuel (deploy loopsCode contractAddr ⟨0⟩ (Ratsol.Abi.encodeArgs [] [])) = true :=
+    loops_outOfFuel contractAddr ⟨0⟩
   rcases h contractAddr ⟨0⟩ with h | ⟨σ, h⟩
   · rw [callReverted_of_outOfFuel hf] at h
     exact Bool.false_ne_true h
@@ -160,7 +161,8 @@ theorem loops_mapping_fails :
 #assert_proved loops_mapping_fails
 
 -- The types the examples' constructors take are accepted.
-example : ∀ t ∈ [Ratsol.Abi.SolType.uint 256, .uint 128, .address, .bool], t.IsValue ∧ t.WellFormed := by
+example : ∀ t ∈ [Ratsol.Abi.SolType.uint 256, .uint 128, .fixedBytes 4, .address,
+    .bool], t.IsValue ∧ t.WellFormed := by
   decide
 
 /-! ## A deployment that breaks the invariant -/

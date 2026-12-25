@@ -7,6 +7,7 @@ import RatsolTest.Vault.Interface
 import RatsolTest.Tally.Interface
 import RatsolTest.Token.Interface
 import RatsolTest.Range.Interface
+import RatsolTest.Listing.Interface
 
 /-!
 # `lake exe crossCheck`
@@ -43,7 +44,11 @@ def cases : List (String × String × Expected) := [
   ("test/RatsolTest/Token/Token.json", "Token", RatsolTest.Token.handWritten),
   ("test/RatsolTest/Token/TokenBuggy.json", "TokenBuggy", RatsolTest.Token.handWritten),
   ("test/RatsolTest/Range/Range.json", "Range", RatsolTest.Range.handWritten),
-  ("test/RatsolTest/Range/RangeBuggy.json", "RangeBuggy", RatsolTest.Range.handWritten)]
+  ("test/RatsolTest/Range/RangeBuggy.json", "RangeBuggy", RatsolTest.Range.handWritten),
+  ("test/RatsolTest/Listing/Listing.json", "Listing", RatsolTest.Listing.handWritten),
+  ("test/RatsolTest/Listing/ListingTruncatedPrice.json", "ListingTruncatedPrice",
+    RatsolTest.Listing.handWritten),
+  ("test/RatsolTest/Listing/ListingWrongTag.json", "ListingWrongTag", RatsolTest.Listing.handWritten)]
 
 /-- The findings for one snapshot, which must hold exactly the contract `name`. -/
 def checkSnapshot (path name : String) (e : Expected) : IO (List Finding) := do

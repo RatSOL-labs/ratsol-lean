@@ -42,7 +42,9 @@ the rest of a block) applied to different discriminants, and the kernel, which c
 arguments first, ends up evaluating the condition of that `if` on symbolic words: in `Range`, after
 a packed field is written in one branch of an `if`/`else` and read back by the `assert`, the check
 ran out of memory. So `vc_simp` turns `iota` off and reduces matches with `matchEqn`: the
-discriminants first, then the matcher's equation for the alternative, each step with a proof.
+discriminants first, then the matcher's equation for the alternative, each step with a proof. For
+the same reason `sstore` and `sload` are not unfolded but rewritten by a lemma each (`sstore_eq`,
+`sload_eq`).
 -/
 
 namespace Ratsol.VC
@@ -101,6 +103,46 @@ simproc_decl matchEqn (_) := fun e => do
   let some info ← getMatcherInfo? name | return .continue
   if let some r ← Simp.simpMatchDiscrs? info e then return .visit r
   Simp.simpMatchCore name e
+
+/-- The gas refund counter after an `sstore`, which no opcode reads. -/
+def sstoreRefund (s : EvmYul.State .Yul) (k v : EvmYul.UInt256) : EvmYul.UInt256 :=
+  (s.sstore k v).substate.refundBalance
+
+/-- What `sstore` does to the storage, with the refund counter left as `sstoreRefund`. Its definition
+    computes the counter from the word in the slot and from `v`, by a `match` on the account and `if`s
+    such as `v = 0`. Unfolded on symbolic values, that leaves the kernel comparing states whose
+    accounts or counters it first evaluates: after a packed field is written to one slot and a word
+    to another, the check ran out of memory. -/
+theorem sstore_eq (s : EvmYul.State .Yul) (k v : EvmYul.UInt256) :
+    s.sstore k v = match s.accountMap.find? s.executionEnv.codeOwner with
+      | none => s
+      | some acc =>
+        { s with
+          accountMap := s.accountMap.insert s.executionEnv.codeOwner (acc.updateStorage k v)
+          substate := { s.substate.addAccessedStorageKey (s.executionEnv.codeOwner, k) with
+            refundBalance := sstoreRefund s k v } } := by
+  unfold sstoreRefund EvmYul.State.sstore EvmYul.State.lookupAccount
+  dsimp only
+  generalize s.accountMap.find! s.executionEnv.codeOwner = a
+  cases a
+  cases s.accountMap.find? s.executionEnv.codeOwner <;> rfl
+
+/-- What `sload` reads, as a `match` on the account that `matchEqn` reduces with a proof. Its
+    definition reads through `Option.option`, which `simp` unfolds to that `match` by `rfl`: after a
+    packed field is written to one slot, the kernel, asked to compare the two for a read of the next
+    slot, evaluated the storage with the first write in it until memory ran out. -/
+theorem sload_eq (s : EvmYul.State .Yul) (k : EvmYul.UInt256) :
+    s.sload k = ({ s with
+        substate := s.substate.addAccessedStorageKey (s.executionEnv.codeOwner, k) },
+      match s.accountMap.find? s.executionEnv.codeOwner with
+      | none => ⟨0⟩
+      | some acc => acc.lookupStorage k) := by
+  unfold EvmYul.State.sload EvmYul.State.lookupAccount EvmYul.State.addAccessedStorageKey
+  dsimp only
+  cases s.accountMap.find? s.executionEnv.codeOwner <;> rfl
+
+/-- `simp` does not look inside `sstoreRefund`. -/
+simproc_decl keepRefund (sstoreRefund _ _ _) := fun e => return .done { expr := e }
 
 /-- A comparison of two words chosen by the same condition, as a condition on numbers. -/
 theorem ite_ofNat_eq_ofNat (p : Prop) [Decidable p] (a b c : Nat) :
@@ -216,7 +258,8 @@ macro_rules
       yul_exec_core (config := { maxSteps := 2000000, implicitDefEqProofs := false, iota := false })
         (disch := vc_simp_disch)
         [$extra,*, ↓Ratsol.VC.stopIte, ↓Ratsol.VC.pushMatch, ↓Ratsol.VC.matchEqn,
-        ↓Ratsol.VC.mulDivCall, ↓Ratsol.VC.sqrtCall,
+        ↓Ratsol.VC.mulDivCall, ↓Ratsol.VC.sqrtCall, ↓Ratsol.VC.sstore_eq, ↓Ratsol.VC.keepRefund,
+        ↓Ratsol.VC.sload_eq,
         Ratsol.Yul.mstore_memory_eq, Ratsol.Yul.keccak256_fst, Ratsol.Yul.keccak256_memory,
         Ratsol.Yul.write_empty_64, Ratsol.Yul.write_words_0, Ratsol.Yul.write_words_32,
         Ratsol.Yul.read_words_64, Ratsol.Yul.return_word_at_128, Ratsol.Yul.mload_fst,

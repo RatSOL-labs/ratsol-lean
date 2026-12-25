@@ -5,7 +5,7 @@ import Lean.Data.Json.Elab
 /-!
 # Function headers from `solc`'s output
 
-The skeletons of the six examples, from the snapshots of `solc`'s output, check against the
+The skeletons of the seven examples, from the snapshots of `solc`'s output, check against the
 contracts' interfaces; and the parts of a header the examples do not have.
 -/
 
@@ -41,6 +41,9 @@ def specifies (text name : String) (sigs : List String) : Bool :=
   ["transfer(address,uint256)", "balanceOf(address)", "totalSupply()"]
 #guard specifies (include_str "../Range/Range.json") "Range"
   ["include(uint128)", "setFrozen(bool)", "low()", "high()", "keeper()", "frozen()"]
+#guard specifies (include_str "../Listing/Listing.json") "Listing"
+  ["raise(uint96)", "extend(uint64)", "describe(bytes4,bytes32)", "isTagged(bytes4)", "seller()",
+    "price()", "expiry()", "extensions()", "tag()", "terms()"]
 -- `receive` and `fallback` have no selector
 #guard specifies (include_str "../Receiver/Receiver.json") "Receiver"
   ["received()", "fallbackCalls()"]
@@ -66,6 +69,7 @@ def returnParameter (t : String) : Json := json% {typeDescriptions: {typeString:
 
 #guard (Headers.returned []).toOption == some .nothing
 #guard (Headers.returned [returnParameter "bool"]).toOption == some (.one .bool)
+#guard (Headers.returned [returnParameter "bytes4"]).toOption == some (.one (.fixedBytes 4))
 #guard (Headers.returned [returnParameter "address payable"]).toOption == some (.one .address)
 #guard (Headers.returned [returnParameter "string memory"]).toOption ==
   some (.other ["string memory"])
