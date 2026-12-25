@@ -189,6 +189,7 @@ def verify (outText name spec : String) (o : Options) : IO Result := do
     try
       IO.FS.writeFile (o.workDir / yulFile) p.yul
       IO.FS.writeFile (o.workDir / specFile) p.spec
+      if p.deploymentParams?.isSome then IO.FS.writeFile (o.workDir / outputFile) outText
       let file := o.workDir / s!"{moduleName}.lean"
       IO.FS.writeFile file (source p o.maxHeartbeats)
       let lean := System.FilePath.mk sysroot / "bin" / "lean"

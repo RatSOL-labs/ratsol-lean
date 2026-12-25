@@ -20,8 +20,9 @@ contract, `irOptimized`, `storageLayout`, `evm.methodIdentifiers`, `evm.bytecode
 reads are written there. The result is written to `<result.json>` as JSON, in the form of
 `schema/verify-result.v1.schema.json`.
 
-`--max-heartbeats` is the limit for the proof by `vc_meets` (Lean's `maxHeartbeats`, in thousands;
-0 means no limit), 4000000 by default.
+`--max-heartbeats` is the limit for the proof by `vc_meets` and, if the specification has an
+invariant, for the one by `vc_deployment` (Lean's `maxHeartbeats`, in thousands; 0 means no limit),
+4000000 by default.
 
 `--cvc5` is the `cvc5` executable to ask for counterexamples when the proof leaves goals open; the
 queries are written to `<dir>` too. Without it, no counterexample is looked for. `ratsol-cli`

@@ -70,4 +70,34 @@ def hostile : Prepared :=
 #guard ((source hostile 1).splitOn "set_option ratsol.vc.solver true in\n").length == 2
 #guard ((source hostile 1).splitOn "set_option Elab.async false in\ntheorem contractMeets").length == 2
 
+/-! ## The theorem about the deployment -/
+
+/-- The number of times `text` occurs in the file for `p`. -/
+def occurrences (p : Prepared) (text : String) : Nat := ((source p 1).splitOn text).length - 1
+
+-- without an invariant, the file does not mention the deployment
+#guard occurrences hostile "contractDeploys" == 0
+#guard occurrences hostile outputFile == 0
+
+-- with one, it reads the bytecode from solc's output, and states and proves the theorem
+def withInvariant : Prepared := { hostile with invariant := true }
+
+#guard occurrences withInvariant "include_str \"Contract.json\"\n" == 1
+#guard occurrences withInvariant "solc_bytecode% contractOutput \"Vault\" \"bytecode\"\n" == 1
+#guard occurrences withInvariant "solc_bytecode% contractOutput \"Vault\" \"deployedBytecode\"\n" == 1
+#guard occurrences withInvariant "theorem contractDeploys :\n    \
+  Ratsol.Spec.DeploymentEstablishes contractInterface [] contractYul contractCreation \
+  contractRuntime contractSpec := by\n  vc_deployment\n" == 1
+#guard occurrences withInvariant "#report_axioms contractDeploys\n" == 1
+#guard occurrences withInvariant "x-/" == 0
+#guard occurrences withInvariant "#eval" == 0
+
+-- the constructor's parameters are those of the contract
+#guard occurrences { withInvariant with constructorParams := .ok [.uint 128, .address] }
+  " contractInterface [Ratsol.Abi.SolType.uint 128, Ratsol.Abi.SolType.address] contractYul " == 1
+example : [Ratsol.Abi.SolType.uint 128, Ratsol.Abi.SolType.address] = [.uint 128, .address] := rfl
+
+-- a parameter outside the subset leaves nothing to state
+#guard occurrences { withInvariant with constructorParams := .error "string" } "contractDeploys" == 0
+
 end RatsolTest.Verify.Source
