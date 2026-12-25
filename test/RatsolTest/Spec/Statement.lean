@@ -71,6 +71,19 @@ theorem translate_mapping (code : Ast.YulContract) :
           (False → callReverted r = true) ∧ (¬False → ∃ σ', storageAfter r = some σ' ∧ True))] := by
   kernel_rfl
 
+-- A `bytesN` is at the high end of its word, as an argument and as a return value, and is the number
+-- its field holds in storage.
+theorem translate_bytes (code : Ast.YulContract) :
+    translate ⟨"C", [⟨"tag", .fixedBytes 4⟩], [("f(bytes4,bool)", 7)]⟩ code
+      "spec C { function f(bytes4 t, bool b) returns (bytes32) { ensures tag == t; } }"
+      = .ok [("f(bytes4,bool)", ∀ (σ : Storage) (caller : AccountAddress) (value : UInt256),
+          ∀ t < 2 ^ 32, ∀ b < 2,
+          let r := call code σ caller value 7 [2 ^ 224 * t, b]
+          (False → callReverted r = true) ∧ (¬False → ∃ σ', storageAfter r = some σ' ∧
+            ∃ res, res < 2 ^ 256 ∧ returnData r = some (UInt256.ofNat (2 ^ 0 * res)).toByteArray ∧
+              (((⟨0, 0, 4⟩ : Ratsol.Layout.Field).get (slotWord σ' (.ofNat 0)) : Int) = t)))] := by
+  kernel_rfl
+
 def ledgerIface : Interface :=
   ⟨"C", [⟨"m", .mapping .address (.uint 256)⟩, ⟨"t", .uint 256⟩], [("f(uint256)", 7)]⟩
 

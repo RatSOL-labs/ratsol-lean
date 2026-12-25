@@ -27,6 +27,13 @@ example : argsFit [.bool] [] = false := by decide
 example : returnedValue? .bool (UInt256.ofNat 1).toByteArray = some 1 := by kernel_rfl
 example : returnedValue? .bool (UInt256.ofNat 2).toByteArray = none := by kernel_rfl
 example : returnedValue? (.uint 256) (UInt256.ofNat 2).toByteArray = some 2 := by kernel_rfl
+-- a `bytes4` is at the high end of the word, and the bytes below it are 0
+example : returnedValue? (.fixedBytes 4) (UInt256.ofNat (0x12345678 * 2 ^ 224)).toByteArray
+    = some 0x12345678 := by kernel_rfl
+example : returnedValue? (.fixedBytes 4) (UInt256.ofNat 0x12345678).toByteArray = none := by kernel_rfl
+example : returnedValue? (.fixedBytes 4) (UInt256.ofNat (0x12345678 * 2 ^ 224 + 1)).toByteArray
+    = none := by kernel_rfl
+example : returnedValue? (.fixedBytes 32) (UInt256.ofNat 7).toByteArray = some 7 := by kernel_rfl
 -- 31 bytes are not a word
 example : returnedValue? (.uint 256) ⟨Array.replicate 31 0⟩ = none := by kernel_rfl
 
