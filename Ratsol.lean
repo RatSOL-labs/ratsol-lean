@@ -38,6 +38,7 @@ import Ratsol.Spec.Term
 import Ratsol.Spec.Resolve
 import Ratsol.Spec.Statement
 import Ratsol.Spec.Lemmas
+import Ratsol.Spec.Deployment
 import Ratsol.Spec.Verified
 import Ratsol.Replay.Sum
 import Ratsol.Replay.Eval
