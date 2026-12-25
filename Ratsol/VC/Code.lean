@@ -1,5 +1,6 @@
 import Lean.Elab.Tactic
 import EvmYul.Yul.Ast
+import Ratsol.VC.MulDiv
 
 /-!
 # The contract's code as hypotheses
@@ -10,7 +11,8 @@ dispatcher and function table through the projections `ownerCode.dispatcher` and
 on the projection does not fire. `add_code_eqns` instead adds, for each contract constant in the
 goal, the equations `c.dispatcher = <its statements>` and `c.functions = <its function table>` as
 hypotheses, proved by `rfl`; `simp` rewrites with them where the code is read, and the contract stays
-folded everywhere else in the state.
+folded everywhere else in the state. For each function of the contract with the definition of
+`mulDiv` that `Ratsol.Yul.MulDiv` covers it also adds that fact (`Ratsol.VC.MulDiv`).
 
 `clear_code_eqns` removes them again, before arithmetic that does not need the code.
 -/
@@ -40,15 +42,17 @@ def codeConsts (e : Expr) : MetaM (Array Expr) := do
       out := out.push (mkConst c)
   return out
 
-/-- Is `ty` an equation `c.dispatcher = …` or `c.functions = …`, as `add_code_eqns` adds them? -/
+/-- Is `ty` a fact about the code that `add_code_eqns` adds: an equation `c.dispatcher = …` or
+    `c.functions = …`, or `HasMulDiv c f`? -/
 def isCodeEqn (ty : Expr) : Bool :=
   match ty.eq? with
   | some (_, lhs, _) =>
     lhs.getAppNumArgs == 1 && (lhs.isAppOf ``EvmYul.Yul.Ast.YulContract.dispatcher
       || lhs.isAppOf ``EvmYul.Yul.Ast.YulContract.functions)
-  | none => false
+  | none => ty.isAppOf ``Ratsol.Yul.MulDiv.HasMulDiv
 
-/-- Adds `c.dispatcher = …` and `c.functions = …` for each contract constant `c` in the goal. -/
+/-- Adds `c.dispatcher = …` and `c.functions = …` for each contract constant `c` in the goal, and
+    `HasMulDiv c f` for each of its functions `f` that is a proved `mulDiv`. -/
 def addCodeEqns (g : MVarId) : MetaM MVarId := g.withContext do
   let t ← instantiateMVars (← g.getType)
   let mut g := g
@@ -58,6 +62,10 @@ def addCodeEqns (g : MVarId) : MetaM MVarId := g.withContext do
       let some rhs ← codeField? lhs | continue
       let (_, g') ← (← g.assert (← mkFreshUserName `hcode) (← mkEq lhs rhs) (← mkEqRefl rhs)).intro1P
       g := g'
+      if fld == ``EvmYul.Yul.Ast.YulContract.functions then
+        for (ty, pf) in ← mulDivFacts c rhs do
+          let (_, g') ← (← g.assert (← mkFreshUserName `hcode) ty pf).intro1P
+          g := g'
   return g
 
 /-- Adds the code equations of the contracts in the goal as hypotheses. -/

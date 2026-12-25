@@ -387,6 +387,44 @@ theorem call_mulDiv (fuel : Nat) {x y d : Nat} (hx : x < 2 ^ 256) (hy : y < 2 ^ 
         rw [ite_eq_right (fun h => hfit ((div_lt_iff (Nat.pos_of_ne_zero hd0)).1 h))]
         exact call_tooLarge fuel panicOverflow _ _ _ hacc hf heq hgt (by rw [hzero]; decide)
 
+/-- The contract `c` has OpenZeppelin's `mulDiv` as its function `f`, in one of the forms
+`call_mulDiv` covers. -/
+def HasMulDiv (c : YulContract) (f : YulFunctionName) : Prop :=
+  ∃ divide, c.functions.lookup f = some (mulDivDef divide) ∧ Divides c.functions divide
+
+theorem HasMulDiv.inline {c : YulContract} {f : YulFunctionName}
+    (h : c.functions.lookup f = some (mulDivDef divideInline)) : HasMulDiv c f :=
+  ⟨_, h, .inline⟩
+
+theorem HasMulDiv.byCall {c : YulContract} {f helper : YulFunctionName}
+    (h : c.functions.lookup f = some (mulDivDef (divideByCall helper)))
+    (hw : c.functions.lookup helper = some wrappingDivDef) : HasMulDiv c f :=
+  ⟨_, h, .byCall hw⟩
+
+/-- `call_mulDiv` for words with the values `a`, `b` and `e`, in the contract `c` that `hcode` says
+the call runs in: the form in which symbolic execution rewrites a call, with `2 ^ 256` as the
+literal that `simp` writes. -/
+theorem HasMulDiv.call_eq {c : YulContract} {f : YulFunctionName} (h : HasMulDiv c f) {n : Nat}
+    (hn : 50 ≤ n) {x y d : UInt256} {a b e : Nat} (ha : x.toNat = a) (hb : y.toNat = b)
+    (he : d.toNat = e)
+    (hcode : (shared.accountMap.find? shared.executionEnv.codeOwner).map (fun a => co.getD a.code)
+      = some c) :
+    call n [x, y, d] (some f) co (.Ok shared store)
+      = if e = 0 then .error (.Revert (panicData panicDivision))
+        else if a * b / e
+            < 115792089237316195423570985008687907853269984665640564039457584007913129639936 then
+          .ok (.Ok shared store, [.ofNat (a * b / e)])
+        else .error (.Revert (panicData panicOverflow)) := by
+  obtain ⟨acc, hacc, hc⟩ := Option.map_eq_some_iff.1 hcode
+  obtain ⟨divide, hf, hdiv⟩ := h
+  obtain ⟨x, hx, rfl⟩ := UInt256.exists_ofNat x
+  obtain ⟨y, hy, rfl⟩ := UInt256.exists_ofNat y
+  obtain ⟨d, hd, rfl⟩ := UInt256.exists_ofNat d
+  subst hc ha hb he
+  simp only [UInt256.toNat_ofNat, Nat.mod_eq_of_lt hx, Nat.mod_eq_of_lt hy, Nat.mod_eq_of_lt hd]
+  obtain ⟨k, rfl⟩ := Nat.exists_eq_add_of_le' hn
+  exact call_mulDiv k hx hy hd hacc hf hdiv
+
 end Call
 
 end Ratsol.Yul.MulDiv
