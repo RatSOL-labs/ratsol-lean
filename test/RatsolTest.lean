@@ -78,6 +78,7 @@ import RatsolTest.Listing.Spec
 import RatsolTest.Listing.Mutants
 import RatsolTest.VC.Omega
 import RatsolTest.VC.Division
+import RatsolTest.VC.Signed
 import RatsolTest.VC.Bitwise
 import RatsolTest.VC.Loop
 import RatsolTest.VC.Mapping
