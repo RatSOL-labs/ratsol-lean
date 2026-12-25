@@ -44,7 +44,7 @@ def codeConsts (e : Expr) : MetaM (Array Expr) := do
   return out
 
 /-- Is `ty` a fact about the code that `add_code_eqns` adds: an equation `c.dispatcher = …` or
-    `c.functions = …`, or `HasMulDiv c f`, or `HasSqrt c f`? -/
+    `c.functions = …`, or `HasMulDiv x y d c f`, or `HasSqrt c f`? -/
 def isCodeEqn (ty : Expr) : Bool :=
   match ty.eq? with
   | some (_, lhs, _) =>
@@ -53,7 +53,7 @@ def isCodeEqn (ty : Expr) : Bool :=
   | none => ty.isAppOf ``Ratsol.Yul.MulDiv.HasMulDiv || ty.isAppOf ``Ratsol.Yul.Sqrt.HasSqrt
 
 /-- Adds `c.dispatcher = …` and `c.functions = …` for each contract constant `c` in the goal, and
-    `HasMulDiv c f` or `HasSqrt c f` for each of its functions `f` that is a proved `mulDiv` or
+    `HasMulDiv x y d c f` or `HasSqrt c f` for each of its functions `f` that is a proved `mulDiv` or
     `sqrt`. -/
 def addCodeEqns (g : MVarId) : MetaM MVarId := g.withContext do
   let t ← instantiateMVars (← g.getType)

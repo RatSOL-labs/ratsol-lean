@@ -9,7 +9,7 @@ expression that no arithmetic tactic reads as the number it is. `Ratsol/Yul/` pr
 call of such a function does, and symbolic execution uses that theorem in place of the body. This
 module has what the functions share (`Ratsol.VC.MulDiv`, `Ratsol.VC.Sqrt`):
 
-* A property `Has c f` says that the contract `c` has the proved definition as its function `f`. The
+* A property `Has … c f` says that the contract `c` has the proved definition as its function `f`. The
   compiled code only proposes the names `f`: the kernel checks each against the contract's function
   table (`provedByTable`). `add_code_eqns` adds these facts as hypotheses.
 * `rewriteCall` rewrites a call of a function with such a hypothesis to its result.
@@ -74,11 +74,11 @@ structure CallParts where
   hfuel : Expr
   values : Array Expr
 
-/-- At a call of a function `f` with `arity` arguments and a hypothesis `has c f`, in the contract
-    `c`: the right side of the equation `thm` gives, once the arguments and the state are
-    simplified. `thm` returns a proof of `hcode → call … = …`, where `hcode` says that `c` is the code
-    the call runs in. -/
-def rewriteCall (has : Name) (arity : Nat) (thm : CallParts → MetaM Expr) (e : Expr) :
+/-- At a call of a function `f` with a hypothesis `has … c f`, in the contract `c`, and with as many
+    arguments as `arity` gives for that hypothesis: the right side of the equation `thm` gives, once
+    the arguments and the state are simplified. `thm` returns a proof of `hcode → call … = …`, where
+    `hcode` says that `c` is the code the call runs in. -/
+def rewriteCall (has : Name) (arity : Expr → MetaM Nat) (thm : CallParts → MetaM Expr) (e : Expr) :
     SimpM Simp.Step := do
   let_expr EvmYul.Yul.call n args fopt co s := e | return .continue
   let_expr Option.some _ fE := fopt | return .continue
@@ -86,18 +86,18 @@ def rewriteCall (has : Name) (arity : Nat) (thm : CallParts → MetaM Expr) (e :
   for d in ← getLCtx do
     if d.isImplementationDetail then continue
     let ty ← instantiateMVars d.type
-    if ty.isAppOfArity has 2 && ty.appArg! == fE then facts := facts.push d.toExpr
+    if ty.isAppOf has && ty.appArg! == fE then facts := facts.push (d.toExpr, ← arity ty)
   if facts.isEmpty then return .continue
   let some fuel ← getNatValue? n | return .continue
   unless 50 ≤ fuel do return .continue
   let rArgs ← Simp.simp args
   let rs ← Simp.simp s
   let some (_, xs) := rArgs.expr.listLit? | return .continue
-  unless xs.length = arity do return .continue
   let_expr EvmYul.Yul.State.Ok shared store := rs.expr | return .continue
   let hfuel ← mkDecideProof (← mkAppM ``LE.le #[mkNatLit 50, n])
   let values ← xs.toArray.mapM fun x => return (← wordValue x).2
-  for h in facts do
+  for (h, arity) in facts do
+    unless xs.length = arity do continue
     let pf ← thm { shared, store, co, has := h, fuel := n, hfuel, values }
     let .forallE _ hcode _ _ ← whnfR (← inferType pf) | continue
     let r ← Simp.simp hcode

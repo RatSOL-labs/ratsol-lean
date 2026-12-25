@@ -46,7 +46,7 @@ def sqrtFacts (c : Expr) (names : List String) : MetaM (List (Expr × Expr)) := 
 
 /-- A call of a function `f` with a hypothesis `HasSqrt c f`: its result, by `HasSqrt.call_eq`. -/
 simproc_decl sqrtCall (EvmYul.Yul.call _ _ _ _ _) :=
-  rewriteCall ``HasSqrt 1 fun p =>
+  rewriteCall ``HasSqrt (fun _ => return 1) fun p =>
     let state : Array (Option Expr) := #[p.shared, p.store, p.co]
     mkAppOptM ``HasSqrt.call_eq (state ++ #[none, none, p.has, p.fuel, p.hfuel]
       ++ Array.replicate 2 none ++ p.values.map some)

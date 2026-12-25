@@ -25,6 +25,7 @@ import Ratsol.Math.MulDiv
 import Ratsol.Math.Sqrt
 import Ratsol.Math.Log2
 import Ratsol.Yul.MulDiv
+import Ratsol.Yul.MulDivConstant
 import Ratsol.Yul.Sqrt
 import Ratsol.Yul.Harness
 import Ratsol.Yul.Cst

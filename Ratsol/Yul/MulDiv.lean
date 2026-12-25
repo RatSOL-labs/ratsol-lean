@@ -19,8 +19,11 @@ whose function table holds exactly this definition, which the kernel checks for 
 one word: with the check for a zero divisor written out (`divideInline`), or, when the
 contract has other divisions, by a call of `solc`'s helper function for them (`divideByCall`).
 
-Other forms are not: `solc` specializes the function when every caller passes the same constant (as
-in `mulDiv(x, rate, 10000)`), and other versions of OpenZeppelin compile to other definitions.
+When every caller passes the same constant, `solc` specializes the function: the constant takes the
+place of the parameter. A constant factor, as in `mulDiv(x, 1e18, d)`, is covered here (`Factors`): the
+proof runs the body with any expressions for `x` and `y` that have the right values. A constant
+divisor, as in `mulDiv(x, rate, 10000)`, changes the body, and is covered by
+`Ratsol.Yul.MulDivConstant`. Other versions of OpenZeppelin can compile to other definitions.
 
 The proof has two parts. Symbolic execution on arbitrary words gives the result as a word expression
 (`quotientWord`); the lemmas of `Ratsol.Math.MulDiv` then give its value.
@@ -32,14 +35,78 @@ open EvmYul EvmYul.Yul EvmYul.Yul.Ast Ratsol.Abi Ratsol.Math Ratsol
 
 /-! ## The code -/
 
-/-- The start of the body: the 512-bit product, as `var_high` and `var_low`. -/
-def product : List Stmt := [
+/-- A constant operand, in the ways `solc` writes one. -/
+inductive Constant where
+  /-- `n` -/
+  | lit (n : Nat)
+  /-- `not(n)` -/
+  | not (n : Nat)
+  /-- `shl(k, n)` -/
+  | shl (k n : Nat)
+  /-- `not(shl(k, n))` -/
+  | notShl (k n : Nat)
+  /-- `sub(shl(k, n), m)` -/
+  | shlSub (k n m : Nat)
+  deriving BEq, Repr, Lean.ToExpr
+
+def Constant.expr : Constant → Expr
+  | .lit n => .Lit (.ofNat n)
+  | .not n => .Call (.inl .NOT) [.Lit (.ofNat n)]
+  | .shl k n => .Call (.inl .SHL) [.Lit (.ofNat k), .Lit (.ofNat n)]
+  | .notShl k n => .Call (.inl .NOT) [.Call (.inl .SHL) [.Lit (.ofNat k), .Lit (.ofNat n)]]
+  | .shlSub k n m =>
+    .Call (.inl .SUB) [.Call (.inl .SHL) [.Lit (.ofNat k), .Lit (.ofNat n)], .Lit (.ofNat m)]
+
+def Constant.word : Constant → UInt256
+  | .lit n => .ofNat n
+  | .not n => (UInt256.ofNat n).lnot
+  | .shl k n => (UInt256.ofNat n).shiftLeft (.ofNat k)
+  | .notShl k n => ((UInt256.ofNat n).shiftLeft (.ofNat k)).lnot
+  | .shlSub k n m => ((UInt256.ofNat n).shiftLeft (.ofNat k)).sub (.ofNat m)
+
+/-- The factors `x` and `y`: parameters of the function, or a constant in place of one of them, when
+every caller passes the same. -/
+inductive Factors where
+  | params
+  | constantX (c : Constant)
+  | constantY (c : Constant)
+  deriving BEq, Repr, Lean.ToExpr
+
+/-- The parameters of the function that are factors. -/
+def Factors.names : Factors → List Identifier
+  | .params => ["var_x", "var_y"]
+  | .constantX _ => ["var_y"]
+  | .constantY _ => ["var_x"]
+
+def Factors.x : Factors → Expr
+  | .constantX c => c.expr
+  | _ => .Var "var_x"
+
+def Factors.y : Factors → Expr
+  | .constantY c => c.expr
+  | _ => .Var "var_y"
+
+/-- The factor that is a parameter, when the other is a constant. -/
+def Factors.variable : Factors → Expr
+  | .constantX _ => .Var "var_y"
+  | _ => .Var "var_x"
+
+/-- The low word of the product: `mul(x, y)`, or a shift by `k` when the constant factor is `2 ^ k`. -/
+def lowProduct (fs : Factors) : Option Nat → Expr
+  | none => .Call (.inl .MUL) [fs.x, fs.y]
+  | some k => .Call (.inl .SHL) [.Lit (.ofNat k), fs.variable]
+
+/-- The start of the body: the residue of the product and its low word, and their difference. -/
+def residues (fs : Factors) (shift : Option Nat) : List Stmt := [
   <s var_result := 0>,
-  <s let usr$mm := mulmod(var_x, var_y, not(0))>,
-  <s let var_low := mul(var_x, var_y)>,
+  .Let ["usr$mm"] (some (.Call (.inl .MULMOD) [fs.x, fs.y, <<not(0)>>])),
+  .Let ["var_low"] (some (lowProduct fs shift)),
   <s let _1 := lt(usr$mm, var_low)>,
-  <s let _2 := sub(usr$mm, var_low)>,
-  <s let var_high := sub(_2, _1)>]
+  <s let _2 := sub(usr$mm, var_low)>]
+
+/-- The 512-bit product, as `var_high` and `var_low`. -/
+def product (fs : Factors) (shift : Option Nat) : List Stmt :=
+  residues fs shift ++ [<s let var_high := sub(_2, _1)>]
 
 /-- The division of a product that fits in one word, with the check for a zero divisor inlined. -/
 def divideInline : List Stmt := [
@@ -59,13 +126,13 @@ def divideByCall (helper : YulFunctionName) : List Stmt := [
   <s leave>]
 
 /-- The rest of the body: the check that the quotient fits, then the 512-bit division. -/
-def divideWide : List Stmt := [
+def divideWide (fs : Factors) : List Stmt := [
   <s if iszero(gt(var_denominator, var_high)) {
        mstore(0, 0x4e487b71)
        mstore(0x20, xor(0x11, mul(3, iszero(var_denominator))))
        revert(0x1c, 0x24)
      }>,
-  <s let var_remainder := mulmod(var_x, var_y, var_denominator)>,
+  .Let ["var_remainder"] (some (.Call (.inl .MULMOD) [fs.x, fs.y, .Var "var_denominator"])),
   <s let expr := and(var_denominator, sub(0, var_denominator))>,
   <s let var_denominator_1 := div(var_denominator, expr)>,
   <s let expr_1 := xor(mul(0x03, var_denominator_1), 0x02)>,
@@ -80,9 +147,9 @@ def divideWide : List Stmt := [
        mul(expr_6, sub(0x02, mul(var_denominator_1, expr_6))))>]
 
 /-- `fun_mulDiv`, with `divide` for the division of a product that fits in one word. -/
-def mulDivDef (divide : List Stmt) : FunctionDefinition :=
-  .Def ["var_x", "var_y", "var_denominator"] ["var_result"]
-    (product ++ .If <<eq(_2, _1)>> divide :: divideWide)
+def mulDivDef (fs : Factors) (shift : Option Nat) (divide : List Stmt) : FunctionDefinition :=
+  .Def (fs.names ++ ["var_denominator"]) ["var_result"]
+    (product fs shift ++ .If <<eq(_2, _1)>> divide :: divideWide fs)
 
 /-- `solc`'s helper for a division, which checks the divisor in an `unchecked` block too. -/
 def wrappingDivDef : FunctionDefinition := <f
@@ -230,6 +297,48 @@ theorem shiftedWord_ofNat {k m : Nat} (hx : x < 2 ^ 256) (hy : y < 2 ^ 256) (hk 
     Nat.mod_eq_of_lt (Nat.lt_of_le_of_lt (Nat.div_le_self _ _) hl), shift_in hk hl, hp, ← hq,
     Nat.mul_div_cancel_left _ (Nat.two_pow_pos k)]
 
+/-- `shiftedWord` as `solc` writes it when the divisor is a constant: with shifts by constants. -/
+theorem shiftsWord_ofNat {k m : Nat} (hx : x < 2 ^ 256) (hy : y < 2 ^ 256) (hk0 : 0 < k)
+    (hk : k < 256) (hd : 2 ^ k * (2 * m + 1) < 2 ^ 256)
+    (hfit : x * y / 2 ^ 256 < 2 ^ k * (2 * m + 1)) :
+    ((((UInt256.ofNat x).mul (.ofNat y)).sub
+        ((UInt256.ofNat x).mulMod (.ofNat y) (.ofNat (2 ^ k * (2 * m + 1))))).shiftRight (.ofNat k)).lor
+      (((highWord (.ofNat x) (.ofNat y)).sub
+        (((UInt256.ofNat x).mulMod (.ofNat y) (.ofNat (2 ^ k * (2 * m + 1)))).gt
+          ((UInt256.ofNat x).mul (.ofNat y)))).shiftLeft (.ofNat (256 - k)))
+      = .ofNat (x * y / (2 ^ k * (2 * m + 1)) * (2 * m + 1) % 2 ^ 256) := by
+  have hk' : 2 ^ k < 2 ^ 256 := Nat.pow_lt_pow_right (by decide) hk
+  have hk'' : 2 ^ (256 - k) < 2 ^ 256 := Nat.pow_lt_pow_right (by decide) (by omega)
+  rw [← shiftedWord_ofNat hx hy hk hd hfit, shiftedWord, twosWord_ofNat hd]
+  congr 1
+  · obtain ⟨a, ha, h⟩ := UInt256.exists_ofNat (((UInt256.ofNat x).mul (.ofNat y)).sub
+      ((UInt256.ofNat x).mulMod (.ofNat y) (.ofNat (2 ^ k * (2 * m + 1)))))
+    rw [h, UInt256.shiftRight_ofNat, UInt256.div_ofNat, Nat.mod_eq_of_lt hk',
+      Nat.mod_eq_of_lt (Nat.lt_trans hk (by decide)), ite_eq_right (by omega),
+      Nat.shiftRight_eq_div_pow]
+  · obtain ⟨a, ha, h⟩ := UInt256.exists_ofNat ((highWord (.ofNat x) (.ofNat y)).sub
+      (((UInt256.ofNat x).mulMod (.ofNat y) (.ofNat (2 ^ k * (2 * m + 1)))).gt
+        ((UInt256.ofNat x).mul (.ofNat y))))
+    rw [h, UInt256.sub_ofNat, UInt256.div_ofNat, UInt256.add_ofNat, Nat.mod_mod, Nat.zero_mod,
+      Nat.zero_add, Nat.mod_eq_of_lt hk',
+      Nat.mod_eq_of_lt (Nat.sub_lt (Nat.two_pow_pos 256) (Nat.two_pow_pos k)),
+      flip_twos hk, UInt256.mul_ofNat,
+      UInt256.shiftLeft_ofNat, Nat.mod_eq_of_lt (Nat.lt_of_le_of_lt (Nat.sub_le 256 k) (by decide)),
+      ite_eq_right (by omega), Nat.shiftLeft_eq, Nat.mod_mul_mod, Nat.mod_eq_of_lt hk'']
+
+/-- `x * y` minus the remainder by an odd `d`, modulo `2 ^ 256`: a multiple of `d`. -/
+theorem exactWord_ofNat (hx : x < 2 ^ 256) (hy : y < 2 ^ 256) (hd0 : 0 < d) (hd : d < 2 ^ 256) :
+    ((UInt256.ofNat x).mul (.ofNat y)).sub ((UInt256.ofNat x).mulMod (.ofNat y) (.ofNat d))
+      = .ofNat (x * y / d * d % 2 ^ 256) := by
+  have h := Nat.div_add_mod (x * y) d
+  have hr := Nat.mod_lt (x * y) hd0
+  rw [Nat.mul_comm] at h
+  simp only [UInt256.mul_ofNat, UInt256.mulMod_ofNat, Nat.mod_eq_of_lt hx, Nat.mod_eq_of_lt hy,
+    Nat.mod_eq_of_lt hd, Nat.ne_of_gt hd0, ite_false, UInt256.sub_ofNat, UInt256.ofNat_eq_ofNat]
+  generalize x * y / d * d = q at *
+  generalize x * y % d = m at *
+  omega
+
 /-- The word the 512-bit path returns is the quotient, when it fits. -/
 theorem quotientWord_ofNat (hx : x < 2 ^ 256) (hy : y < 2 ^ 256) (hd : d < 2 ^ 256)
     (hfit : x * y / 2 ^ 256 < d) :
@@ -243,12 +352,104 @@ theorem quotientWord_ofNat (hx : x < 2 ^ 256) (hy : y < 2 ^ 256) (hd : d < 2 ^ 2
 
 end Value
 
+/-! ## The operands of a call
+
+The factors are parameters or constants, so the body reads them by expressions that differ between
+compilations. The proofs below run it with any expressions that have the right values.
+-/
+
+/-- The variables a call starts with: the parameters, with the arguments as their values. -/
+def argStore (names : List Identifier) (args : List UInt256) : VarStore :=
+  (names.zip args).foldr (fun p store => Finmap.insert p.1 p.2 store) ∅
+
+theorem initcall_ok (names : List Identifier) (args : List UInt256) (shared : SharedState .Yul)
+    (store : VarStore) :
+    State.initcall names args (.Ok shared store) = .Ok shared (argStore names args) := by
+  change List.foldr (fun (p : Identifier × UInt256) s => State.insert p.1 p.2 s)
+    (.Ok shared ∅) (names.zip args) = _
+  unfold argStore
+  induction names.zip args with
+  | nil => rfl
+  | cons p l ih => rw [List.foldr_cons, ih, List.foldr_cons]; rfl
+
+/-- The parameters have the same values in `store` as in `start`. -/
+def Agrees (store start : VarStore) : Prop :=
+  ∀ name ∈ ["var_x", "var_y", "var_denominator"], store.lookup name = start.lookup name
+
+@[simp] theorem agrees_refl (start : VarStore) : Agrees start start := fun _ _ => rfl
+
+/-- Setting another variable changes no parameter. -/
+@[simp] theorem agrees_insert {store start : VarStore} {name : Identifier} {v : UInt256}
+    (hname : name ∉ ["var_x", "var_y", "var_denominator"]) :
+    Agrees (store.insert name v) start ↔ Agrees store start := by
+  refine forall₂_congr fun m hm => ?_
+  have hne : m ≠ name := fun h => hname (h ▸ hm)
+  rw [Finmap.lookup_insert_of_ne _ hne]
+
+/-- The expression `e` has the value `v` as long as the parameters are as in `start`. -/
+def Reads (start : VarStore) (e : Expr) (v : UInt256) : Prop :=
+  ∀ (n : Nat) (co : Option YulContract) (shared : SharedState .Yul) (store : VarStore),
+    10 ≤ n → Agrees store start → eval n e co (.Ok shared store) = .ok (.Ok shared store, v)
+
+/-- `yul_exec` where the values of the operands are hypotheses such as `Reads`. -/
+syntax "run_body" " [" Lean.Parser.Tactic.simpArg,* "]" : tactic
+macro_rules
+  | `(tactic| run_body [$extra,*]) => `(tactic|
+      yul_exec_core (config := { maxSteps := 2000000 })
+        (disch := first | decide | assumption | simp) [$extra,*])
+
+theorem reads_constant (start : VarStore) (c : Constant) : Reads start c.expr c.word := by
+  intro n co shared store hn _
+  obtain ⟨n, rfl⟩ := Nat.exists_eq_add_of_le' hn
+  cases c <;> simp only [Constant.expr, Constant.word] <;> yul_exec
+
+theorem reads_parameter {start : VarStore} {name : Identifier} {v : UInt256}
+    (hname : name ∈ ["var_x", "var_y", "var_denominator"]) (h : start.lookup name = some v) :
+    Reads start (.Var name) v := by
+  intro n co shared store hn hs
+  obtain ⟨n, rfl⟩ := Nat.exists_eq_add_of_le' hn
+  have h' := (hs name hname).trans h
+  have hm : name ∈ store := Finmap.mem_of_lookup_eq_some h'
+  yul_exec [h', hm]
+
+/-- With the variables `start`, the factors are `x` and `y`, and `var_low` is set to the low word of
+their product. -/
+structure Operands (fs : Factors) (shift : Option Nat) (start : VarStore) (x y : UInt256) : Prop where
+  readsX : Reads start fs.x x
+  readsY : Reads start fs.y y
+  low : ∀ (n : Nat) (co : Option YulContract) (shared : SharedState .Yul) (store : VarStore),
+    20 ≤ n → Agrees store start →
+      exec n (.Let ["var_low"] (some (lowProduct fs shift))) co (.Ok shared store)
+        = .ok (.Ok shared (Finmap.insert "var_low" (x.mul y) store))
+
+theorem Operands.mul {fs : Factors} {start : VarStore} {x y : UInt256} (hx : Reads start fs.x x)
+    (hy : Reads start fs.y y) : Operands fs none start x y where
+  readsX := hx
+  readsY := hy
+  low n co shared store hn hs := by
+    obtain ⟨n, rfl⟩ := Nat.exists_eq_add_of_le' hn
+    simp only [Reads] at hx hy
+    simp only [lowProduct]
+    run_body [hx, hy]
+
+theorem Operands.shl {fs : Factors} {start : VarStore} {x y v : UInt256} {k : Nat}
+    (hx : Reads start fs.x x) (hy : Reads start fs.y y) (hv : Reads start fs.variable v)
+    (hk : v.shiftLeft (.ofNat k) = x.mul y) : Operands fs (some k) start x y where
+  readsX := hx
+  readsY := hy
+  low n co shared store hn hs := by
+    obtain ⟨n, rfl⟩ := Nat.exists_eq_add_of_le' hn
+    simp only [Reads] at hv
+    simp only [lowProduct]
+    run_body [hv, hk]
+
 /-! ## Calls -/
 
 section Call
 
 variable {shared : SharedState .Yul} {store : VarStore} {co : Option YulContract}
-  {acc : Account .Yul} {f : String} {divide : List Stmt}
+  {acc : Account .Yul} {f : String} {divide : List Stmt} {fs : Factors} {shift : Option Nat}
+  {args : List UInt256} {x y d : UInt256}
 
 /-- `solc`'s own panic, in the form symbolic execution leaves it in. -/
 private theorem panic_revert (ms : MachineState) (code : Nat) :
@@ -260,69 +461,92 @@ private theorem panic_revert (ms : MachineState) (code : Nat) :
   exact h
 
 /-- The product does not fit in one word and the quotient does: the call returns `quotientWord`. -/
-theorem call_wide (fuel : Nat) (x y d : UInt256)
+theorem call_wide (fuel : Nat)
     (hacc : shared.accountMap.find? shared.executionEnv.codeOwner = some acc)
-    (hf : (co.getD acc.code).functions.lookup f = some (mulDivDef divide))
+    (hf : (co.getD acc.code).functions.lookup f = some (mulDivDef fs shift divide))
+    (ho : Operands fs shift (argStore (fs.names ++ ["var_denominator"]) args) x y)
+    (hd : Reads (argStore (fs.names ++ ["var_denominator"]) args) (.Var "var_denominator") d)
     (hhigh : (differenceWord x y).eq (borrowWord x y) = .ofNat 0)
     (hfit : d.gt (highWord x y) = .ofNat 1) :
-    call (fuel + 50) [x, y, d] (some f) co (.Ok shared store)
+    call (fuel + 50) args (some f) co (.Ok shared store)
       = .ok (.Ok shared store, [quotientWord x y d]) := by
+  obtain ⟨hx, hy, hlow⟩ := ho
   simp only [highWord, differenceWord, borrowWord, residueWord, Nat.reducePow, Nat.reduceSub]
     at hhigh hfit
   rw [call]
-  simp only [Yul.State.sharedState, Yul.State.executionEnv, hacc, hf]
-  simp only [mulDivDef, product, divideWide, List.cons_append, List.nil_append]
-  yul_exec [hhigh, hfit]
+  simp only [Yul.State.sharedState, Yul.State.executionEnv, hacc, hf, mulDivDef,
+    FunctionDefinition.params, FunctionDefinition.body, FunctionDefinition.rets, initcall_ok]
+  generalize argStore (fs.names ++ ["var_denominator"]) args = start at *
+  simp only [Reads] at hx hy hd
+  simp only [product, residues, divideWide, List.cons_append, List.nil_append]
+  run_body [hx, hy, hlow, hd, hhigh, hfit]
   rfl
 
 /-- The quotient does not fit in one word, or `d = 0` and the product does not fit: the call reverts
 with the panic code `c` that the code computes. -/
-theorem call_tooLarge (fuel c : Nat) (x y d : UInt256)
+theorem call_tooLarge (fuel c : Nat)
     (hacc : shared.accountMap.find? shared.executionEnv.codeOwner = some acc)
-    (hf : (co.getD acc.code).functions.lookup f = some (mulDivDef divide))
+    (hf : (co.getD acc.code).functions.lookup f = some (mulDivDef fs shift divide))
+    (ho : Operands fs shift (argStore (fs.names ++ ["var_denominator"]) args) x y)
+    (hd : Reads (argStore (fs.names ++ ["var_denominator"]) args) (.Var "var_denominator") d)
     (hhigh : (differenceWord x y).eq (borrowWord x y) = .ofNat 0)
     (hfit : d.gt (highWord x y) = .ofNat 0)
     (hc : (UInt256.ofNat 0x11).xor ((UInt256.ofNat 3).mul d.isZero) = .ofNat c) :
-    call (fuel + 50) [x, y, d] (some f) co (.Ok shared store) = .error (.Revert (panicData c)) := by
+    call (fuel + 50) args (some f) co (.Ok shared store) = .error (.Revert (panicData c)) := by
+  obtain ⟨hx, hy, hlow⟩ := ho
   simp only [highWord, differenceWord, borrowWord, residueWord, Nat.reducePow, Nat.reduceSub]
     at hhigh hfit
   rw [call]
-  simp only [Yul.State.sharedState, Yul.State.executionEnv, hacc, hf]
-  simp only [mulDivDef, product, divideWide, List.cons_append, List.nil_append]
-  yul_exec [hhigh, hfit, hc]
+  simp only [Yul.State.sharedState, Yul.State.executionEnv, hacc, hf, mulDivDef,
+    FunctionDefinition.params, FunctionDefinition.body, FunctionDefinition.rets, initcall_ok]
+  generalize argStore (fs.names ++ ["var_denominator"]) args = start at *
+  simp only [Reads] at hx hy hd
+  simp only [product, residues, divideWide, List.cons_append, List.nil_append]
+  run_body [hx, hy, hlow, hd, hhigh, hfit, hc]
   exact panicLibrary_H_return _ c
-
 /-- The product fits in one word, division written out. -/
-theorem call_narrow_inline (fuel : Nat) (x y d : UInt256)
+theorem call_narrow_inline (fuel : Nat)
     (hacc : shared.accountMap.find? shared.executionEnv.codeOwner = some acc)
-    (hf : (co.getD acc.code).functions.lookup f = some (mulDivDef divideInline))
+    (hf : (co.getD acc.code).functions.lookup f = some (mulDivDef fs shift divideInline))
+    (ho : Operands fs shift (argStore (fs.names ++ ["var_denominator"]) args) x y)
+    (hd : Reads (argStore (fs.names ++ ["var_denominator"]) args) (.Var "var_denominator") d)
     (hhigh : (differenceWord x y).eq (borrowWord x y) = .ofNat 1) :
-    (d.isZero = .ofNat 0 → call (fuel + 50) [x, y, d] (some f) co (.Ok shared store)
+    (d.isZero = .ofNat 0 → call (fuel + 50) args (some f) co (.Ok shared store)
       = .ok (.Ok shared store, [(x.mul y).div d])) ∧
-    (d.isZero = .ofNat 1 → call (fuel + 50) [x, y, d] (some f) co (.Ok shared store)
+    (d.isZero = .ofNat 1 → call (fuel + 50) args (some f) co (.Ok shared store)
       = .error (.Revert (panicData panicDivision))) := by
+  obtain ⟨hx, hy, hlow⟩ := ho
   simp only [differenceWord, borrowWord, residueWord, Nat.reducePow, Nat.reduceSub] at hhigh
-  constructor <;> intro hd <;> rw [call] <;>
-    simp only [Yul.State.sharedState, Yul.State.executionEnv, hacc, hf] <;>
-    simp only [mulDivDef, product, divideInline, List.cons_append, List.nil_append] <;>
-    yul_exec [hhigh, hd]
+  constructor <;> intro hzero <;> rw [call] <;>
+    simp only [Yul.State.sharedState, Yul.State.executionEnv, hacc, hf, mulDivDef,
+      FunctionDefinition.params, FunctionDefinition.body, FunctionDefinition.rets, initcall_ok] <;>
+    generalize argStore (fs.names ++ ["var_denominator"]) args = start at * <;>
+    simp only [Reads] at hx hy hd <;>
+    simp only [product, residues, divideInline, List.cons_append, List.nil_append] <;>
+    run_body [hx, hy, hlow, hd, hhigh, hzero]
   · exact panic_revert _ _
 
 /-- The product fits in one word, division by `solc`'s helper. -/
-theorem call_narrow_byCall {helper : YulFunctionName} (fuel : Nat) (x y d : UInt256)
+theorem call_narrow_byCall {helper : YulFunctionName} (fuel : Nat)
     (hacc : shared.accountMap.find? shared.executionEnv.codeOwner = some acc)
-    (hf : (co.getD acc.code).functions.lookup f = some (mulDivDef (divideByCall helper)))
+    (hf : (co.getD acc.code).functions.lookup f = some (mulDivDef fs shift (divideByCall helper)))
     (hw : (co.getD acc.code).functions.lookup helper = some wrappingDivDef)
+    (ho : Operands fs shift (argStore (fs.names ++ ["var_denominator"]) args) x y)
+    (hd : Reads (argStore (fs.names ++ ["var_denominator"]) args) (.Var "var_denominator") d)
     (hhigh : (differenceWord x y).eq (borrowWord x y) = .ofNat 1) :
-    (d.isZero = .ofNat 0 → call (fuel + 50) [x, y, d] (some f) co (.Ok shared store)
+    (d.isZero = .ofNat 0 → call (fuel + 50) args (some f) co (.Ok shared store)
       = .ok (.Ok shared store, [(x.mul y).div d])) ∧
-    (d.isZero = .ofNat 1 → call (fuel + 50) [x, y, d] (some f) co (.Ok shared store)
+    (d.isZero = .ofNat 1 → call (fuel + 50) args (some f) co (.Ok shared store)
       = .error (.Revert (panicData panicDivision))) := by
+  obtain ⟨hx, hy, hlow⟩ := ho
   simp only [differenceWord, borrowWord, residueWord, Nat.reducePow, Nat.reduceSub] at hhigh
-  constructor <;> intro hd <;> rw [call] <;>
-    simp only [Yul.State.sharedState, Yul.State.executionEnv, hacc, hf] <;>
-    simp only [mulDivDef, product, divideByCall, List.cons_append, List.nil_append] <;>
-    yul_exec [hhigh, hd, hacc, hw, wrappingDivDef]
+  constructor <;> intro hzero <;> rw [call] <;>
+    simp only [Yul.State.sharedState, Yul.State.executionEnv, hacc, hf, mulDivDef,
+      FunctionDefinition.params, FunctionDefinition.body, FunctionDefinition.rets, initcall_ok] <;>
+    generalize argStore (fs.names ++ ["var_denominator"]) args = start at * <;>
+    simp only [Reads] at hx hy hd <;>
+    simp only [product, residues, divideByCall, List.cons_append, List.nil_append] <;>
+    run_body [hx, hy, hlow, hd, hhigh, hzero, hacc, hw, wrappingDivDef]
   · exact panic_revert _ _
 
 /-- How `fun_mulDiv` divides a product that fits in one word, in the contract with functions `fs`:
@@ -333,15 +557,18 @@ inductive Divides (fs : Finmap (fun _ : YulFunctionName => FunctionDefinition)) 
   | byCall {helper : YulFunctionName} (h : fs.lookup helper = some wrappingDivDef) :
     Divides fs (divideByCall helper)
 
-/-- What a call of `fun_mulDiv(x, y, d)` does, with fuel at least 50: it reverts with `Panic(0x12)` if `d`
+/-- What a call of `fun_mulDiv` with the operands `x`, `y` and `d` does, with fuel at least 50: it reverts with `Panic(0x12)` if `d`
 is zero and with `Panic(0x11)` if `⌊x * y / d⌋` does not fit in 256 bits, and otherwise returns
 `⌊x * y / d⌋` and leaves the state as it was. `code` is the code the call runs in. -/
 theorem call_mulDiv (fuel : Nat) {x y d : Nat} (hx : x < 2 ^ 256) (hy : y < 2 ^ 256)
     (hd : d < 2 ^ 256)
     (hacc : shared.accountMap.find? shared.executionEnv.codeOwner = some acc)
-    (hf : (co.getD acc.code).functions.lookup f = some (mulDivDef divide))
-    (hdiv : Divides (co.getD acc.code).functions divide) :
-    call (fuel + 50) [.ofNat x, .ofNat y, .ofNat d] (some f) co (.Ok shared store)
+    (hf : (co.getD acc.code).functions.lookup f = some (mulDivDef fs shift divide))
+    (hdiv : Divides (co.getD acc.code).functions divide)
+    (ho : Operands fs shift (argStore (fs.names ++ ["var_denominator"]) args) (.ofNat x) (.ofNat y))
+    (hdr : Reads (argStore (fs.names ++ ["var_denominator"]) args) (.Var "var_denominator")
+      (.ofNat d)) :
+    call (fuel + 50) args (some f) co (.Ok shared store)
       = if d = 0 then .error (.Revert (panicData panicDivision))
         else if x * y / d < 2 ^ 256 then .ok (.Ok shared store, [.ofNat (x * y / d)])
         else .error (.Revert (panicData panicOverflow)) := by
@@ -359,14 +586,14 @@ theorem call_mulDiv (fuel : Nat) {x y d : Nat} (hx : x < 2 ^ 256) (hy : y < 2 ^ 
     rw [ite_eq_left hh] at heq
     have hp : x * y < 2 ^ 256 := by omega
     have hn : ((UInt256.ofNat d).isZero = .ofNat 0 →
-          call (fuel + 50) [.ofNat x, .ofNat y, .ofNat d] (some f) co (.Ok shared store)
+          call (fuel + 50) args (some f) co (.Ok shared store)
             = .ok (.Ok shared store, [((UInt256.ofNat x).mul (.ofNat y)).div (.ofNat d)])) ∧
         ((UInt256.ofNat d).isZero = .ofNat 1 →
-          call (fuel + 50) [.ofNat x, .ofNat y, .ofNat d] (some f) co (.Ok shared store)
+          call (fuel + 50) args (some f) co (.Ok shared store)
             = .error (.Revert (panicData panicDivision))) := by
       cases hdiv with
-      | inline => exact call_narrow_inline fuel _ _ _ hacc hf heq
-      | byCall hw => exact call_narrow_byCall fuel _ _ _ hacc hf hw heq
+      | inline => exact call_narrow_inline fuel hacc hf ho hdr heq
+      | byCall hw => exact call_narrow_byCall fuel hacc hf hw ho hdr heq
     by_cases hd0 : d = 0
     · rw [ite_eq_left hd0] at hzero ⊢
       exact hn.2 hzero
@@ -378,52 +605,14 @@ theorem call_mulDiv (fuel : Nat) {x y d : Nat} (hx : x < 2 ^ 256) (hy : y < 2 ^ 
     · rw [ite_eq_left hfit] at hgt
       have hpos := Nat.zero_lt_of_lt hfit
       rw [ite_eq_right (Nat.ne_of_gt hpos), ite_eq_left ((div_lt_iff hpos).2 hfit),
-        call_wide fuel _ _ _ hacc hf heq hgt, quotientWord_ofNat hx hy hd hfit]
+        call_wide fuel hacc hf ho hdr heq hgt, quotientWord_ofNat hx hy hd hfit]
     · rw [ite_eq_right hfit] at hgt
       by_cases hd0 : d = 0
       · rw [ite_eq_left hd0] at hzero ⊢
-        exact call_tooLarge fuel panicDivision _ _ _ hacc hf heq hgt (by rw [hzero]; decide)
+        exact call_tooLarge fuel panicDivision hacc hf ho hdr heq hgt (by rw [hzero]; decide)
       · rw [ite_eq_right hd0] at hzero ⊢
         rw [ite_eq_right (fun h => hfit ((div_lt_iff (Nat.pos_of_ne_zero hd0)).1 h))]
-        exact call_tooLarge fuel panicOverflow _ _ _ hacc hf heq hgt (by rw [hzero]; decide)
-
-/-- The contract `c` has OpenZeppelin's `mulDiv` as its function `f`, in one of the forms
-`call_mulDiv` covers. -/
-def HasMulDiv (c : YulContract) (f : YulFunctionName) : Prop :=
-  ∃ divide, c.functions.lookup f = some (mulDivDef divide) ∧ Divides c.functions divide
-
-theorem HasMulDiv.inline {c : YulContract} {f : YulFunctionName}
-    (h : c.functions.lookup f = some (mulDivDef divideInline)) : HasMulDiv c f :=
-  ⟨_, h, .inline⟩
-
-theorem HasMulDiv.byCall {c : YulContract} {f helper : YulFunctionName}
-    (h : c.functions.lookup f = some (mulDivDef (divideByCall helper)))
-    (hw : c.functions.lookup helper = some wrappingDivDef) : HasMulDiv c f :=
-  ⟨_, h, .byCall hw⟩
-
-/-- `call_mulDiv` for words with the values `a`, `b` and `e`, in the contract `c` that `hcode` says
-the call runs in: the form in which symbolic execution rewrites a call, with `2 ^ 256` as the
-literal that `simp` writes. -/
-theorem HasMulDiv.call_eq {c : YulContract} {f : YulFunctionName} (h : HasMulDiv c f) {n : Nat}
-    (hn : 50 ≤ n) {x y d : UInt256} {a b e : Nat} (ha : x.toNat = a) (hb : y.toNat = b)
-    (he : d.toNat = e)
-    (hcode : (shared.accountMap.find? shared.executionEnv.codeOwner).map (fun a => co.getD a.code)
-      = some c) :
-    call n [x, y, d] (some f) co (.Ok shared store)
-      = if e = 0 then .error (.Revert (panicData panicDivision))
-        else if a * b / e
-            < 115792089237316195423570985008687907853269984665640564039457584007913129639936 then
-          .ok (.Ok shared store, [.ofNat (a * b / e)])
-        else .error (.Revert (panicData panicOverflow)) := by
-  obtain ⟨acc, hacc, hc⟩ := Option.map_eq_some_iff.1 hcode
-  obtain ⟨divide, hf, hdiv⟩ := h
-  obtain ⟨x, hx, rfl⟩ := UInt256.exists_ofNat x
-  obtain ⟨y, hy, rfl⟩ := UInt256.exists_ofNat y
-  obtain ⟨d, hd, rfl⟩ := UInt256.exists_ofNat d
-  subst hc ha hb he
-  simp only [UInt256.toNat_ofNat, Nat.mod_eq_of_lt hx, Nat.mod_eq_of_lt hy, Nat.mod_eq_of_lt hd]
-  obtain ⟨k, rfl⟩ := Nat.exists_eq_add_of_le' hn
-  exact call_mulDiv k hx hy hd hacc hf hdiv
+        exact call_tooLarge fuel panicOverflow hacc hf ho hdr heq hgt (by rw [hzero]; decide)
 
 end Call
 
