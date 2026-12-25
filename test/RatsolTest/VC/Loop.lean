@@ -187,4 +187,23 @@ example : True := by
   fail_if_success have : ∀ x : Nat, x + 0 = x := fun x => by vc_decide
   trivial
 
+/-- `solc`'s check that the product of `x` and `y` fits in a word: 0 if it does. -/
+def productCheck (x y : EvmYul.UInt256) : EvmYul.UInt256 := (x.isZero.lor (y.eq ((x.mul y).div x))).isZero
+
+example (x y : Nat) (hx : x < 2 ^ 256) (hy : y < 2 ^ 256) (h : x * y < 2 ^ 256) :
+    productCheck (.ofNat x) (.ofNat y) = .ofNat 0 := by unfold productCheck; vc_loop
+example (x y : Nat) (hx : x < 2 ^ 256) (hy : y < 2 ^ 256) (h : 2 ^ 256 ≤ x * y) :
+    productCheck (.ofNat x) (.ofNat y) = .ofNat 1 := by unfold productCheck; vc_loop
+
+example (σ : EvmYul.Storage) (x : Nat) (hx : x < 2 ^ 256)
+    (h : x * Ratsol.Spec.slotWord σ (.ofNat 0) < 2 ^ 256) :
+    productCheck (.ofNat x) (.ofNat (Ratsol.Spec.slotWord σ (.ofNat 0))) = .ofNat 0 := by
+  unfold productCheck; vc_loop
+
+-- nothing is known of the factors: not decided
+example (x y : Nat) :
+    productCheck (.ofNat x) (.ofNat y) = .ofNat 0 ∨ True := by
+  fail_if_success (left; unfold productCheck; vc_loop; done)
+  right; trivial
+
 end RatsolTest.VC
