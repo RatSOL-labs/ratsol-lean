@@ -1,26 +1,33 @@
 import Ratsol.Spec.Deployment
+import Ratsol.VC.ConstructorArgs
 import Ratsol.VC.Meets
 import Ratsol.Yul.Elab
 
 /-!
 # `vc_deployment`: a deployment establishes the invariant
 
-`vc_deployment` proves `DeploymentEstablishes interface [] yul creation runtime text`, for a
-constructor without parameters, with nothing written for the contract:
+`vc_deployment` proves `DeploymentEstablishes interface params yul creation runtime text`, with
+nothing written for the contract:
 
 1. It reads the creation code (`yul_creation%`) and the data objects from `solc`'s output with the
    compiled code. The kernel checks both, each in a theorem of its own: that `readCreation` gives
    this code, and that `solcObjects` gives these objects, in the parts of `solcObjects_eq` and
    `creationObjects_eq`.
 2. It proves the two parts of the statement about that deployment by symbolic execution (`vc_loop`),
-   for any caller and any `msg.value`: every deployment ends normally or reverts, and one that ends
-   normally leaves a storage in which the invariant holds, with the ghost variables at their initial
-   values (`establishes_goal`). The check that a constructor is not payable is an `if` like any
-   other: `vc_loop` splits on it.
+   for any caller, any `msg.value` and any arguments of the types `params`: every deployment ends
+   normally or reverts, and one that ends normally leaves a storage in which the invariant holds,
+   with the ghost variables at their initial values (`establishes_goal`). The check that a
+   constructor is not payable is an `if` like any other: `vc_loop` splits on it.
 
 The code runs from the empty storage. Every slot reads 0 there, and so does the sum of every mapping
 (`mappingSum_empty`), which is given to `vc_loop` for the mappings the invariant sums. The builtins
 only creation code uses are given to it as equations too (`creationFacts`).
+
+The constructor's arguments are `arg0`, `arg1`, … in the goals. The code reads them from its own
+bytes, which follow the creation bytecode: `codecopy` puts them in memory and `mload` reads them.
+`argFacts` (`Ratsol.VC.ConstructorArgs`) gives `vc_loop` those steps as equations, and the bytes
+themselves become a variable, so nothing in the proof looks inside the bytecode. A goal left open in
+the middle of the execution shows them as `codeBytes`.
 
 If goals are left open, `vc_deployment` fails and shows them, by part of the statement. An invariant
 that is false after the deployment leaves such a goal, and so does creation code that does not end
@@ -34,9 +41,6 @@ or `null`.
 
 With lean-smt imported (by `Ratsol.VC.Solver`), the proof runs with the default simp set of a file
 without it, as the steps of `vc_meets` do (`withoutSmtSimpSet`). The solver itself is not tried.
-
-A constructor with parameters is an error: its arguments are read from memory that `codecopy` fills
-from the code's bytes, which `vc_loop` does not follow.
 -/
 
 namespace Ratsol.VC
@@ -118,8 +122,8 @@ private def readCreationTheorem (yul : Expr) : TermElabM Expr := do
   evalTheorem (mkApp (mkConst ``readCreation) yul) (← mkOk (mkConst name))
 
 /-- A proof that `solcObjects yul creation runtime` gives the data objects of the creation code,
-    with every number a literal. -/
-private def solcObjectsTheorem (yul creation runtime : Expr) : MetaM Expr := do
+    with every number a literal; the size of `creation`, and a proof of it. -/
+private def solcObjectsTheorem (yul creation runtime : Expr) : MetaM (Expr × Nat × Expr) := do
   let str := mkConst ``String
   let objects ← evalOk (List DataObject) (← mkAppM ``List #[mkConst ``DataObject])
     (mkApp3 (mkConst ``solcObjects) yul creation runtime)
@@ -138,9 +142,10 @@ private def solcObjectsTheorem (yul creation runtime : Expr) : MetaM Expr := do
     (mkNatLit size)
   let hextract ← evalTheorem
     (← mkAppM ``ByteArray.extract #[creation, mkNatLit offset, mkNatLit size]) runtime
+  let hsize ← sizeOf creation size
   let hcreation ← mkAppM ``creationObjects_eq #[← word cName c, ← word rName r,
-    ← sizeOf creation size, ← sizeOf runtime runtimeSize, hoffset, hextract]
-  mkAppM ``solcObjects_eq #[hnames, hcreation]
+    hsize, ← sizeOf runtime runtimeSize, hoffset, hextract]
+  return (← mkAppM ``solcObjects_eq #[hnames, hcreation], size, hsize)
 
 /-! ## The proof -/
 
@@ -154,63 +159,86 @@ private def summedSlots (e : Expr) : MetaM (Array Nat) := do
   found.get
 
 set_option hygiene false in
-/-- Runs the deployment in the main goal, a statement about any `caller` and `value`, and returns the
-    goals left open, made easier to read. The facts given to `vc_loop` are not shown in them. -/
-private def runDeployment : TacticM (List MVarId) := do
+/-- Runs the deployment in the main goal, a statement about any `caller`, `value` and `arity`
+    constructor arguments, and returns the goals left open, made easier to read. `hsize` proves that
+    the creation bytecode `creation` has `size` bytes. The facts given to `vc_loop` are not shown in
+    the goals. -/
+private def runDeployment (creation : Expr) (size : Nat) (hsize : Expr) (arity : Nat) :
+    TacticM (List MVarId) := do
   evalTactic (← `(tactic| intro caller value))
   evalTactic (← `(tactic| obtain ⟨value, hvalue, rfl⟩ := Ratsol.UInt256.exists_ofNat value))
+  let (args, g) ← (← getMainGoal).introN (2 * arity) <| (List.range arity).flatMap fun i =>
+    [Name.mkSimple s!"arg{i}", Name.mkSimple s!"harg{i}"]
+  replaceMainGoal [g]
+  let args := (Array.range arity).map fun i => mkFVar args[2 * i]!
   evalTactic (← `(tactic| simp (config := { failIfUnchanged := false }) only
     [Ratsol.Yul.callReverted, Ratsol.Yul.storageAfter, EvmYul.Yul.callDispatcher,
     Ratsol.Yul.deployStateWith]))
   evalTactic (← `(tactic| add_code_eqns))
   let g ← getMainGoal
   let sums ← summedSlots (← instantiateMVars (← g.getType))
+  let argList ← mkListLit (mkConst ``Nat) args.toList
   let facts := creationFacts.toArray.map (mkConst ·) ++
-    sums.map fun p => mkApp (mkConst ``mappingSum_empty) (mkNatLit p)
+    (sums.map fun p => mkApp (mkConst ``mappingSum_empty) (mkNatLit p)) ++
+    (← g.withContext <| argFacts creation argList args size hsize)
+  let bytesName := `codeBytes
   let mut g := g
-  let mut names := #[]
+  let mut names := #[bytesName]
   for pf in facts do
     let name ← mkFreshUserName `hcreation
     let (_, g') ← (← g.assert name (← inferType pf) pf).intro1P
     g := g'
     names := names.push name
-  setGoals [g]
+  -- the code's bytes become a variable, about which only the facts say anything
+  let hyps ← g.withContext <| names.filterMapM fun name =>
+    return ((← getLCtx).findFromUserName? name).map (·.fvarId)
+  let bytes ← g.withContext <|
+    mkAppM ``HAppend.hAppend #[creation, mkApp (mkConst ``Ratsol.Yul.abiWords) argList]
+  let (_, _, g') ← g.withContext <| g.generalizeHyp #[{ expr := bytes, xName? := bytesName }] hyps
+  setGoals [g']
   evalTactic (← `(tactic| vc_loop))
   (← getGoals).mapM fun g => do
     let g ← g.withContext do
       let mut g := g
-      for d in ← getLCtx do
+      -- the last first: the facts depend on the bytes
+      for d in (← getLCtx).decls.toArray.filterMap id |>.reverse do
         if names.contains d.userName then g ← g.tryClear d.fvarId
       return g
     tidyGoal g
 
-/-- The constructor's parameters `params`, a list of types, for an error message. -/
-private def describeParams (params : Expr) : MetaM MessageData := do
-  if params.hasFVar || params.hasMVar then return indentExpr params
-  let types ← evalOk (List Ratsol.Abi.SolType) (← inferType params) (← mkOk params)
-  return m!" ({", ".intercalate (types.map (·.name))})"
+/-- The number of the constructor's parameters `params`, a list of types, and a proof that each is a
+    value type, which the statement asks for. -/
+private def checkParams (params : Expr) : MetaM (Nat × Expr) := do
+  let some types ← getListLit? (← whnfR params)
+    | throwError "vc_deployment: the constructor's parameters are not a list of types:\
+        {indentExpr params}"
+  let isParam (t : Expr) : MetaM Expr := do
+    mkAppM ``And #[← mkAppM ``Ratsol.Abi.SolType.IsValue #[t],
+      ← mkAppM ``Ratsol.Abi.SolType.WellFormed #[t]]
+  for t in types do
+    unless (← whnfD (← mkDecide (← isParam t))).isConstOf ``true do
+      throwError "vc_deployment: a constructor's parameter must have a supported value \
+        type:{indentExpr t}"
+  let all ← withLocalDeclD `t (mkConst ``Ratsol.Abi.SolType) fun t => do
+    let mem ← mkAppM ``Membership.mem #[params, t]
+    mkForallFVars #[t] (← mkArrow mem (← isParam t))
+  return (types.size, ← mkDecideProof all)
 
 set_option hygiene false in
-/-- Proves `g`, a goal `DeploymentEstablishes interface [] yul creation runtime text`, or returns the
-    goals left open, with the part of the statement they belong to; `g` is then not assigned. -/
+/-- Proves `g`, a goal `DeploymentEstablishes interface params yul creation runtime text`, or returns
+    the goals left open, with the part of the statement they belong to; `g` is then not assigned. -/
 private def proveDeployment (g : MVarId) : TacticM (List (String × List MVarId)) := g.withContext do
   let ty ← whnfR (← instantiateMVars (← g.getType))
   let_expr Ratsol.Spec.DeploymentEstablishes i params yul creation runtime text := ty
     | throwError "the goal is not \
         `DeploymentEstablishes interface params yul creation runtime text`:{indentExpr ty}"
-  unless (← whnfR params).isAppOfArity ``List.nil 1 do
-    throwError "vc_deployment: a constructor with parameters is not supported yet\
-      {← describeParams params}"
+  let (arity, hparams) ← checkParams params
   for e in [yul, creation, runtime] do
     if e.hasFVar || e.hasMVar then
       throwError "solc's output must not depend on local variables:{indentExpr e}"
   let hcode ← readCreationTheorem yul
-  let hobjects ← solcObjectsTheorem yul creation runtime
-  let solType := mkConst ``Ratsol.Abi.SolType
-  let isParam ← withLocalDeclD `t solType fun t => do
-    mkLambdaFVars #[t] (mkAnd (← mkAppM ``Ratsol.Abi.SolType.IsValue #[t])
-      (← mkAppM ``Ratsol.Abi.SolType.WellFormed #[t]))
-  let hparams := mkApp2 (mkConst ``forall_mem_nil') solType isParam
+  let (hobjects, size, hsize) ← solcObjectsTheorem yul creation runtime
+  let run := runDeployment creation size hsize arity
   let pf ← mkAppOptM ``deploymentEstablishes_of
     #[i, params, yul, creation, runtime, text, none, none, hcode, hobjects, hparams]
   let .forallE _ endsTy (.forallE _ establishesTy _ _) _ ← whnfR (← inferType pf)
@@ -218,8 +246,9 @@ private def proveDeployment (g : MVarId) : TacticM (List (String × List MVarId)
   let ends ← mkFreshExprSyntheticOpaqueMVar endsTy
   let establishes ← mkFreshExprSyntheticOpaqueMVar establishesTy
   setGoals [ends.mvarId!]
-  evalTactic (← `(tactic| simp only [Ratsol.Spec.EndsOrReverts, Ratsol.Spec.forallArgs]))
-  let endsOpen ← runDeployment
+  evalTactic (← `(tactic| simp only [Ratsol.Spec.EndsOrReverts, Ratsol.Spec.forallArgs,
+    Ratsol.Abi.SolType.bound]))
+  let endsOpen ← run
   setGoals [establishes.mvarId!]
   evalTactic (← `(tactic| establishes_goal))
   let establishesOpen ← do
@@ -227,7 +256,7 @@ private def proveDeployment (g : MVarId) : TacticM (List (String × List MVarId)
     let ty ← whnfR (← getMainTarget)
     if ty.isArrow && isSlotsHyp ty.bindingDomain! then
       evalTactic (← `(tactic| intro hinj))
-    runDeployment
+    run
   let opens := [("every deployment must end normally or revert", endsOpen),
     ("a deployment that ends normally must leave the invariant true", establishesOpen)].filter
       (!·.2.isEmpty)
@@ -280,11 +309,11 @@ private def vcDeploymentCore : TacticM Unit := do
     unless opens.isEmpty do throwError openDeploymentReport opens
   setGoals rest
 
-/-- Proves `DeploymentEstablishes interface [] yul creation runtime text` by symbolic execution of
-    the creation code (see the module docstring). If goals are left open, fails and shows them, with
-    the part of the statement they belong to. If the proof runs out of heartbeats, that is logged as
-    an error rather than thrown, as `vc_meets` does. Importing the solver does not change the steps:
-    they run with the default simp set of a file without lean-smt. -/
+/-- Proves `DeploymentEstablishes interface params yul creation runtime text` by symbolic execution
+    of the creation code (see the module docstring). If goals are left open, fails and shows them,
+    with the part of the statement they belong to. If the proof runs out of heartbeats, that is logged
+    as an error rather than thrown, as `vc_meets` does. Importing the solver does not change the
+    steps: they run with the default simp set of a file without lean-smt. -/
 elab "vc_deployment" : tactic => do
   let some sets ← withoutSmtSimpSet | vcDeploymentCore
   -- as in `vc_meets`: a declaration elaborated in parallel cannot change the default simp set
