@@ -54,6 +54,7 @@ import Ratsol.VC.Smt
 import Ratsol.VC.Meets
 import Ratsol.VC.Unfold
 import Ratsol.VC.Prove
+import Ratsol.VC.Deployment
 import Ratsol.Verify.Result
 import Ratsol.Verify.Input
 import Ratsol.Verify.Source
