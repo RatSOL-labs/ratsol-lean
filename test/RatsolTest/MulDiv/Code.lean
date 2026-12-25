@@ -21,7 +21,8 @@ storage) are proved against specifications in `VC.lean`.
 Where every caller passes the same constant, `solc` specializes the function
 (`Ratsol.Yul.MulDivConstant`):
 
-- `MulDivConstant`: a division by 10000.
+- `MulDivConstant`: a division by 10000;
+- `MulDivRates`: a function for each of five combinations of constant factors and divisors.
 -/
 
 namespace RatsolTest.MulDiv
@@ -47,6 +48,10 @@ theorem sharesCode_read : readRuntime sharesYul = .ok sharesCode := by kernel_rf
 def constantYul : String := include_str "MulDivConstant.yul"
 def constantCode : YulContract := yul_runtime% constantYul
 theorem constantCode_read : readRuntime constantYul = .ok constantCode := by kernel_rfl
+
+def ratesYul : String := include_str "MulDivRates.yul"
+def ratesCode : YulContract := yul_runtime% ratesYul
+theorem ratesCode_read : readRuntime ratesYul = .ok ratesCode := by kernel_rfl
 
 /-! ## The definitions in the function tables -/
 
