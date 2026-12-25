@@ -15,6 +15,10 @@ bytecode and the number of arguments:
 - `readWithPadding_abiWords`: word `i` of the arguments is argument `i`.
 
 `Ratsol.VC.ConstructorArgs` reads them back with `mload`.
+
+The arguments stay in memory while the constructor computes the slot of a mapping entry in the first
+two words. The lemmas about that on memory of exactly three words (`Ratsol.Yul.Memory`) hold with any
+bytes after them: `write_words_append_0`, `write_words_append_32` and `read_words_append_64`.
 -/
 
 namespace Ratsol.Yul
@@ -55,5 +59,31 @@ theorem write_abiWords (creation : ByteArray) (args : List Nat) (hargs : args ‚â
   rw [write_slice_past_end _ _ _ _ _ (by omega) (by rw [size_append_abiWords])
       (by rw [size_three_words]; exact hp),
     size_three_words, ‚Üê size_abiWords, extract_append_right, ByteArray.append_assoc]
+
+/-! ## The slot of a mapping entry, with the arguments in memory -/
+
+/-- `mstore(0, v)` when memory starts with three words replaces the first, whatever follows them. -/
+theorem write_words_append_0 (v a b c : UInt256) (rest : ByteArray) :
+    v.toByteArray.write 0 (a.toByteArray ++ b.toByteArray ++ c.toByteArray ++ rest) 0 32
+      = v.toByteArray ++ b.toByteArray ++ c.toByteArray ++ rest := by
+  simp only [ByteArray.append_assoc]
+  exact write_word_head _ _ _ (size_toByteArray v) (size_toByteArray a)
+
+/-- `mstore(32, v)` when memory starts with three words replaces the second, whatever follows
+    them. -/
+theorem write_words_append_32 (v a b c : UInt256) (rest : ByteArray) :
+    v.toByteArray.write 0 (a.toByteArray ++ b.toByteArray ++ c.toByteArray ++ rest) 32 32
+      = a.toByteArray ++ v.toByteArray ++ c.toByteArray ++ rest := by
+  simp only [ByteArray.append_assoc]
+  exact write_word_second _ _ _ _ (size_toByteArray v) (size_toByteArray a) (size_toByteArray b)
+
+/-- `keccak256(0, 64)` when memory starts with three words hashes the first two, whatever follows
+    them. -/
+theorem read_words_append_64 (a b c : UInt256) (rest : ByteArray) :
+    (a.toByteArray ++ b.toByteArray ++ c.toByteArray ++ rest).readWithPadding 0 64
+      = a.toByteArray ++ b.toByteArray := by
+  rw [ByteArray.append_assoc]
+  exact readWithPadding_prefix _ _ 64
+    (by rw [ByteArray.size_append, size_toByteArray, size_toByteArray]) (by decide)
 
 end Ratsol.Yul
