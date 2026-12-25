@@ -45,6 +45,7 @@ lake exe specCheck          # checks each example's specification and prints its
 python3 scripts/check_specs.py ../ratsol-examples  # checks the specification snapshots and their hashes
 lake exe counterexampleReplays  # replays a counterexample for each mutant (see "Counterexamples")
 lake exe ratsol-core verify ...  # verifies a contract (see "Verifying a contract"; ratsol-cli runs it)
+lake exe ratsol-core spec-new ...  # writes a skeleton specification (see "Starting a specification"; ratsol-cli runs it)
 ```
 
 `lake build` fails if any proof stops checking or if a theorem marked with `#assert_proved` depends on an axiom outside the policy below.
@@ -105,6 +106,7 @@ A result counts as `PROVED` only if the theorem depends on Lean's standard axiom
 | `test/RatsolTest/Ghost/` | Tests of the sums over a mapping: a transfer between two different addresses, written as two `sstore`s, leaves the sum unchanged; writes to a static slot and to another mapping do not touch it |
 | `Ratsol/Spec/Sha256.lean` | SHA-256 in Lean, for the hash that names a specification; tested on the FIPS 180-4 vectors |
 | `Ratsol/Spec/Syntax.lean`, `Lexer.lean`, `Parser.lean` | The specification language: its syntax tree, and the parser from `.spec` text to it, with line and column in errors |
+| `Ratsol/Spec/Skeleton.lean` | `skeleton`: a first specification for a contract, with a comment in place of each function's clauses |
 | `Ratsol/Spec/Term.lean` | What an expression means: a number (`Term`) or a proposition (`Formula`) about the storage before and after a call, the caller, `msg.value`, the arguments and the result |
 | `Ratsol/Spec/Resolve.lean` | Names and types: state variables through the layout rule, functions through their selectors; anything outside the language is an error |
 | `Ratsol/Spec/Statement.lean` | `translate`: one theorem statement per specified function; `Meets` (irreducible: proofs unfold it explicitly); `specHash` |
@@ -114,6 +116,7 @@ A result counts as `PROVED` only if the theorem depends on Lean's standard axiom
 | `Ratsol/Replay/Replay.lean` | `Counterexample` (a caller, a value, arguments and the storage words, by slot or mapping entry) and `replay`: runs the call as a function's statement does and judges it against the specification; `replay_violated`: a `violated` verdict refutes the statement, under the specification's keccak256 hypothesis |
 | `Ratsol/Verify/Result.lean` | The result of a verification (status, reason, contract, compiler, hashes, theorem and axioms, each function and its counterexample, what is trusted) and its JSON form |
 | `Ratsol/Verify/Input.lean` | `prepare`: checks `solc`'s output and the specification and stops with `ERROR` or `UNSUPPORTED`, or returns the Yul, the interface and the hashes |
+| `Ratsol/Verify/Skeleton.lean`, `Ratsol/Solc/Headers.lean` | `skeletonOf`: the skeleton for a contract of `solc`'s output, checked against its interface; `readHeaders`: the parameters' names and the return types it shows, from the AST |
 | `Ratsol/Verify/Source.lean` | The Lean file that states and proves `Verified` for the contract |
 | `Ratsol/Verify/Run.lean` | `verify`: runs `lean --json` on that file, with cvc5's library loaded for the solver, and turns its messages into a status (with the solver's reason for each goal left open), replays a proof through the kernel with `leanchecker` before it is `PROVED`, then looks for counterexamples if the proof leaves goals open |
 | `Ratsol/VC/Solver.lean` | `vc_solver`: closes a goal with cvc5 through lean-smt, whose proof is rebuilt in Lean and checked by the kernel at once, or fails with the reason; `vc_meets` runs it on the goals it leaves open with `ratsol.vc.solver` (see "Closing open goals with an SMT solver") |
@@ -567,6 +570,38 @@ lake exe ratsol-core verify --solc-output out.json --contract Owner --spec Owner
 5. If the result is `UNKNOWN` and `--cvc5` is given, looks for a counterexample to each open function (`Ratsol/Verify/Disprove.lean`, see [Counterexamples](#counterexamples)): it gives the SMT query of each open goal to `cvc5`, with a time limit of 10 seconds, reads the call from the model and replays it. The first call the replay confirms is the function's counterexample, and the result is `DISPROVED`. A query without a model (`unsat`, `unknown`, out of time) is skipped. If `cvc5` cannot be run, the search stops, and the reason says why; a counterexample found before is kept. The queries are written into `work/` too.
 
 The result is written to `result.json` in the form of `schema/verify-result.v1.schema.json`. `schema/README.md` describes every field. Owner takes about 20 seconds, `leanchecker` included, and up to 3.2 GB of memory.
+
+## Starting a specification
+
+`ratsol spec new` in `ratsol-cli` runs, on the same output of `solc`:
+
+```bash
+lake exe ratsol-core spec-new --solc-output out.json --contract Owner --output result.json
+```
+
+The `text` in `result.json` is a skeleton specification: the contract's name and a block for each function its dispatcher selects by selector, the `external` and `public` functions first and then the getters. If there is none, `text` is `null`, and `status` and `reason` say why, as in the result of a verification.
+
+```
+// Generated by `ratsol spec new Owner` from src/Owner.sol.
+// Replace each TODO with the clauses the function must meet.
+spec Owner {
+  function setOwner(address newOwner) {
+    // TODO: reverts_if ...;
+    // TODO: ensures ...;
+  }
+
+  function owner() returns (address) {
+    // TODO: reverts_if ...;
+    // TODO: ensures ...;
+  }
+}
+```
+
+No clause is inferred from the code, since the specification would then repeat the code's bugs. The comments are not clauses, so the skeleton checks as it is, but it says that no function ever reverts: a function that is not payable does not meet it.
+
+- A parameter that a specification cannot name as Solidity does (it has no name, or the name is a keyword of the specification language, has a `$` or is a state variable's) is called `arg0`, `arg1`, ... by its position.
+- A function that returns several values, or one that is not a `uintN`, an `address` or a `bool`, gets a comment with the types in place of `returns (T)`.
+- `receive` and `fallback` have no selector and are not listed: the specification language does not cover them yet.
 
 ## Closing open goals with an SMT solver
 
