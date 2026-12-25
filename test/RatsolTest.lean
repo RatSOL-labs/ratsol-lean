@@ -7,6 +7,7 @@ import RatsolTest.Ghost.Sum
 import RatsolTest.Solc.StandardJson
 import RatsolTest.Solc.CrossCheck
 import RatsolTest.Solc.Artifacts
+import RatsolTest.Solc.Headers
 import RatsolTest.Owner.Code
 import RatsolTest.Owner.Constructor
 import RatsolTest.Owner.AccessCheck
@@ -52,6 +53,7 @@ import RatsolTest.Parser.Elab
 import RatsolTest.Spec.Sha256
 import RatsolTest.Spec.Lexer
 import RatsolTest.Spec.Parser
+import RatsolTest.Spec.Skeleton
 import RatsolTest.Spec.Term
 import RatsolTest.Spec.Resolve
 import RatsolTest.Spec.Statement
@@ -82,6 +84,7 @@ import RatsolTest.VC.Invariants
 import RatsolTest.VC.Solver
 import RatsolTest.Verify.Result
 import RatsolTest.Verify.Input
+import RatsolTest.Verify.Skeleton
 import RatsolTest.Verify.Source
 import RatsolTest.Verify.Run
 import RatsolTest.Verify.Model

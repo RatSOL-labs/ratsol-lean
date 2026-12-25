@@ -15,6 +15,16 @@ Everything that decides what is proved happens in Lean: reading the output, chec
 | [`verify-result.v1.schema.json`](verify-result.v1.schema.json) | The result of verifying one contract against one specification ([JSON Schema](https://json-schema.org/) 2020-12), the version `ratsol-core` writes |
 | [`verify-result.v0.schema.json`](verify-result.v0.schema.json) | Version 0 of the result, kept for results written before version 1 (ratsol-cli reads version 1 only) |
 
+## The skeleton of a specification
+
+`ratsol-core spec-new` takes `solc`'s output and the name of the contract, and writes a JSON object with three fields. It has no schema file and no version.
+
+| Field | Meaning |
+|---|---|
+| `text` | The skeleton specification, or `null` if there is none |
+| `status` | `null` if there is a skeleton, else `ERROR` or `UNSUPPORTED`, with the meaning they have for a verification |
+| `reason` | `null` if there is a skeleton, else why there is none |
+
 ## Versions
 
 `schemaVersion` names the version of the schema a result follows. Version 1 adds the status `DISPROVED` and a counterexample to each function; version 0 is the first one. Both may still change before a stable release. A new field can be added without a new version. Removing a field, renaming one or changing its meaning needs a new version.
