@@ -162,9 +162,14 @@ private def summedSlots (e : Expr) : MetaM (Array Nat) := do
 
 /-- The ABI word of the argument `x` of type `t`, in the form `SolType.encode` has in the goal once
     it is unfolded: `x`, or a power of two, as one literal, times `x` for a `bytesN` shorter than a
-    word. -/
+    word, or the sign extension of `x` for an `intN` shorter than a word. -/
 private def argWord (t x : Expr) : MetaM Expr := do
-  let_expr Ratsol.Abi.SolType.fixedBytes n := ← whnfR t | return x
+  let t ← whnfR t
+  if let some bits := t.app1? ``Ratsol.Abi.SolType.int then
+    let some bits ← getNatValue? (← instantiateMVars bits) | return x
+    if bits ≥ 256 then return x
+    return ← mkAppM ``Ratsol.Abi.signExtend #[mkNatLit bits, x]
+  let_expr Ratsol.Abi.SolType.fixedBytes n := t | return x
   let some n ← getNatValue? (← instantiateMVars n) | return x
   if n ≥ 32 then return x
   mkAppM ``HMul.hMul #[mkNatLit (2 ^ (8 * (32 - n))), x]
