@@ -7,13 +7,16 @@ import Ratsol.Yul.MulDiv
 /-!
 # `mulDiv` in contracts compiled by `solc`
 
-Three contracts that use OpenZeppelin's `Math.mulDiv` (`*.sol` in this directory), read from
+Contracts that use OpenZeppelin's `Math.mulDiv` (`*.sol` in this directory), read from
 snapshots of `solc`'s `irOptimized` output (`scripts/check_mul_div_yul.py` compares them with the
-compiler). For the first two, the kernel checks that the contract's function table holds the
+compiler). For two of them, the kernel checks that the contract's function table holds the
 definition `Ratsol.Yul.MulDiv` is about, so `call_mulDiv` applies to them:
 
 - `MulDivOnce`: one division, with the check for a zero divisor inlined;
 - `MulDivTwice`: several divisions, through `wrapping_div_uint256`.
+
+`MulDivCeil` (the quotient rounded up) and `MulDivShares` (`mulDiv` next to checked arithmetic and
+storage) are proved against specifications in `VC.lean`.
 
 In `MulDivConstant` every caller divides by the same constant, and `solc` specializes the function:
 its definition is neither of the two, and the theorem does not apply.
@@ -30,6 +33,14 @@ theorem onceCode_read : readRuntime onceYul = .ok onceCode := by kernel_rfl
 def twiceYul : String := include_str "MulDivTwice.yul"
 def twiceCode : YulContract := yul_runtime% twiceYul
 theorem twiceCode_read : readRuntime twiceYul = .ok twiceCode := by kernel_rfl
+
+def ceilYul : String := include_str "MulDivCeil.yul"
+def ceilCode : YulContract := yul_runtime% ceilYul
+theorem ceilCode_read : readRuntime ceilYul = .ok ceilCode := by kernel_rfl
+
+def sharesYul : String := include_str "MulDivShares.yul"
+def sharesCode : YulContract := yul_runtime% sharesYul
+theorem sharesCode_read : readRuntime sharesYul = .ok sharesCode := by kernel_rfl
 
 def constantYul : String := include_str "MulDivConstant.yul"
 def constantCode : YulContract := yul_runtime% constantYul
@@ -53,6 +64,8 @@ def hasMulDiv (code : YulContract) (f : FunctionDefinition) : Bool :=
 
 #guard hasMulDiv onceCode (mulDivDef divideInline)
 #guard hasMulDiv twiceCode (mulDivDef (divideByCall "wrapping_div_uint256"))
+#guard hasMulDiv ceilCode (mulDivDef divideInline)
+#guard hasMulDiv sharesCode (mulDivDef (divideByCall "checked_div_uint256"))
 #guard !hasMulDiv onceCode (mulDivDef (divideByCall "wrapping_div_uint256"))
 #guard !hasMulDiv constantCode (mulDivDef divideInline)
 #guard !hasMulDiv constantCode (mulDivDef (divideByCall "wrapping_div_uint256"))
