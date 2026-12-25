@@ -109,10 +109,8 @@ theorem assuming_apply {p : Formula} {env : Env} {q : Prop} (hp : p.holds env)
 
 /-- The value a call returned, if its return data `d` is the ABI encoding of a value of type `t`. -/
 def returnedValue? (t : SolType) (d : ByteArray) : Option Nat :=
-  if (uInt256OfByteArray d).toNat < t.bound ∧
-      (UInt256.ofNat (uInt256OfByteArray d).toNat).toByteArray.data = d.data then
-    some (uInt256OfByteArray d).toNat
-  else none
+  let x := (uInt256OfByteArray d).toNat / t.scale
+  if x < t.bound ∧ (UInt256.ofNat (t.encode x)).toByteArray.data = d.data then some x else none
 
 /-- How a call fails the statement of its function. -/
 inductive Violation where
@@ -158,7 +156,8 @@ def slotsOf (c : Checked) : Nat := c.slotsHyp.getD 0
 /-- Runs the call of `cx` to `f` on `code`, as `f`'s statement does. -/
 def run (code : Ast.YulContract) (f : FunSpec) (cx : Counterexample) :
     Except Yul.Exception (Yul.State × List Literal) :=
-  call code cx.storageBefore cx.caller cx.value f.selector cx.args
+  call code cx.storageBefore cx.caller cx.value f.selector
+    (encodeArgs (f.params.map (·.type)) cx.args)
 
 /-- The call of `cx` as a specification's expressions see it, before the call. -/
 def Counterexample.env (cx : Counterexample) : Env :=
@@ -212,35 +211,38 @@ def replay (code : Ast.YulContract) (c : Checked) (f : FunSpec) (cx : Counterexa
           match f.returns with
           | none => ensuresVerdict slots c.invariant f cx σ' 0
           | some t =>
-            if t.bound ≤ 2 ^ 256 then
+            if t.scale * t.bound ≤ 2 ^ 256 then
               match (returnData (run code f cx)).bind (returnedValue? t) with
               | none => .violated .badReturn
               | some res => ensuresVerdict slots c.invariant f cx σ' res
-            else .unknown "the return type has more than 2 ^ 256 values"
+            else .unknown "the values of the return type do not fit in a word"
 
-theorem returnedValue?_eq_some {t : SolType} {d : ByteArray} {w : Nat}
-    (h : returnedValue? t d = some w) : w < 2 ^ 256 ∧ (UInt256.ofNat w).toByteArray = d := by
+theorem returnedValue?_eq_some {t : SolType} {d : ByteArray} {x : Nat}
+    (h : returnedValue? t d = some x) :
+    x < t.bound ∧ (UInt256.ofNat (t.encode x)).toByteArray = d := by
   unfold returnedValue? at h
+  dsimp only at h
   split at h
-  · rename_i hw
+  · rename_i hx
     cases h
-    exact ⟨UInt256.toNat_lt _, ByteArray.ext hw.2⟩
+    exact ⟨hx.1, ByteArray.ext hx.2⟩
   · cases h
 
-theorem returnedValue?_eq_none {t : SolType} {d : ByteArray} (h : returnedValue? t d = none)
-    (res : Nat) (hres : res < t.bound) : (UInt256.ofNat res).toByteArray ≠ d := by
+/-- The ABI word of a value of `t` is the value's encoding, not reduced, if all of them fit. -/
+theorem toNat_encode {t : SolType} (ht : t.scale * t.bound ≤ 2 ^ 256) {x : Nat} (hx : x < t.bound) :
+    (UInt256.ofNat (t.encode x)).toNat = t.scale * x := by
+  rw [Ratsol.UInt256.toNat_ofNat, SolType.encode_eq]
+  exact Nat.mod_eq_of_lt (Nat.lt_of_lt_of_le (Nat.mul_lt_mul_of_pos_left hx t.scale_pos) ht)
+
+theorem returnedValue?_eq_none {t : SolType} (ht : t.scale * t.bound ≤ 2 ^ 256) {d : ByteArray}
+    (h : returnedValue? t d = none) (res : Nat) (hres : res < t.bound) :
+    (UInt256.ofNat (t.encode res)).toByteArray ≠ d := by
   intro hd
   subst hd
-  have hle : (UInt256.ofNat res).toNat ≤ res := by
-    rw [Ratsol.UInt256.toNat_ofNat]; exact Nat.mod_le _ _
-  have hb : (UInt256.ofNat (UInt256.ofNat res).toNat).toByteArray.data
-      = (UInt256.ofNat res).toByteArray.data := by rw [Ratsol.UInt256.ofNat_toNat]
   unfold returnedValue? at h
-  rw [uInt256OfByteArray_toByteArray] at h
-  split at h
-  · cases h
-  · rename_i hn
-    exact hn ⟨by omega, hb⟩
+  rw [uInt256OfByteArray_toByteArray, toNat_encode ht hres,
+    Nat.mul_div_cancel_left _ t.scale_pos] at h
+  simp [hres] at h
 
 /-- Values `value?` computes for a list of terms are their values. -/
 theorem map_eval_of_mapM {slots : Nat} {cs : List Nat} {env : Env}
@@ -320,21 +322,21 @@ theorem replay_violated {code : Ast.YulContract} {c : Checked} {f : FunSpec} {cx
     rcases hret : f.returns with _ | t <;> simp only [hret] at h hpost
     · exact ensuresVerdict_violated hinj h hpost
     · obtain ⟨res', hres', hdata, hpost⟩ := hpost
-      have hdata : returnData (run code f cx) = some (UInt256.ofNat res').toByteArray := hdata
+      have hdata : returnData (run code f cx) = some (UInt256.ofNat (t.encode res')).toByteArray :=
+        hdata
       split at h
       swap
       · cases h
+      rename_i ht
       simp only [hdata, Option.bind_some] at h
-      rcases hv : returnedValue? t (UInt256.ofNat res').toByteArray with _ | res <;>
+      rcases hv : returnedValue? t (UInt256.ofNat (t.encode res')).toByteArray with _ | res <;>
         simp only [hv] at h
-      · exact returnedValue?_eq_none hv res' hres' rfl
+      · exact returnedValue?_eq_none ht hv res' hres' rfl
       · obtain ⟨hlt, hbytes⟩ := returnedValue?_eq_some hv
         have : res = res' := by
-          have h1 := Ratsol.Yul.toByteArray_inj.1 hbytes
-          have h2 := congrArg UInt256.toNat h1
-          rw [Ratsol.UInt256.toNat_ofNat, Ratsol.UInt256.toNat_ofNat, Nat.mod_eq_of_lt hlt,
-            Nat.mod_eq_of_lt (by omega)] at h2
-          exact h2
+          have h := congrArg UInt256.toNat (Ratsol.Yul.toByteArray_inj.1 hbytes)
+          rw [toNat_encode ht hlt, toNat_encode ht hres'] at h
+          exact Nat.eq_of_mul_eq_mul_left t.scale_pos h
         subst this
         exact ensuresVerdict_violated hinj h hpost
   · have : callReverted (run code f cx) = true := hs.1 ((Formula.truth?_sound _ _ hinj _ _ _ hrev).2 rfl)

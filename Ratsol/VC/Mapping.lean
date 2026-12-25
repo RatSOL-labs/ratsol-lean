@@ -20,7 +20,8 @@ branch conditions on slots become conditions on addresses that `vc_omega` can de
 
 `vc_mapping_simp` rewrites with them everywhere in the goal and the hypotheses, using the hypotheses
 of implications in the goal for the side conditions (`∀ a < 2 ^ 160, …`, as in a statement about every
-other address).
+other address). The slots of two different mappings give `2 = 1 ∧ x = y`, which it reduces to `False`:
+`vc_omega` finds no contradiction in such a condition.
 -/
 
 namespace Ratsol.VC
@@ -97,6 +98,7 @@ elab "vc_mapping_simp" : tactic => do
   evalTactic (← `(tactic|
     simp (config := { contextual := true, implicitDefEqProofs := false, failIfUnchanged := false })
       (disch := first | decide | vc_omega) only [$sep,*, eq_self_iff_true, ne_eq,
-        not_false_eq_true, true_and, and_true, false_implies, implies_true, ite_true, ite_false] at *))
+        not_false_eq_true, true_and, and_true, Nat.reduceEqDiff, false_and, false_implies,
+        implies_true, ite_true, ite_false] at *))
 
 end Ratsol.VC

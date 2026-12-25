@@ -119,9 +119,11 @@ macro_rules | `(tactic| unfold_statement) => `(tactic|
   simp only [Ratsol.Spec.Checked.statement, Ratsol.Spec.FunSpec.statement, Ratsol.Spec.forallArgs,
     Ratsol.Spec.forallGhosts, Ratsol.Spec.andAlso, Ratsol.Spec.assuming, Ratsol.Spec.Formula.holds,
     Ratsol.Spec.Term.eval, Ratsol.Spec.Env.storage, Ratsol.Spec.Succeeds, Ratsol.Abi.SolType.bound,
-    List.map, List.length_nil, List.length_cons, Nat.zero_add, Nat.reduceAdd, List.getD_cons_zero,
-    List.getD_cons_succ, Nat.cast_ofNat, Nat.cast_zero, Nat.cast_one, Ratsol.VC.truncDiv,
-    Ratsol.VC.truncMod, Int.reduceToNat, Int.reducePow])
+    Ratsol.Abi.encodeArgs_nil, Ratsol.Abi.encodeArgs_cons, Ratsol.Abi.SolType.encode, Nat.reduceSub,
+    Nat.reduceMul, Nat.pow_zero, Nat.one_mul, List.map, List.length_nil, List.length_cons,
+    Nat.zero_add, Nat.reduceAdd, List.getD_cons_zero, List.getD_cons_succ,
+    Nat.cast_ofNat, Nat.cast_zero, Nat.cast_one, Ratsol.VC.truncDiv, Ratsol.VC.truncMod,
+    Int.reduceToNat, Int.reducePow])
 
 /-- Gives the binders named `x` along the spine of `∀`s of `e`, in order, the names `names`: the
     statement binds every argument as `x` (`forallArgs`), the goal shows the parameters' names. -/
@@ -210,13 +212,17 @@ elab "establishes_goal" : tactic => do
     deploy) (← g.getTag)
   g.assign (mkAppN (mkConst ``establishes_of_checkText) #[i, params, deploy, text, cE, h, m])
   replaceMainGoal [m.mvarId!]
+  -- the arguments' words first: the arithmetic in them is computed, that of the fields is not
   evalTactic (← `(tactic|
-    simp only [Ratsol.Spec.Checked.initStatement, Ratsol.Spec.forallArgs, Ratsol.Spec.Formula.holds,
-      Ratsol.Spec.Term.eval, Ratsol.Spec.Env.storage, Ratsol.Abi.SolType.bound, List.map,
-      List.getD_cons_zero, List.getD_cons_succ, Nat.cast_ofNat, Nat.cast_zero, Nat.cast_one,
-      Ratsol.Layout.Field.get, Ratsol.Layout.bits, Ratsol.Spec.cond_eq_if, Int.toNat_natCast,
-      Ratsol.VC.truncDiv, Ratsol.VC.truncMod, Int.reduceToNat,
-      Int.reducePow]))
+    simp only [Ratsol.Spec.Checked.initStatement, Ratsol.Spec.forallArgs, Ratsol.Abi.encodeArgs_nil,
+      Ratsol.Abi.encodeArgs_cons, Ratsol.Abi.SolType.encode, Nat.reduceSub, Nat.reduceMul,
+      Nat.reducePow, Nat.one_mul]))
+  evalTactic (← `(tactic|
+    simp only [Ratsol.Spec.Formula.holds, Ratsol.Spec.Term.eval, Ratsol.Spec.Env.storage,
+      Ratsol.Abi.SolType.bound, List.map, List.getD_cons_zero, List.getD_cons_succ,
+      Nat.cast_ofNat, Nat.cast_zero, Nat.cast_one, Ratsol.Layout.Field.get, Ratsol.Layout.bits,
+      Ratsol.Spec.cond_eq_if, Int.toNat_natCast, Ratsol.VC.truncDiv, Ratsol.VC.truncMod,
+      Int.reduceToNat, Int.reducePow]))
 
 /-- The names the proof of a function's statement gives the call's parts. -/
 def reservedNames : List String :=

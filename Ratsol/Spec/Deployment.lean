@@ -33,8 +33,8 @@ namespace Ratsol.Spec
 open EvmYul EvmYul.Yul Ratsol.Abi Ratsol.Yul
 
 /-- The deployment of the contract with `irOptimized` text `yul`, creation bytecode `creation` and
-runtime bytecode `runtime`: its outcome for a caller, a value and constructor arguments, run with
-fuel 100 as calls are (`Ratsol.Spec.call`). -/
+runtime bytecode `runtime`: its outcome for a caller, a value and the ABI words of the constructor
+arguments, run with fuel 100 as calls are (`Ratsol.Spec.call`). -/
 def deployment (yul : String) (creation runtime : ByteArray) :
     Except String (AccountAddress → UInt256 → List Nat → Outcome) := do
   let code ← readCreation yul
@@ -59,8 +59,8 @@ def EndsOrReverts (params : List SolType)
     (deploy : AccountAddress → UInt256 → List Nat → Outcome) : Prop :=
   ∀ (caller : AccountAddress) (value : UInt256),
     forallArgs params fun args =>
-      callReverted (deploy caller value args) = true ∨
-        ∃ σ, storageAfter (deploy caller value args) = some σ
+      let r := deploy caller value (encodeArgs params args)
+      callReverted r = true ∨ ∃ σ, storageAfter r = some σ
 
 /-- The deployment of the contract `solc` compiled to `yul`, `creation` and `runtime` establishes the
 invariant of the specification written in `text`, for a contract with interface `i` and constructor

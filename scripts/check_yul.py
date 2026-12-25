@@ -34,6 +34,10 @@ CASES = [  # (forge target, snapshot)
     ("src/mutants/TokenBuggy.sol:TokenBuggy", TEST / "Token" / "TokenBuggy.yul"),
     ("src/Range.sol:Range", TEST / "Range" / "Range.yul"),
     ("src/mutants/RangeBuggy.sol:RangeBuggy", TEST / "Range" / "RangeBuggy.yul"),
+    ("src/Listing.sol:Listing", TEST / "Listing" / "Listing.yul"),
+    ("src/mutants/ListingTruncatedPrice.sol:ListingTruncatedPrice",
+     TEST / "Listing" / "ListingTruncatedPrice.yul"),
+    ("src/mutants/ListingWrongTag.sol:ListingWrongTag", TEST / "Listing" / "ListingWrongTag.yul"),
 ]
 
 

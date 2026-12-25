@@ -15,9 +15,9 @@ before and after it, the caller, `msg.value`, the arguments and the return value
 Numbers are mathematical integers (`Int`): `+`, `-` and `*` never wrap around, and a negative result
 is just negative. `/` rounds toward zero and `%` has the sign of the dividend, as in Solidity, except
 that a zero divisor gives a number: `a / 0` is 0 and `a % 0` is `a`. `**` never wraps around either.
-An address is the number it is. A `bool` is
-a number that is true when it is not zero, which is how Solidity reads a stored `bool` byte and how
-the ABI encodes one (0 or 1).
+An address is the number it is, and a `bytesN` the number its bytes write in big-endian order. A
+`bool` is a number that is true when it is not zero, which is how Solidity reads a stored `bool` byte
+and how the ABI encodes one (0 or 1).
 
 Storage is read as the semantics stores it: the word in slot `k` is `σ.find? k`, or 0 if the slot is
 absent (`slotWord`). A state variable that fills its slot is that word; a packed one is its bytes of

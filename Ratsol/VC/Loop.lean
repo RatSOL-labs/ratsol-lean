@@ -20,8 +20,9 @@ import Ratsol.VC.Sum
    hypothesis, such as a specification's `c ? a : b` (`vc_split_hyp_ifs`). A returned value that the
    statement asks for (`∃ res < bound, the call returns res ∧ …`, or without `∧ …` when the function
    has no `ensures`) is the word the call returned (`exists_returned_word`,
-   `exists_returned_word_only`). A goal with no variable left, such as revert data compared with the
-   bytes a statement expects, is decided (`vc_decide`).
+   `exists_returned_word_only`), or, for a `bytesN`, the bytes at the high end of that word
+   (`exists_returned_scaled_word`). A goal with no variable left, such as revert data compared with
+   the bytes a statement expects, is decided (`vc_decide`).
 
 A path has at most 40 steps (a decided condition or a split each). Goals that `vc_loop` cannot close are left open, so the
 proof fails with them as unsolved goals.
@@ -80,6 +81,30 @@ theorem exists_returned_word (v : EvmYul.UInt256) (B : Nat) (hB : B ≤ 2 ^ 256)
 theorem exists_returned_word_only (v : EvmYul.UInt256) (B : Nat) (hB : B ≤ 2 ^ 256) :
     (∃ res, res < B ∧ v.toByteArray = (EvmYul.UInt256.ofNat res).toByteArray) ↔ v.toNat < B := by
   have := exists_returned_word v B hB fun _ => True
+  simpa only [and_true] using this
+
+/-- `exists_returned_word` for a `bytesN`, whose word is `K` times its value: the only candidate is
+    the word divided by `K`, and `K` must divide it (the bytes after the `N` are 0). -/
+theorem exists_returned_scaled_word (v : EvmYul.UInt256) (K B : Nat) (hK : 0 < K)
+    (hB : K * B ≤ 2 ^ 256) (Q : Nat → Prop) :
+    (∃ res, res < B ∧ v.toByteArray = (EvmYul.UInt256.ofNat (K * res)).toByteArray ∧ Q res)
+      ↔ v.toNat % K = 0 ∧ v.toNat / K < B ∧ Q (v.toNat / K) := by
+  constructor
+  · rintro ⟨res, hr, he, hq⟩
+    obtain rfl := Ratsol.Yul.toByteArray_inj.1 he
+    rw [Ratsol.UInt256.toNat_ofNat, Nat.mod_eq_of_lt (Nat.lt_of_lt_of_le
+      (Nat.mul_lt_mul_of_pos_left hr hK) hB), Nat.mul_mod_right, Nat.mul_div_cancel_left _ hK]
+    exact ⟨rfl, hr, hq⟩
+  · rintro ⟨hd, hr, hq⟩
+    refine ⟨v.toNat / K, hr, ?_, hq⟩
+    rw [Nat.mul_div_cancel' (Nat.dvd_of_mod_eq_zero hd), Ratsol.UInt256.ofNat_toNat]
+
+/-- `exists_returned_scaled_word` for a statement with no `ensures`. -/
+theorem exists_returned_scaled_word_only (v : EvmYul.UInt256) (K B : Nat) (hK : 0 < K)
+    (hB : K * B ≤ 2 ^ 256) :
+    (∃ res, res < B ∧ v.toByteArray = (EvmYul.UInt256.ofNat (K * res)).toByteArray)
+      ↔ v.toNat % K = 0 ∧ v.toNat / K < B := by
+  have := exists_returned_scaled_word v K B hK hB fun _ => True
   simpa only [and_true] using this
 
 /-- Addresses are equal when their numbers are. A statement compares addresses (`caller ≠ owner`,
@@ -164,7 +189,8 @@ macro_rules | `(tactic| vc_leaf) => `(tactic| first
      vc_sum_facts
      first
      | (simp (config := { implicitDefEqProofs := false }) (disch := vc_hyp_disch) only
-         [Ratsol.VC.exists_returned_word, Ratsol.VC.exists_returned_word_only, ne_eq,
+         [Ratsol.VC.exists_returned_word, Ratsol.VC.exists_returned_word_only,
+         Ratsol.VC.exists_returned_scaled_word, Ratsol.VC.exists_returned_scaled_word_only, ne_eq,
          Ratsol.VC.addr_eq_iff, Ratsol.UInt256.land_ofNat, Ratsol.VC.ofUInt256_ofNat_val,
          Ratsol.UInt256.toNat_ofNat, Nat.mod_eq_of_lt, Ratsol.VC.orSep,
          Ratsol.VC.andMask, Nat.reducePow, Nat.reduceMul, Nat.pow_zero, Nat.div_one, Nat.mul_zero,

@@ -5,8 +5,9 @@ import RatsolTest.VC.Loop
 
 On storage after writes, for a mapping at slot 0 and a static slot 1 under `MappingSlotsInjective 2`:
 the facts `vc_sum_facts` adds, one per write, with the sums as variables; a transfer between two
-addresses keeps the sum, by `vc_leaf`; and a write to a slot the lemmas do not cover gives no fact,
-so the sum after it is left unrelated and the goal open.
+addresses keeps the sum, by `vc_leaf`; writes to entries of two mappings change the sum of each; and
+a write to a slot the lemmas do not cover gives no fact, so the sum after it is left unrelated and the
+goal open.
 -/
 
 namespace RatsolTest.VC.Sum
@@ -44,6 +45,16 @@ example (hinj : MappingSlotsInjective 2) (acc : Account .Yul) (a b amt : Nat) (h
         (.ofNat (slotWord acc.storage (slot a) - amt))).updateStorage (slot b)
         (.ofNat (slotWord acc.storage (slot b) + amt))).storage) 0
       = mappingSum (slotWord acc.storage) 0 := by
+  vc_leaf
+
+-- an entry of one mapping, then one of another at slot 1: the second reads its old value past the
+-- first write
+example (hinj : MappingSlotsInjective 2) (acc : Account .Yul) (a b v : Nat) (ha : a < 2 ^ 160)
+    (hb : b < 2 ^ 160) (hv : v < 2 ^ 256)
+    (hz : slotWord acc.storage (mappingSlot (.ofNat 1) (.ofNat b)) = 0) :
+    mappingSum (slotWord ((acc.updateStorage (slot a) (.ofNat v)).updateStorage
+      (mappingSlot (.ofNat 1) (.ofNat b)) (.ofNat v)).storage) 1
+      = mappingSum (slotWord acc.storage) 1 + v := by
   vc_leaf
 
 -- a write to a slot that is neither a static slot below 2 nor an address-keyed entry: no fact, and

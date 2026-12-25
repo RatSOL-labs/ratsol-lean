@@ -192,16 +192,20 @@ def optJson {α : Type} (f : α → Json) : Option α → Json
 def OpenHalf.toJson (h : OpenHalf) : Json :=
   .mkObj [("requirement", h.requirement), ("goals", .arr (h.goals.map Json.str).toArray)]
 
-/-- An address as `0x` and 40 lowercase hexadecimal digits. -/
-def addressHex (n : Nat) : String :=
+/-- The number `n`, of `size` bytes, as `0x` and all its lowercase hexadecimal digits. -/
+def bytesHex (size n : Nat) : String :=
   let digits := Nat.toDigits 16 n
-  "0x" ++ String.ofList (List.replicate (40 - digits.length) '0' ++ digits)
+  "0x" ++ String.ofList (List.replicate (2 * size - digits.length) '0' ++ digits)
 
-/-- A value of type `t`: an address in hexadecimal, a `bool` as `true` or `false`, an integer in
-    decimal. -/
+/-- An address as `0x` and 40 lowercase hexadecimal digits. -/
+def addressHex (n : Nat) : String := bytesHex 20 n
+
+/-- A value of type `t`: an address and a `bytesN` in hexadecimal, with all their digits, a `bool` as
+    `true` or `false`, an integer in decimal. -/
 def valueText (t : Ratsol.Abi.SolType) (n : Nat) : String :=
   match t, n with
   | .address, n => addressHex n
+  | .fixedBytes size, n => bytesHex size n
   | .bool, 0 => "false"
   | .bool, 1 => "true"
   | _, n => toString n

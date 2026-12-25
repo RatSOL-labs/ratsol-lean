@@ -7,14 +7,17 @@ import Ratsol.VC.Deployment
 /-!
 # `vc_deployment` tests
 
-`vc_deployment` proves that a deployment establishes the invariant. Vault's and Tally's own
-specifications are proved in `Vault/Constructor.lean` and `Tally/Constructor.lean`. Here:
+`vc_deployment` proves that a deployment establishes the invariant. Vault's, Tally's and Token's own
+specifications are proved in their `Constructor.lean`. Here:
 
 - small creation codes in the shape of `solc`'s output (`Spec/DeploymentEstablishes.lean`): one that
   rejects a value, one that accepts any, one that branches on the caller, and two that write an
   entry of a mapping, the deployer's or a fixed address's;
-- creation codes that read constructor arguments: two of them, one that is not used, and arguments
-  copied elsewhere than to the usual start of the free memory;
+- creation codes that read constructor arguments: two of them, one that is not used, arguments
+  copied elsewhere than to the usual start of the free memory, and a `bytes4` and a `bytes32`, whose
+  words are not both their values;
+- creation codes that write entries of a mapping with the arguments in memory: one entry, two that
+  may be the same, and one in each of two mappings;
 - Owner's constructor, compiled by `solc`, with an invariant about the slot it writes;
 - controls: an invariant that is false after the deployment, by the storage or by a ghost variable's
   initial value, and creation code that does not end, are reported open, by part of the statement;
@@ -130,8 +133,80 @@ theorem requiresOrder_deploys :
 
 #assert_proved requiresOrder_deploys
 
+def tagIface : Interface :=
+  ⟨"C", [⟨"tag", .fixedBytes 4⟩, ⟨"hash", .fixedBytes 32⟩, ⟨"tag2", .fixedBytes 4⟩,
+    ⟨"hash2", .fixedBytes 32⟩], [("f()", 7)]⟩
+
+/-- `solc`'s check that `x` is a `bytes4`, then `body`, for `constructor(bytes4 x, bytes32 y)`. -/
+def withTag (body : String) : String :=
+  withPair 128 s!"if iszero(eq(x, and(x, shl(224, 0xffffffff)))) \{ revert(0, 0) } {body}"
+
+/-- Stores each argument in two slots: the `bytes4` from the high end of its word to the low end of a
+slot, the `bytes32` as it is. -/
+def storesTag : String :=
+  withTag "sstore(0, shr(224, x)) sstore(1, y) sstore(2, shr(224, x)) sstore(3, y)"
+
+set_option maxHeartbeats 1000000 in
+theorem storesTag_deploys :
+    DeploymentEstablishes tagIface [.fixedBytes 4, .fixedBytes 32] storesTag creation runtime
+      "spec C { invariant tag == tag2 && hash == hash2; function f() { } }" := by
+  vc_deployment
+
+#assert_proved storesTag_deploys
+
 /-- Stores the arguments as they come. -/
 def storesPair : String := withPair 128 "sstore(0, x) sstore(1, y)"
+
+/-- `body` with the arguments `x`, an address, and `y`, after `solc`'s check that the address is
+clean. -/
+def withHolder (body : String) : String :=
+  withPair 128 ("if iszero(eq(x, and(x, sub(shl(160, 1), 1)))) { revert(0, 0) } " ++ body)
+
+/-- Gives the address `x` the supply `y`: the slot of its entry is computed while the arguments are
+in memory. -/
+def mintsTo : String :=
+  withHolder "sstore(1, y) mstore(0, x) mstore(32, 0) sstore(keccak256(0, 64), y)"
+
+theorem mintsTo_deploys :
+    DeploymentEstablishes ledgerIface [.address, .uint 256] mintsTo creation runtime
+      "spec C { invariant sum(m) == t; function f() { } }" := by
+  vc_deployment
+
+#assert_proved mintsTo_deploys
+
+/-- Gives the address `x` the amount `y`, then the deployer 7 more by `second`, of a supply of
+`y + 7`. The two may be the same address. -/
+def mintsTwice (second : String) : String :=
+  withHolder s!"let s := add(y, 7) if gt(y, s) \{ revert(0, 0) } sstore(1, s)
+    mstore(0, x) mstore(32, 0) sstore(keccak256(0, 64), y)
+    mstore(0, caller()) mstore(32, 0) let slot := keccak256(0, 64) sstore(slot, {second})"
+
+-- the free memory pointer, the arguments and two entries, one of them read back
+set_option maxHeartbeats 1000000 in
+theorem mintsTwice_deploys :
+    DeploymentEstablishes ledgerIface [.address, .uint 256] (mintsTwice "add(sload(slot), 7)")
+      creation runtime "spec C { invariant sum(m) == t; function f() { } }" := by
+  vc_deployment
+
+#assert_proved mintsTwice_deploys
+
+def sharesIface : Interface :=
+  ⟨"C", [⟨"m", .mapping .address (.uint 256)⟩, ⟨"n", .mapping .address (.uint 256)⟩,
+    ⟨"t", .uint 256⟩], [("f()", 7)]⟩
+
+/-- Gives the address `x` the supply `y` in one mapping, and the deployer in another. -/
+def mintsBoth : String :=
+  withHolder "sstore(2, y) mstore(0, x) mstore(32, 0) sstore(keccak256(0, 64), y)
+    mstore(0, caller()) mstore(32, 1) sstore(keccak256(0, 64), y)"
+
+-- two sums, each over three writes
+set_option maxHeartbeats 1000000 in
+theorem mintsBoth_deploys :
+    DeploymentEstablishes sharesIface [.address, .uint 256] mintsBoth creation runtime
+      "spec C { invariant sum(m) == t; invariant sum(n) == t; function f() { } }" := by
+  vc_deployment
+
+#assert_proved mintsBoth_deploys
 
 /-! ### Owner -/
 
@@ -220,6 +295,36 @@ vc_0 : value = 0
 #guard_msgs in
 example : DeploymentEstablishes pairIface [.uint 256, .uint 256] storesPair creation runtime
     "spec C { invariant low <= high; function f() { } }" := by
+  vc_deployment
+
+-- slot 2 is not written: it equals slot 0 only if the argument is 0
+/--
+a deployment that ends normally must leave the invariant true; 1 goal left open:
+-/
+#guard_msgs (substring := true) in
+set_option maxHeartbeats 1000000 in
+example : DeploymentEstablishes tagIface [.fixedBytes 4, .fixedBytes 32]
+    (withTag "sstore(0, shr(224, x))") creation runtime
+    "spec C { invariant tag == tag2; function f() { } }" := by
+  vc_deployment
+
+-- the holder has the supply, not twice the supply
+/--
+a deployment that ends normally must leave the invariant true; 1 goal left open:
+-/
+#guard_msgs (substring := true) in
+example : DeploymentEstablishes ledgerIface [.address, .uint 256] mintsTo creation runtime
+    "spec C { invariant sum(m) == 2 * t; function f() { } }" := by
+  vc_deployment
+
+-- the second entry replaces the first when the deployer is the holder
+/--
+a deployment that ends normally must leave the invariant true; 1 goal left open:
+-/
+#guard_msgs (substring := true) in
+set_option maxHeartbeats 1000000 in
+example : DeploymentEstablishes ledgerIface [.address, .uint 256] (mintsTwice "7") creation runtime
+    "spec C { invariant sum(m) == t; function f() { } }" := by
   vc_deployment
 
 /--

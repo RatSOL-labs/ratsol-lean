@@ -12,7 +12,9 @@ to rewrite with, whatever the size of the bytecode and the number of arguments:
   (`Ratsol.Yul.write_abiWords`);
 - `mload` of each argument from that memory (`lookupAt_abiWords`).
 
-The free memory pointer is read from it as before the copy (`lookupAt_words_append_64`).
+The first three words are used as before the copy: the free memory pointer is read from the third
+(`lookupAt_words_append_64`), and the slot of a mapping entry is computed in the first two
+(`write_words_append_0`, `write_words_append_32`, `read_words_append_64`).
 -/
 
 namespace Ratsol.VC
@@ -97,6 +99,7 @@ def argFacts (creation args : Expr) (xs : Array Expr) (size : Nat) (hsize : Expr
   for i in [:xs.size] do
     let hx ← mkEqRefl (← mkAppM ``Option.some #[xs[i]!])
     facts := facts.push (← mkAppM ``lookupAt_abiWords #[args, mkNatLit i, xs[i]!, hx])
-  return facts.push (mkConst ``lookupAt_words_append_64)
+  return facts ++ #[``lookupAt_words_append_64, ``write_words_append_0, ``write_words_append_32,
+    ``read_words_append_64].map (mkConst ·)
 
 end Ratsol.VC

@@ -12,10 +12,10 @@ much: a function without `reverts_if` never reverts. A function that is not paya
 is sent ether, so it does not meet its block until the block is completed.
 
 A parameter keeps its Solidity name unless a specification cannot use it: it has none, it is a
-keyword or has a `$`, or it is the name of a state variable, which Solidity lets a parameter
-shadow. It is then called `arg0`, `arg1`, ... by its position. A specification can describe one
-return value of type `uintN`, `address` or `bool`; for a function that returns anything else, a
-comment gives the types instead.
+keyword or has a `$`, or it is the name of a state variable, which Solidity lets a parameter shadow.
+It is then called `arg0`, `arg1`, ... by its position. A specification can describe one return value
+of type `uintN`, `bytesN`, `address` or `bool`; for a function that returns anything else, a comment
+gives the types instead.
 -/
 
 namespace Ratsol.Spec

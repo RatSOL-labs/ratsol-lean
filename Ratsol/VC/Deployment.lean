@@ -27,7 +27,9 @@ The constructor's arguments are `arg0`, `arg1`, … in the goals. The code reads
 bytes, which follow the creation bytecode: `codecopy` puts them in memory and `mload` reads them.
 `argFacts` (`Ratsol.VC.ConstructorArgs`) gives `vc_loop` those steps as equations, and the bytes
 themselves become a variable, so nothing in the proof looks inside the bytecode. A goal left open in
-the middle of the execution shows them as `codeBytes`.
+the middle of the execution shows them as `codeBytes`. The slot of a mapping entry that the code
+writes is computed in front of the arguments in memory; the sum of the mapping after the write
+follows from the one before it, as in `vc_meets` (`vc_sum_facts`).
 
 If goals are left open, `vc_deployment` fails and shows them, by part of the statement. An invariant
 that is false after the deployment leaves such a goal, and so does creation code that does not end
@@ -158,29 +160,40 @@ private def summedSlots (e : Expr) : MetaM (Array Nat) := do
         unless (← found.get).contains p do found.modify (·.push p)
   found.get
 
+/-- The ABI word of the argument `x` of type `t`, in the form `SolType.encode` has in the goal once
+    it is unfolded: `x`, or a power of two, as one literal, times `x` for a `bytesN` shorter than a
+    word. -/
+private def argWord (t x : Expr) : MetaM Expr := do
+  let_expr Ratsol.Abi.SolType.fixedBytes n := ← whnfR t | return x
+  let some n ← getNatValue? (← instantiateMVars n) | return x
+  if n ≥ 32 then return x
+  mkAppM ``HMul.hMul #[mkNatLit (2 ^ (8 * (32 - n))), x]
+
 set_option hygiene false in
-/-- Runs the deployment in the main goal, a statement about any `caller`, `value` and `arity`
-    constructor arguments, and returns the goals left open, made easier to read. `hsize` proves that
-    the creation bytecode `creation` has `size` bytes. The facts given to `vc_loop` are not shown in
-    the goals. -/
-private def runDeployment (creation : Expr) (size : Nat) (hsize : Expr) (arity : Nat) :
+/-- Runs the deployment in the main goal, a statement about any `caller`, `value` and constructor
+    arguments of the types `types`, and returns the goals left open, made easier to read. `hsize`
+    proves that the creation bytecode `creation` has `size` bytes. The facts given to `vc_loop` are
+    not shown in the goals. -/
+private def runDeployment (creation : Expr) (size : Nat) (hsize : Expr) (types : Array Expr) :
     TacticM (List MVarId) := do
+  let arity := types.size
   evalTactic (← `(tactic| intro caller value))
   evalTactic (← `(tactic| obtain ⟨value, hvalue, rfl⟩ := Ratsol.UInt256.exists_ofNat value))
   let (args, g) ← (← getMainGoal).introN (2 * arity) <| (List.range arity).flatMap fun i =>
     [Name.mkSimple s!"arg{i}", Name.mkSimple s!"harg{i}"]
   replaceMainGoal [g]
-  let args := (Array.range arity).map fun i => mkFVar args[2 * i]!
+  let words ← (← getMainGoal).withContext <| (Array.range arity).mapM fun i =>
+    argWord types[i]! (mkFVar args[2 * i]!)
   evalTactic (← `(tactic| simp (config := { failIfUnchanged := false }) only
     [Ratsol.Yul.callReverted, Ratsol.Yul.storageAfter, EvmYul.Yul.callDispatcher,
     Ratsol.Yul.deployStateWith]))
   evalTactic (← `(tactic| add_code_eqns))
   let g ← getMainGoal
   let sums ← summedSlots (← instantiateMVars (← g.getType))
-  let argList ← mkListLit (mkConst ``Nat) args.toList
+  let argList ← mkListLit (mkConst ``Nat) words.toList
   let facts := creationFacts.toArray.map (mkConst ·) ++
     (sums.map fun p => mkApp (mkConst ``mappingSum_empty) (mkNatLit p)) ++
-    (← g.withContext <| argFacts creation argList args size hsize)
+    (← g.withContext <| argFacts creation argList words size hsize)
   let bytesName := `codeBytes
   let mut g := g
   let mut names := #[bytesName]
@@ -206,9 +219,9 @@ private def runDeployment (creation : Expr) (size : Nat) (hsize : Expr) (arity :
       return g
     tidyGoal g
 
-/-- The number of the constructor's parameters `params`, a list of types, and a proof that each is a
-    value type, which the statement asks for. -/
-private def checkParams (params : Expr) : MetaM (Nat × Expr) := do
+/-- The types of the constructor's parameters `params`, a list, and a proof that each is a value
+    type, which the statement asks for. -/
+private def checkParams (params : Expr) : MetaM (Array Expr × Expr) := do
   let some types ← getListLit? (← whnfR params)
     | throwError "vc_deployment: the constructor's parameters are not a list of types:\
         {indentExpr params}"
@@ -222,7 +235,7 @@ private def checkParams (params : Expr) : MetaM (Nat × Expr) := do
   let all ← withLocalDeclD `t (mkConst ``Ratsol.Abi.SolType) fun t => do
     let mem ← mkAppM ``Membership.mem #[params, t]
     mkForallFVars #[t] (← mkArrow mem (← isParam t))
-  return (types.size, ← mkDecideProof all)
+  return (types, ← mkDecideProof all)
 
 set_option hygiene false in
 /-- Proves `g`, a goal `DeploymentEstablishes interface params yul creation runtime text`, or returns
@@ -232,13 +245,13 @@ private def proveDeployment (g : MVarId) : TacticM (List (String × List MVarId)
   let_expr Ratsol.Spec.DeploymentEstablishes i params yul creation runtime text := ty
     | throwError "the goal is not \
         `DeploymentEstablishes interface params yul creation runtime text`:{indentExpr ty}"
-  let (arity, hparams) ← checkParams params
+  let (types, hparams) ← checkParams params
   for e in [yul, creation, runtime] do
     if e.hasFVar || e.hasMVar then
       throwError "solc's output must not depend on local variables:{indentExpr e}"
   let hcode ← readCreationTheorem yul
   let (hobjects, size, hsize) ← solcObjectsTheorem yul creation runtime
-  let run := runDeployment creation size hsize arity
+  let run := runDeployment creation size hsize types
   let pf ← mkAppOptM ``deploymentEstablishes_of
     #[i, params, yul, creation, runtime, text, none, none, hcode, hobjects, hparams]
   let .forallE _ endsTy (.forallE _ establishesTy _ _) _ ← whnfR (← inferType pf)
@@ -247,7 +260,10 @@ private def proveDeployment (g : MVarId) : TacticM (List (String × List MVarId)
   let establishes ← mkFreshExprSyntheticOpaqueMVar establishesTy
   setGoals [ends.mvarId!]
   evalTactic (← `(tactic| simp only [Ratsol.Spec.EndsOrReverts, Ratsol.Spec.forallArgs,
-    Ratsol.Abi.SolType.bound]))
+    Ratsol.Abi.encodeArgs_nil, Ratsol.Abi.encodeArgs_cons, Ratsol.Abi.SolType.encode,
+    Nat.reduceSub, Nat.reduceMul, Nat.reducePow, Nat.one_mul]))
+  evalTactic (← `(tactic| simp (config := { failIfUnchanged := false }) only
+    [Ratsol.Abi.SolType.bound]))
   let endsOpen ← run
   setGoals [establishes.mvarId!]
   evalTactic (← `(tactic| establishes_goal))

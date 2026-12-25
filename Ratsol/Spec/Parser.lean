@@ -14,7 +14,7 @@ function  := 'function' NAME '(' (type NAME (',' type NAME)*)? ')' ('returns' '(
 ghost     := 'ghost' type NAME '=' NUMBER ';'
 invariant := 'invariant' expr ';'
 clause    := ('requires' | 'reverts_if' | 'ensures') expr ';' | 'update' NAME '=' expr ';'
-type      := 'uint8' | ... | 'uint256' | 'uint' | 'address' | 'bool'
+type      := 'uint8' | ... | 'uint256' | 'uint' | 'bytes1' | ... | 'bytes32' | 'address' | 'bool'
 ```
 
 Expressions, from the loosest to the tightest binding operator:
@@ -116,13 +116,13 @@ def anyName : P String
   | ⟨.ident n, _⟩ :: ts => .ok (n, ts)
   | ts => fail eof "a name" ts
 
-/-- A type: `uintN` (`uint` is `uint256`), `address` or `bool`. -/
+/-- A type: `uintN` (`uint` is `uint256`), `bytesN`, `address` or `bool`. -/
 def typeName : P SolType
   | ⟨.ident "uint", _⟩ :: ts => .ok (.uint 256, ts)
   | ⟨.ident n, p⟩ :: ts =>
     match SolType.ofElementaryName? n with
     | some t => .ok (t, ts)
-    | none => .error ⟨p, s!"expected a type (uintN, address or bool), found '{n}'"⟩
+    | none => .error ⟨p, s!"expected a type (uintN, bytesN, address or bool), found '{n}'"⟩
   | ts => fail eof "a type" ts
 
 mutual
