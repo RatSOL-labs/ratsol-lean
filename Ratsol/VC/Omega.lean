@@ -17,8 +17,12 @@ proposition and returns the proof, for simprocs that need a side condition (`Rat
 `omega` takes a product of two variables, and a quotient or a remainder by a variable, as an atom,
 and compares atoms as they are written. The code's `x * y / d` is on natural numbers and the
 specification's on integers, so for each such term `vc_omega` also adds the equation with its normal
-form (`nonlinearFacts`): the casts at the variables, and the factors of a product in one order.
+form (`nonlinearFacts`): the casts at the variables, products of sums multiplied out, and the factors
+of a product in one order.
 It also adds the bounds of a quotient and of a remainder, and nothing else about them.
+
+For a root `Nat.sqrt a`, the result of `sqrt`, it adds what defines it (`sqrt_facts`): `a` is between
+its square and the square of the next number.
 -/
 
 namespace Ratsol.VC
@@ -65,22 +69,56 @@ def isBoundedAtom (e : Expr) : Bool :=
   e.isAppOfArity ``Ratsol.Spec.slotWord 2 || e.isAppOfArity ``Fin.val 2
     || e.isAppOfArity ``EvmYul.UInt256.toNat 1
 
-/-- The atoms that have a bound (`isBoundedAtom`) and the nonlinear terms (`isNonlinear`) of the goal
-    `ty` and of the propositions in the local context, outside binders. Both in one pass, in which
-    shared subterms of a proposition are visited once: `vc_omega` runs very often. -/
-def collectTerms (ty : Expr) : MetaM (Std.HashSet Expr × Std.HashSet Expr) := do
-  let acc ← IO.mkRef ({}, {})
-  let collect (e : Expr) : MetaM Unit := do
-    (← instantiateMVars e).forEach' fun s => do
-      unless s.hasLooseBVars do
-        if isBoundedAtom s then acc.modify fun (as, ns) => (as.insert s, ns)
-        else if isNonlinear s then acc.modify fun (as, ns) => (as, ns.insert s)
-      return true
-  collect ty
+/-- Is `e` a root `Nat.sqrt a`? -/
+def isSqrt (e : Expr) : Bool := e.isAppOfArity ``Nat.sqrt 1
+
+/-- `Nat.sqrt a` is the largest number whose square is at most `a`. The second bound is also written
+without a product of sums, and the last says that the root of a word is far from the size of one. -/
+theorem sqrt_facts (a : Nat) : a.sqrt * a.sqrt ≤ a ∧ a < (a.sqrt + 1) * (a.sqrt + 1) ∧
+    a ≤ a.sqrt * a.sqrt + 2 * a.sqrt ∧ a.sqrt ≤ a ∧ (a.sqrt < 2 ^ 128 ∨ 2 ^ 256 ≤ a) := by
+  have h1 := Nat.sqrt_le a
+  have h2 := Nat.lt_succ_sqrt a
+  have h3 : (a.sqrt + 1) * (a.sqrt + 1) = a.sqrt * a.sqrt + 2 * a.sqrt + 1 := by
+    simp only [Nat.add_mul, Nat.mul_add]; omega
+  refine ⟨h1, h2, by simp only [Nat.succ_eq_add_one] at h2; omega, ?_, ?_⟩
+  · exact Nat.le_trans (Nat.le_mul_self _) h1
+  · rcases Nat.lt_or_ge a.sqrt (2 ^ 128) with h | h
+    · exact .inl h
+    · have h4 := Nat.mul_le_mul h h
+      exact .inr (by omega)
+
+/-- The terms `vc_omega` adds facts about. -/
+structure Terms where
+  /-- The atoms that have a bound (`isBoundedAtom`). -/
+  atoms : Std.HashSet Expr := {}
+  /-- The products, quotients and remainders of variables (`isNonlinear`). -/
+  nonlinear : Std.HashSet Expr := {}
+  /-- The roots `Nat.sqrt a`. -/
+  roots : Std.HashSet Expr := {}
+
+/-- Adds the terms of `e`, outside binders. All kinds in one pass, in which shared subterms are
+    visited once: `vc_omega` runs very often. -/
+def Terms.collect (e : Expr) (acc : IO.Ref Terms) : MetaM Unit := do
+  (← instantiateMVars e).forEach' fun s => do
+    unless s.hasLooseBVars do
+      if isBoundedAtom s then acc.modify fun t => { t with atoms := t.atoms.insert s }
+      else if isNonlinear s then acc.modify fun t => { t with nonlinear := t.nonlinear.insert s }
+      else if isSqrt s then acc.modify fun t => { t with roots := t.roots.insert s }
+    return true
+
+/-- The terms of the goal `ty` and of the propositions in the local context. -/
+def collectTerms (ty : Expr) (acc : IO.Ref Terms) : MetaM Unit := do
+  Terms.collect ty acc
   for d in ← getLCtx do
     unless d.isImplementationDetail do
-      if ← isProp d.type then collect d.type
-  acc.get
+      if ← isProp d.type then Terms.collect d.type acc
+
+/-- `sqrt_facts` for each root. Their products are added to the terms in `acc`. -/
+def sqrtBounds (acc : IO.Ref Terms) : MetaM (List Expr) := do
+  (← acc.get).roots.toList.mapM fun r => do
+    let pf := mkApp (mkConst ``sqrt_facts) r.appArg!
+    Terms.collect (← inferType pf) acc
+    return pf
 
 /-- The bounds of `atoms`. -/
 def boundFacts (atoms : Std.HashSet Expr) : MetaM (List Expr) :=
@@ -106,10 +144,11 @@ theorem mod_lt_or (a b : Nat) : b = 0 ∨ a % b < b :=
   (Nat.eq_zero_or_pos b).imp_right (Nat.mod_lt a)
 
 /-- For each of the `nonlinear` terms, as an integer, the equation with its normal form: the casts at
-    the variables, and the factors of a product in one order. Two terms with the same normal form are
-    then equal for `omega`. For a term on `Nat`, or on `Int` that is one (`uncast?`), also that the
-    normal form is not negative, that a quotient or a remainder is at most the dividend, and that a
-    remainder is below a divisor that is not 0. -/
+    the variables, products of sums multiplied out, and the factors of a product in one order. Two
+    terms with the same normal form are then equal for `omega`. For a term
+    on `Nat`, or on `Int` that is one (`uncast?`), also that the normal form is not negative, that a
+    quotient or a remainder is at most the dividend, and that a remainder is below a divisor that is
+    not 0. -/
 def nonlinearFacts (nonlinear : Std.HashSet Expr) : MetaM (List Expr) := do
   if nonlinear.isEmpty then return []
   -- a term on integers that is a natural number gets the bounds too
@@ -120,7 +159,8 @@ def nonlinearFacts (nonlinear : Std.HashSet Expr) : MetaM (List Expr) := do
   let mut thms : SimpTheorems := {}
   for n in [``Int.natCast_mul, ``Int.natCast_ediv, ``Int.natCast_emod, ``Int.natCast_add,
       ``Nat.cast_ofNat, ``Int.natCast_one, ``Int.natCast_zero, ``Int.mul_comm, ``Int.mul_assoc,
-      ``Int.mul_left_comm] do
+      ``Int.mul_left_comm, ``Int.add_mul, ``Int.mul_add, ``Int.sub_mul, ``Int.mul_sub,
+      ``Int.one_mul, ``Int.mul_one] do
     thms ← thms.addConst n
   -- with a proof step for `rfl` lemmas too: without it, `simp` reports no proof for them
   let ctx ← Simp.mkContext { implicitDefEqProofs := false } (simpTheorems := #[thms])
@@ -147,8 +187,8 @@ def nonlinearFacts (nonlinear : Std.HashSet Expr) : MetaM (List Expr) := do
   return out
 
 /-- Closes `g` by `omega` with the local hypotheses, the bounds of the atoms and the normal forms of
-    the nonlinear terms. Returns `false`,
-    and leaves the state as it was, if `omega` fails. -/
+    the nonlinear terms, and the squares around the roots. Returns `false`, and leaves the state as
+    it was, if `omega` fails. -/
 def vcOmega (g : MVarId) : MetaM Bool := do
   let s ← saveState
   try
@@ -156,9 +196,12 @@ def vcOmega (g : MVarId) : MetaM Bool := do
     g.withContext do
       let hyps := (← getLCtx).foldl (init := #[]) fun hs d =>
         if d.isImplementationDetail then hs else hs.push d.toExpr
-      let (atoms, nonlinear) ← collectTerms (← g.getType)
-      Lean.Elab.Tactic.Omega.omega
-        (hyps.toList ++ (← boundFacts atoms) ++ (← nonlinearFacts nonlinear)) g
+      let acc ← IO.mkRef {}
+      collectTerms (← g.getType) acc
+      let roots ← sqrtBounds acc
+      let terms ← acc.get
+      Lean.Elab.Tactic.Omega.omega (hyps.toList ++ roots ++ (← boundFacts terms.atoms)
+        ++ (← nonlinearFacts terms.nonlinear)) g
     return true
   catch _ =>
     s.restore

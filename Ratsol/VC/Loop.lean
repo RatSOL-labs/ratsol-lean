@@ -173,8 +173,8 @@ macro_rules | `(tactic| vc_leaf) => `(tactic| first
          Nat.shiftRight_eq_div_pow, Nat.shiftLeft_eq, Nat.mod_mod_of_dvd, Int.toNat_natCast, and_true,
          true_and] at *
          <;> (try simp (config := { implicitDefEqProofs := false }) (disch := vc_disch) only
-           [Nat.mod_eq_of_lt, eq_self_iff_true, and_true, true_and, not_true_eq_false,
-           not_false_eq_true, false_iff, iff_false, true_iff, iff_true])
+           [Nat.mod_eq_of_lt, Int.emod_eq_of_lt, eq_self_iff_true, and_true, true_and,
+           not_true_eq_false, not_false_eq_true, false_iff, iff_false, true_iff, iff_true])
          <;> vc_mapping_simp <;> vc_split_hyp_ifs <;> vc_omega)
      | (vc_mapping_simp; vc_split_hyp_ifs <;> vc_omega)))
 

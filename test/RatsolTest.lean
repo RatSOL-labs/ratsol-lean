@@ -47,6 +47,8 @@ import RatsolTest.Range.Constructor
 import RatsolTest.MulDiv.Code
 import RatsolTest.SignedOps.Code
 import RatsolTest.MulDiv.VC
+import RatsolTest.Sqrt.Code
+import RatsolTest.Sqrt.VC
 import RatsolTest.Parser.Lexer
 import RatsolTest.Parser.Parser
 import RatsolTest.Parser.Print
@@ -70,6 +72,7 @@ import RatsolTest.Tally.Spec
 import RatsolTest.Token.Spec
 import RatsolTest.Range.Spec
 import RatsolTest.VC.Omega
+import RatsolTest.VC.Division
 import RatsolTest.VC.Bitwise
 import RatsolTest.VC.Loop
 import RatsolTest.VC.Mapping
@@ -90,6 +93,7 @@ import RatsolTest.VC.Sum
 import RatsolTest.VC.Invariants
 import RatsolTest.VC.Solver
 import RatsolTest.Verify.Result
+import RatsolTest.Verify.Environment
 import RatsolTest.Verify.Input
 import RatsolTest.Verify.Skeleton
 import RatsolTest.Verify.Source

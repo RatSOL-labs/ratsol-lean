@@ -100,6 +100,30 @@ example (hinj : MappingSlotsInjective 1) (σ : Storage) (caller : AccountAddress
   smt_query amount
   sorry
 
+-- a root is the number whose square is the last one up to its argument
+/--
+info: (set-logic ALL)
+(set-option :produce-models true)
+(declare-const v0 Int)
+(assert (>= v0 0))
+(assert (< v0 1461501637330902918203684832716283019655932542976))
+(declare-const v1 Int)
+(assert (>= v1 0))
+(declare-const v2 Int)
+(assert (>= v2 0))
+(declare-const v3 Int)
+(assert (>= v3 0))
+(assert (<= (* v3 v3) v2))
+(assert (< v2 (* (+ v3 1) (+ v3 1))))
+(assert (not (= (+ v3 v3) 3)))
+(check-sat)
+(get-value (v0 v1 v2))
+-/
+#guard_msgs (info, drop warning) in
+example (caller : AccountAddress) (value a : Nat) : a.sqrt + a.sqrt = 3 := by
+  smt_query a
+  sorry
+
 -- arithmetic as Lean computes it: truncated `-`, `/` and `%` by a zero divisor, a mask, shifts;
 -- a hypothesis with a quantifier constrains nothing, and an `∃` in a negative place gets a witness
 /--

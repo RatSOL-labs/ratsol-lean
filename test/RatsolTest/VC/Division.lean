@@ -1,0 +1,43 @@
+import Ratsol.VC.Division
+import Ratsol.VC.Omega
+
+/-!
+# Tests of `truncDiv` and `truncMod`
+
+A dividend made of natural numbers gives Lean's `/` and `%`; any other is told apart by its sign.
+-/
+
+namespace RatsolTest.VC
+
+open Ratsol.VC
+
+-- an unsigned expression: no condition
+example (x y d : Nat) (P : Int → Prop) (h : P (((x : Int) * (y + 1) / 3 + 2) / d)) :
+    P ((((x : Int) * (y + 1)).tdiv 3 + 2).tdiv d) := by
+  simp only [truncDiv]; exact h
+example (x y d : Nat) (P : Int → Prop) (h : P (((x : Int) * y) % d)) :
+    P (((x : Int) * y).tmod d) := by
+  simp only [truncMod]; exact h
+example (c : Prop) (x y : Nat) (P : Int → Prop) (h : P (Ratsol.Spec.cond c (x : Int) y / 2)) :
+    P ((Ratsol.Spec.cond c (x : Int) y).tdiv 2) := by
+  simp only [truncDiv]; exact h
+
+-- a difference: by its sign
+example (x y : Nat) (P : Int → Prop)
+    (h : P (if 0 ≤ (x : Int) - y then ((x : Int) - y) / 2 else -(-((x : Int) - y) / 2))) :
+    P (((x : Int) - y).tdiv 2) := by
+  simp only [truncDiv]; exact h
+
+-- rounding toward zero, on both sides of zero and for a negative divisor
+example (x y : Nat) (h : (x : Int) - y = -7) :
+    ((x : Int) - y).tdiv 2 = -3 ∧ ((x : Int) - y).tmod 2 = -1
+      ∧ ((x : Int) - y).tdiv (-2) = 3 := by
+  simp only [truncDiv, truncMod]; vc_omega
+example (x y : Nat) (h : y ≤ x) : ((x : Int) - y).tdiv 2 = ((x - y) / 2 : Nat) := by
+  simp only [truncDiv]; vc_omega
+
+-- a zero divisor
+example (x y : Nat) : ((x : Int) - y).tdiv 0 = 0 ∧ ((x : Int) - y).tmod 0 = (x : Int) - y := by
+  simp only [truncDiv, truncMod]; vc_omega
+
+end RatsolTest.VC

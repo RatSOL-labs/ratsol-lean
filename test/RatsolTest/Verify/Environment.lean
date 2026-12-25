@@ -1,0 +1,78 @@
+import Ratsol.Verify.Environment
+
+/-!
+# Builtins that `ratsol verify` refuses
+
+`checkEnvironment` on small objects in the shape `solc` writes, run by `#guard`. That `prepare`
+stops with `UNSUPPORTED` on contracts `solc` compiled is checked end to end in ratsol-cli's tests.
+-/
+
+namespace RatsolTest.Verify.Environment
+
+open Ratsol.Verify
+
+/-- An object with the given creation and runtime code. -/
+def object (creation runtime : String) : String :=
+  "object \"C\" { code { " ++ creation ++ " } object \"C_deployed\" { code { " ++ runtime ++ " } } }"
+
+/-- Why the code is refused, or `none` if it is not. -/
+def refused (creation runtime : String) : Option String :=
+  match checkEnvironment (object creation runtime) with
+  | .ok _ => none
+  | .error e => some e
+
+/-- A call of each builtin, with the number of arguments it takes. -/
+def calls : List (String × String) := [
+  ("timestamp", "timestamp()"), ("number", "number()"), ("chainid", "chainid()"),
+  ("coinbase", "coinbase()"), ("prevrandao", "prevrandao()"), ("gaslimit", "gaslimit()"),
+  ("basefee", "basefee()"), ("blobbasefee", "blobbasefee()"), ("blockhash", "blockhash(1)"),
+  ("origin", "origin()"), ("gasprice", "gasprice()"), ("blobhash", "blobhash(0)"),
+  ("gas", "gas()"), ("tload", "tload(0)"), ("address", "address()"), ("balance", "balance(1)"),
+  ("selfbalance", "selfbalance()"), ("extcodesize", "extcodesize(1)"),
+  ("extcodecopy", "extcodecopy(1, 0, 0, 32)"), ("extcodehash", "extcodehash(1)"),
+  ("call", "call(0, 1, 0, 0, 0, 0, 0)"), ("callcode", "callcode(0, 1, 0, 0, 0, 0, 0)"),
+  ("staticcall", "staticcall(0, 1, 0, 0, 0, 0)"),
+  ("delegatecall", "delegatecall(0, 1, 0, 0, 0, 0)"),
+  ("create", "create(0, 0, 0)"), ("create2", "create2(0, 0, 0, 0)"),
+  ("selfdestruct", "selfdestruct(1)")]
+
+-- every refused builtin has a call above
+#guard calls.map (·.1) == unmodelledBuiltins.map (·.1)
+
+/-- `call` as a statement: `extcodecopy` and `selfdestruct` have no value. -/
+def statement (f call : String) : String :=
+  if f == "extcodecopy" || f == "selfdestruct" then call else s!"pop({call})"
+
+-- each is refused on its own, in the runtime code and in the creation code, and named
+#guard calls.all fun (f, call) =>
+  ((refused "" (statement f call)).map (·.startsWith s!"the runtime code uses {f}")) == some true
+#guard calls.all fun (f, call) =>
+  ((refused (statement f call) "").map (·.startsWith s!"the creation code uses {f}")) == some true
+
+-- all that are used are named, each once, with their Solidity names
+#guard refused "sstore(0, timestamp())"
+    "sstore(number(), number()) pop(call(gas(), 1, 0, 0, 0, 0, 0))" ==
+  some "the runtime code uses number (block.number), gas (gasleft()), call; \
+    the creation code uses timestamp (block.timestamp)"
+
+-- wherever the call is written
+#guard [
+    "let x := add(1, timestamp())", "let x := 0 x := timestamp()", "{ { sstore(0, timestamp()) } }",
+    "function f() -> r { r := timestamp() } sstore(0, f())",
+    "if lt(timestamp(), 1) { }", "if 1 { sstore(0, timestamp()) }",
+    "switch timestamp() case 0 { }", "switch 0 case 0 { sstore(0, timestamp()) } default { }",
+    "switch 0 case 0 { } default { sstore(0, timestamp()) }",
+    "for { let i := timestamp() } 1 { } { }", "for { } timestamp() { } { }",
+    "for { } 1 { sstore(0, timestamp()) } { }", "for { } 1 { } { sstore(0, timestamp()) }"].all
+  fun code => refused "" code == some "the runtime code uses timestamp (block.timestamp)"
+
+-- what a theorem holds for every value of, and what it is about, is not refused
+#guard refused "sstore(0, caller()) return(0, 0)"
+  "sstore(calldataload(4), add(sload(0), callvalue())) log0(0, 0) pop(returndatasize()) \
+    mstore(0, calldatasize()) tstore(0, 1) revert(0, keccak256(0, 32))" == none
+
+-- nor is a name that only looks like one, in a function, a variable or a string
+#guard refused "" "function fun_timestamp() -> number { number := 1 } \
+  sstore(0, fun_timestamp()) mstore(0, \"timestamp()\")" == none
+
+end RatsolTest.Verify.Environment

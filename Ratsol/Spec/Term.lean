@@ -13,8 +13,8 @@ bound variable, or a place in storage given by the storage layout. This module g
 before and after it, the caller, `msg.value`, the arguments and the return value.
 
 Numbers are mathematical integers (`Int`): `+`, `-` and `*` never wrap around, and a negative result
-is just negative. `/` and `%` are Lean's on `Int`: they agree with Solidity's on numbers that are
-not negative, except that a zero divisor gives a number. An address is the number it is. A `bool` is
+is just negative. `/` rounds toward zero and `%` has the sign of the dividend, as in Solidity, except
+that a zero divisor gives a number: `a / 0` is 0 and `a % 0` is `a`. An address is the number it is. A `bool` is
 a number that is true when it is not zero, which is how Solidity reads a stored `bool` byte and how
 the ABI encodes one (0 or 1).
 
@@ -125,8 +125,8 @@ noncomputable def Term.eval (env : Env) : Term → Int
   | .add a b => a.eval env + b.eval env
   | .sub a b => a.eval env - b.eval env
   | .mul a b => a.eval env * b.eval env
-  | .div a b => a.eval env / b.eval env
-  | .mod a b => a.eval env % b.eval env
+  | .div a b => (a.eval env).tdiv (b.eval env)
+  | .mod a b => (a.eval env).tmod (b.eval env)
   | .ite c a b => cond (c.holds env) (a.eval env) (b.eval env)
 
 noncomputable def Formula.holds (env : Env) : Formula → Prop

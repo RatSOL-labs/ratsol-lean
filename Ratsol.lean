@@ -19,7 +19,9 @@ import Ratsol.Yul.StepLemmas
 import Ratsol.Yul.Exec
 import Ratsol.Yul.Checked
 import Ratsol.Math.MulDiv
+import Ratsol.Math.Sqrt
 import Ratsol.Yul.MulDiv
+import Ratsol.Yul.Sqrt
 import Ratsol.Yul.Harness
 import Ratsol.Yul.Cst
 import Ratsol.Yul.Lexer
@@ -51,7 +53,10 @@ import Ratsol.Replay.Eval
 import Ratsol.Replay.Replay
 import Ratsol.VC.Omega
 import Ratsol.VC.Bitwise
+import Ratsol.VC.Library
 import Ratsol.VC.MulDiv
+import Ratsol.VC.Sqrt
+import Ratsol.VC.Division
 import Ratsol.VC.Code
 import Ratsol.VC.Step
 import Ratsol.VC.Loop
@@ -63,6 +68,7 @@ import Ratsol.VC.Unfold
 import Ratsol.VC.Prove
 import Ratsol.VC.Deployment
 import Ratsol.Verify.Result
+import Ratsol.Verify.Environment
 import Ratsol.Verify.Input
 import Ratsol.Verify.Skeleton
 import Ratsol.Verify.Source
