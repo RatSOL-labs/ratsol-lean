@@ -17,7 +17,8 @@ them into `/`, `%`, `*` and `+`:
   (lemma `or_sep`), and `(h + l) ||| b` as `h + (l ||| b)` when `h` is above `p` and both `l` and
   `b` are below (lemma `or_add_left`), with the operands in either order. A sum of several fields is
   cut into `h + l` at each of its `+` in turn (`cuts`), so `b` can lie between any two of them. The
-  side conditions are proved by `vc_omega`, trying the powers of two that appear in the term.
+  side conditions are proved by `vc_omega`, trying the powers of two that appear in the term and the
+  lowest bit of each constant field (`lowBits`).
 
 Both are simprocs that only run when named (`simp only [andMask, orSep, ...]`): `orSep` calls
 `omega` and should not run in every `simp`.
@@ -144,6 +145,20 @@ partial def powLits (e : Expr) (acc : Array Nat := #[]) : MetaM (Array Nat) := d
   | .app f a => do let acc ← powLits f acc; powLits a acc
   | _ => return acc
 
+/-- The terms of the sum `e`, in order. -/
+partial def summands (e : Expr) : Array Expr :=
+  match e.getAppFnArgs with
+  | (``HAdd.hAdd, #[_, _, _, _, a, b]) => summands a ++ summands b
+  | _ => #[e]
+
+/-- The lowest bit of each literal in the sum `e`: a field with a constant value, such as
+    `10 * 2 ^ 160`, is one literal, in which the power of two is not to be seen. -/
+def lowBits (e : Expr) : MetaM (Array Nat) :=
+  (summands e).filterMapM fun t => do
+    let some n ← getNatValue? t | return none
+    let some (o, _) := (runs n)[0]? | return none
+    return if o > 0 then some o else none
+
 /-- The ways to write the sum `x` as `h + l` without changing the order of its terms, as `h`, `l` and
     a proof of `x = h + l`; the outermost `+` comes first. -/
 partial def cuts (x : Expr) : MetaM (Array (Expr × Expr × Expr)) := do
@@ -165,7 +180,8 @@ partial def cuts (x : Expr) : MetaM (Array (Expr × Expr × Expr)) := do
 /-- `a ||| b` as `a + b` when their bits are apart, or `(h + l) ||| b` as `h + (l ||| b)`. -/
 simproc_decl orSep ((_ : Nat) ||| _) := fun e => do
   let_expr HOr.hOr _ _ _ _ a b := e | return .continue
-  let ps := ((← powLits a) ++ (← powLits b)).qsort (· < ·)
+  let ps := (← powLits a) ++ (← powLits b) ++ (← lowBits a) ++ (← lowBits b)
+  let ps := ps.toList.eraseDups.toArray.qsort (· < ·)
   let pow2 (p : Nat) : Expr := mkNatLit (2 ^ p)
   -- `x ||| y` with `x` above bit `p` and `y` below it, in either order
   for p in ps do

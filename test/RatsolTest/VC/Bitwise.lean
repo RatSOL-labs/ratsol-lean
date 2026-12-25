@@ -125,6 +125,26 @@ example (w x y z : Nat) (hw : w < 2 ^ 256) (hx : x < 2 ^ 40) (hy : y < 2 ^ 8) (h
   simp only [Nat.reducePow, Nat.reduceMul, Nat.reduceSub, andMask, orSep]
   vc_omega
 
+-- a field with a constant value above an address: its literal is not a power of two
+example (a : Nat) (ha : a < 2 ^ 160) :
+    let r := a ||| 14615016373309029182036848327162830196559325429760
+    r % 2 ^ 160 = a ∧ r / 2 ^ 160 = 10 := by
+  simp only [orSep]
+  vc_omega
+
+-- two of them, the second above a sum with the first
+example (a : Nat) (ha : a < 2 ^ 160) :
+    let r := a ||| 14615016373309029182036848327162830196559325429760 |||
+      187072209578355573530071658587684226515959365500928000
+    r / 2 ^ 160 % 2 ^ 8 = 10 ∧ r / 2 ^ 168 = 500 := by
+  simp only [orSep]
+  vc_omega
+
+-- the constant's lowest bit is inside the address: left as it is
+example (a : Nat) (_ : a < 2 ^ 160) (h : a ||| 3 * 2 ^ 159 = 1) : a ||| 3 * 2 ^ 159 = 1 := by
+  fail_if_success simp only [orSep] at h
+  exact h
+
 -- bits that may overlap: left as it is
 example (x y : Nat) (h : x ||| y = 1) : x ||| y = 1 := by
   fail_if_success simp only [orSep] at h
