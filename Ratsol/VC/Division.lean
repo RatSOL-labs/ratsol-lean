@@ -13,6 +13,9 @@ simprocs `truncDiv` and `truncMod` write `a.tdiv b` and `a.tmod b`
   expression on unsigned values is;
 - by the sign of `a` otherwise: `if 0 ≤ a then a / b else -(-a / b)`.
 
+`omega` takes no remainder by a negative number, so `truncMod` first drops the sign of a literal
+divisor, which does not change the remainder.
+
 They run only when named in `simp only [...]`.
 -/
 
@@ -29,6 +32,9 @@ theorem tmod_eq_ite (a b : Int) : a.tmod b = if 0 ≤ a then a % b else -(-a % b
   split
   · exact Int.tmod_eq_emod_of_nonneg ‹_›
   · rw [← Int.tmod_eq_emod_of_nonneg (by omega), Int.neg_tmod, Int.neg_neg]
+
+theorem tmod_of_eq_neg {b n : Int} (a : Int) (h : b = -n) : a.tmod b = a.tmod n := by
+  rw [h, Int.tmod_neg]
 
 theorem emod_nonneg_of_nonneg {a b : Int} (ha : 0 ≤ a) : 0 ≤ a % b := by
   by_cases hb : b = 0
@@ -71,9 +77,25 @@ simproc_decl truncDiv (Int.tdiv _ _) := fun e => do
   let_expr Eq _ _ rhs := ← instantiateMVars (← inferType pf) | return .continue
   return .done { expr := rhs, proof? := some pf }
 
+/-- The value of an integer literal, with `-` in front or written as a difference, as `0 - 2`. -/
+partial def intLit? (e : Expr) : MetaM (Option Int) := do
+  if let some n ← getIntValue? e then return some n
+  match e.consumeMData.getAppFnArgs with
+  | (``HSub.hSub, #[_, _, _, _, a, b]) =>
+    let some a ← intLit? a | return none
+    let some b ← intLit? b | return none
+    return some (a - b)
+  | _ => return none
+
 /-- `a.tmod b` as `a % b`, by the sign of `a` if it is not known. -/
 simproc_decl truncMod (Int.tmod _ _) := fun e => do
   let_expr Int.tmod a b := e | return .continue
+  if let some n ← intLit? b then
+    if n < 0 then
+      let n := mkIntLit (-n)
+      let h ← mkDecideProof (← mkEq b (← mkAppM ``Neg.neg #[n]))
+      return .visit
+        { expr := mkApp2 (mkConst ``Int.tmod) a n, proof? := some (← mkAppM ``tmod_of_eq_neg #[a, h]) }
   let pf ← match ← nonnegProof? a with
     | some h => mkAppOptM ``Int.tmod_eq_emod_of_nonneg #[a, b, h]
     | none => pure (mkApp2 (mkConst ``tmod_eq_ite) a b)
