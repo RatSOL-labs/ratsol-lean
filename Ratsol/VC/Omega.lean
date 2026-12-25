@@ -13,6 +13,12 @@ it `omega` fails on facts such as `x.toNat % 2 ^ 256 = x.toNat`.
 (`< 2 ^ 256`, `< 2 ^ 160` for an address, `< n` for any `Fin n` with a numeral `n`), and calls
 `omega`. `proveByOmega?` does the same for a
 proposition and returns the proof, for simprocs that need a side condition (`Ratsol.VC.orSep`).
+
+`omega` takes a product of two variables, and a quotient or a remainder by a variable, as an atom,
+and compares atoms as they are written. The code's `x * y / d` is on natural numbers and the
+specification's on integers, so for each such term `vc_omega` also adds the equation with its normal
+form (`nonlinearFacts`): the casts at the variables, and the factors of a product in one order.
+It also adds the bounds of a quotient and of a remainder, and nothing else about them.
 -/
 
 namespace Ratsol.VC
@@ -42,27 +48,106 @@ def boundProof? (a : Expr) : MetaM (Option Expr) := do
       (← mkAppM ``LT.lt #[a, mkNatLit n]))
   return none
 
-/-- The atoms of `e` that have a bound, outside binders. Shared subterms are visited once. -/
-def collectAtoms (e : Expr) (acc : IO.Ref (Std.HashSet Expr)) : MetaM Unit :=
-  e.forEach' fun s => do
-    if !s.hasLooseBVars && (s.isAppOfArity ``Ratsol.Spec.slotWord 2 || s.isAppOfArity ``Fin.val 2
-        || s.isAppOfArity ``EvmYul.UInt256.toNat 1) then
-      acc.modify (·.insert s)
-    return true
+/-- Is `e` a product of two terms with variables, or a quotient or a remainder by a term with a
+    variable, on `Nat` or `Int`: a term `omega` takes as an atom? -/
+def isNonlinear (e : Expr) : Bool :=
+  -- a closed term, such as `2 ^ 256`: `omega` evaluates it
+  let isNum (a : Expr) : Bool := !a.hasFVar && !a.hasMVar
+  match e.getAppFnArgs with
+  | (``HMul.hMul, #[.const t _, _, _, _, a, b]) =>
+    (t == ``Nat || t == ``Int) && !isNum a && !isNum b
+  | (``HDiv.hDiv, #[.const t _, _, _, _, _, b]) | (``HMod.hMod, #[.const t _, _, _, _, _, b]) =>
+    (t == ``Nat || t == ``Int) && !isNum b
+  | _ => false
 
-/-- The bounds of the atoms of the goal `ty` and of the propositions in the local context. -/
-def boundFacts (ty : Expr) : MetaM (List Expr) := do
-  let acc ← IO.mkRef {}
-  collectAtoms (← instantiateMVars ty) acc
+/-- Does `boundProof?` have a bound for terms of the form of `e`? -/
+def isBoundedAtom (e : Expr) : Bool :=
+  e.isAppOfArity ``Ratsol.Spec.slotWord 2 || e.isAppOfArity ``Fin.val 2
+    || e.isAppOfArity ``EvmYul.UInt256.toNat 1
+
+/-- The atoms that have a bound (`isBoundedAtom`) and the nonlinear terms (`isNonlinear`) of the goal
+    `ty` and of the propositions in the local context, outside binders. Both in one pass, in which
+    shared subterms of a proposition are visited once: `vc_omega` runs very often. -/
+def collectTerms (ty : Expr) : MetaM (Std.HashSet Expr × Std.HashSet Expr) := do
+  let acc ← IO.mkRef ({}, {})
+  let collect (e : Expr) : MetaM Unit := do
+    (← instantiateMVars e).forEach' fun s => do
+      unless s.hasLooseBVars do
+        if isBoundedAtom s then acc.modify fun (as, ns) => (as.insert s, ns)
+        else if isNonlinear s then acc.modify fun (as, ns) => (as, ns.insert s)
+      return true
+  collect ty
   for d in ← getLCtx do
     unless d.isImplementationDetail do
-      if ← isProp d.type then collectAtoms (← instantiateMVars d.type) acc
+      if ← isProp d.type then collect d.type
+  acc.get
+
+/-- The bounds of `atoms`. -/
+def boundFacts (atoms : Std.HashSet Expr) : MetaM (List Expr) :=
+  atoms.toList.filterMapM fun a => boundProof? a
+
+/-- The natural number that the integer `e` is the cast of, when `e` is built from casts and numerals
+    with `+`, `*`, `/` and `%`: `x * (s + 1)` for `↑x * (↑s + 1)`. -/
+partial def uncast? (e : Expr) : MetaM (Option Expr) := do
+  let bin (op : Name) (a b : Expr) : MetaM (Option Expr) := do
+    let some a ← uncast? a | return none
+    let some b ← uncast? b | return none
+    return some (← mkAppM op #[a, b])
+  match e.getAppFnArgs with
+  | (``Nat.cast, #[_, _, n]) => return some n
+  | (``OfNat.ofNat, #[_, .lit (.natVal n), _]) => return some (mkNatLit n)
+  | (``HAdd.hAdd, #[_, _, _, _, a, b]) => bin ``HAdd.hAdd a b
+  | (``HMul.hMul, #[_, _, _, _, a, b]) => bin ``HMul.hMul a b
+  | (``HDiv.hDiv, #[_, _, _, _, a, b]) => bin ``HDiv.hDiv a b
+  | (``HMod.hMod, #[_, _, _, _, a, b]) => bin ``HMod.hMod a b
+  | _ => return none
+
+theorem mod_lt_or (a b : Nat) : b = 0 ∨ a % b < b :=
+  (Nat.eq_zero_or_pos b).imp_right (Nat.mod_lt a)
+
+/-- For each of the `nonlinear` terms, as an integer, the equation with its normal form: the casts at
+    the variables, and the factors of a product in one order. Two terms with the same normal form are
+    then equal for `omega`. For a term on `Nat`, or on `Int` that is one (`uncast?`), also that the
+    normal form is not negative, that a quotient or a remainder is at most the dividend, and that a
+    remainder is below a divisor that is not 0. -/
+def nonlinearFacts (nonlinear : Std.HashSet Expr) : MetaM (List Expr) := do
+  if nonlinear.isEmpty then return []
+  -- a term on integers that is a natural number gets the bounds too
+  let mut all := nonlinear
+  for t in nonlinear do
+    if (← whnfR (← inferType t)).isConstOf ``Int then
+      if let some n ← uncast? t then all := all.insert n
+  let mut thms : SimpTheorems := {}
+  for n in [``Int.natCast_mul, ``Int.natCast_ediv, ``Int.natCast_emod, ``Int.natCast_add,
+      ``Nat.cast_ofNat, ``Int.natCast_one, ``Int.natCast_zero, ``Int.mul_comm, ``Int.mul_assoc,
+      ``Int.mul_left_comm] do
+    thms ← thms.addConst n
+  -- with a proof step for `rfl` lemmas too: without it, `simp` reports no proof for them
+  let ctx ← Simp.mkContext { implicitDefEqProofs := false } (simpTheorems := #[thms])
+    (congrTheorems := ← getSimpCongrTheorems)
   let mut out := []
-  for a in (← acc.get).toList do
-    if let some p ← boundProof? a then out := p :: out
+  for t in all do
+    let isNat := (← whnfR (← inferType t)).isConstOf ``Nat
+    let i := if isNat then
+      mkApp3 (mkConst ``Nat.cast [0]) (mkConst ``Int) (mkConst ``instNatCastInt) t else t
+    let (r, _) ← Meta.simp i ctx
+    if let some pf := r.proof? then out := (← mkExpectedTypeHint pf (← mkEq i r.expr)) :: out
+    -- `omega` moves the casts inside a quotient or a remainder and forgets that it is not negative
+    if isNat then
+      let le ← withLocalDeclD `z (mkConst ``Int) fun z => do
+        mkLambdaFVars #[z] (← mkAppM ``LE.le #[mkIntLit 0, z])
+      let nonneg := mkApp (mkConst ``Int.natCast_nonneg) t
+      out := (← mkExpectedTypeHint (← mkEqMP (← mkCongrArg le (← r.getProof)) nonneg)
+        (le.beta #[r.expr])) :: out
+      match t.getAppFnArgs with
+      | (``HDiv.hDiv, #[_, _, _, _, a, b]) => out := mkApp2 (mkConst ``Nat.div_le_self) a b :: out
+      | (``HMod.hMod, #[_, _, _, _, a, b]) =>
+        out := mkApp2 (mkConst ``Nat.mod_le) a b :: mkApp2 (mkConst ``mod_lt_or) a b :: out
+      | _ => pure ()
   return out
 
-/-- Closes `g` by `omega` with the local hypotheses and the bounds of the atoms. Returns `false`,
+/-- Closes `g` by `omega` with the local hypotheses, the bounds of the atoms and the normal forms of
+    the nonlinear terms. Returns `false`,
     and leaves the state as it was, if `omega` fails. -/
 def vcOmega (g : MVarId) : MetaM Bool := do
   let s ← saveState
@@ -71,7 +156,9 @@ def vcOmega (g : MVarId) : MetaM Bool := do
     g.withContext do
       let hyps := (← getLCtx).foldl (init := #[]) fun hs d =>
         if d.isImplementationDetail then hs else hs.push d.toExpr
-      Lean.Elab.Tactic.Omega.omega (hyps.toList ++ (← boundFacts (← g.getType))) g
+      let (atoms, nonlinear) ← collectTerms (← g.getType)
+      Lean.Elab.Tactic.Omega.omega
+        (hyps.toList ++ (← boundFacts atoms) ++ (← nonlinearFacts nonlinear)) g
     return true
   catch _ =>
     s.restore
