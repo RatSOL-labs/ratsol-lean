@@ -11,8 +11,8 @@ import Ratsol.VC.Deployment
 parameters. Vault's own specification is proved in `Vault/Constructor.lean`. Here:
 
 - small creation codes in the shape of `solc`'s output (`Spec/DeploymentEstablishes.lean`): one that
-  rejects a value, one that accepts any, one that branches on the caller, and one that writes an
-  entry of a mapping and returns the runtime object;
+  rejects a value, one that accepts any, one that branches on the caller, and two that write an
+  entry of a mapping, the deployer's or a fixed address's;
 - Owner's constructor, compiled by `solc`, with an invariant about the slot it writes;
 - controls: an invariant that is false after the deployment, by the storage or by a ghost variable's
   initial value, and creation code that does not end, are reported open, by part of the statement;
@@ -67,6 +67,17 @@ theorem mints_deploys : DeploymentEstablishes ledgerIface [] mints creation runt
   vc_deployment
 
 #assert_proved mints_deploys
+
+/-- Gives a fixed address the supply: what is left to prove about the storage has no variable, and
+is still not decided by adding up every address's entry. -/
+def mintsFixed : String :=
+  object "mstore(64, 128) sstore(1, 7) mstore(0, 1) mstore(32, 0) sstore(keccak256(0, 64), 7)"
+
+theorem mintsFixed_deploys : DeploymentEstablishes ledgerIface [] mintsFixed creation runtime
+    "spec C { invariant sum(m) == t; function f() { } }" := by
+  vc_deployment
+
+#assert_proved mintsFixed_deploys
 
 /-- Owner's state, with slot 0 read as a whole word rather than as the address in it. -/
 def ownerSlotIface : Interface := ⟨"Owner", [⟨"slot0", .uint 256⟩], [("owner()", 0x8da5cb5b)]⟩
@@ -123,6 +134,15 @@ a deployment that ends normally must leave the invariant true; 1 goal left open:
 -/
 #guard_msgs (substring := true) in
 example : DeploymentEstablishes ledgerIface [] mints creation runtime
+    "spec C { invariant sum(m) == 2 * t; function f() { } }" := by
+  vc_deployment
+
+-- the same on a storage with no variable in it
+/--
+a deployment that ends normally must leave the invariant true; 1 goal left open:
+-/
+#guard_msgs (substring := true) in
+example : DeploymentEstablishes ledgerIface [] mintsFixed creation runtime
     "spec C { invariant sum(m) == 2 * t; function f() { } }" := by
   vc_deployment
 
