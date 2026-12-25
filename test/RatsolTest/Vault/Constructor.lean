@@ -19,6 +19,9 @@ the runtime code) on `solc`'s creation bytecode, for any caller: the deployment
   balances are what was deposited and not withdrawn, with both ghost variables at 0: by
   `vaultDeployValueReverts` a deployment that ends normally had no value, and by
   `vaultDeployStorage` it leaves the empty storage, where every balance is 0.
+- `vaultDeploymentEstablishes`: the same about the deployment that `solc`'s output gives
+  (`DeploymentEstablishes`), with the statement that every deployment ends normally or reverts. It
+  is proved by `vc_deployment` alone and uses nothing else in this file.
 
 `datasize` and `dataoffset` read the numbers `vaultObjects` gives; that they are the ones
 `Ratsol.Yul.solcObjects` takes from `solc`'s bytecode is checked by the kernel (`vaultObjects_read`).
@@ -106,5 +109,13 @@ theorem vaultDeployEstablishes :
   rfl
 
 #assert_proved vaultDeployEstablishes
+
+/-- The deployment of `solc`'s output for Vault establishes the invariant of `Vault.spec`. -/
+theorem vaultDeploymentEstablishes :
+    Ratsol.Spec.DeploymentEstablishes interface [] vaultYul vaultCreationBytes vaultRuntimeBytes
+      vaultSpec := by
+  vc_deployment
+
+#assert_proved vaultDeploymentEstablishes
 
 end RatsolTest.Vault

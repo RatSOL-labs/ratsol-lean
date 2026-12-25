@@ -1,0 +1,209 @@
+import RatsolTest.Owner.Code
+import RatsolTest.Spec.DeploymentEstablishes
+import RatsolTest.Vault.Spec
+import Ratsol.Axioms
+import Ratsol.VC.Deployment
+
+/-!
+# `vc_deployment` tests
+
+`vc_deployment` proves that a deployment establishes the invariant, for a constructor without
+parameters. Vault's own specification is proved in `Vault/Constructor.lean`. Here:
+
+- small creation codes in the shape of `solc`'s output (`Spec/DeploymentEstablishes.lean`): one that
+  rejects a value, one that accepts any, one that branches on the caller, and two that write an
+  entry of a mapping, the deployer's or a fixed address's;
+- Owner's constructor, compiled by `solc`, with an invariant about the slot it writes;
+- controls: an invariant that is false after the deployment, by the storage or by a ghost variable's
+  initial value, and creation code that does not end, are reported open, by part of the statement;
+- the errors: constructor parameters, output that cannot be read or depends on a local variable, a
+  specification that does not check, and another goal.
+-/
+
+namespace RatsolTest.VC.Deployment
+
+open Ratsol.Spec
+open RatsolTest.Spec.DeploymentEstablishes
+
+/-! ## Deployments that establish the invariant -/
+
+theorem storesFive_deploys :
+    DeploymentEstablishes iface [] storesFive creation runtime text := by
+  vc_deployment
+
+#assert_proved storesFive_deploys
+
+/-- A payable constructor: any value is accepted. -/
+def payable : String := object "sstore(0, 5)"
+
+example : DeploymentEstablishes iface [] payable creation runtime text := by
+  vc_deployment
+
+/-- Two ways to 5, by the caller; the second reads back what it wrote. -/
+def branches : String :=
+  object "switch gt(caller(), 7) case 0 { sstore(0, 5) }
+    default { sstore(0, 4) sstore(0, add(sload(0), 1)) }"
+
+example : DeploymentEstablishes iface [] branches creation runtime text := by
+  vc_deployment
+
+-- without an invariant, only the end of the deployment is left to prove
+example : DeploymentEstablishes iface [] storesFour creation runtime
+    "spec C { function f() { } }" := by
+  vc_deployment
+
+def ledgerIface : Interface :=
+  ⟨"C", [⟨"m", .mapping .address (.uint 256)⟩, ⟨"t", .uint 256⟩], [("f()", 7)]⟩
+
+/-- Gives the deployer 7 of a supply `t` of 7, then returns the runtime object. -/
+def mints : String :=
+  object "mstore(64, memoryguard(128)) if callvalue() { revert(0, 0) } sstore(1, 7)
+    mstore(0, caller()) mstore(32, 0) sstore(keccak256(0, 64), 7)
+    let s := datasize(\"C_deployed\") let p := mload(64)
+    codecopy(p, dataoffset(\"C_deployed\"), s) return(p, s)"
+
+theorem mints_deploys : DeploymentEstablishes ledgerIface [] mints creation runtime
+    "spec C { invariant sum(m) == t; function f() { } }" := by
+  vc_deployment
+
+#assert_proved mints_deploys
+
+/-- Gives a fixed address the supply: what is left to prove about the storage has no variable, and
+is still not decided by adding up every address's entry. -/
+def mintsFixed : String :=
+  object "mstore(64, 128) sstore(1, 7) mstore(0, 1) mstore(32, 0) sstore(keccak256(0, 64), 7)"
+
+theorem mintsFixed_deploys : DeploymentEstablishes ledgerIface [] mintsFixed creation runtime
+    "spec C { invariant sum(m) == t; function f() { } }" := by
+  vc_deployment
+
+#assert_proved mintsFixed_deploys
+
+/-- Owner's state, with slot 0 read as a whole word rather than as the address in it. -/
+def ownerSlotIface : Interface := ⟨"Owner", [⟨"slot0", .uint 256⟩], [("owner()", 0x8da5cb5b)]⟩
+
+/-- Owner's constructor stores the deployer's address and leaves the upper bits of the slot 0. -/
+theorem owner_deploys :
+    DeploymentEstablishes ownerSlotIface [] RatsolTest.Owner.ownerYul
+      RatsolTest.Owner.ownerCreationBytes RatsolTest.Owner.ownerRuntimeBytes
+      "spec Owner { invariant slot0 <= type(uint160).max; function owner() { } }" := by
+  vc_deployment
+
+#assert_proved owner_deploys
+
+/-! ## Controls -/
+
+/--
+error: vc_deployment: could not prove that the deployment establishes the invariant.
+
+a deployment that ends normally must leave the invariant true; 1 goal left open:
+caller : EvmYul.AccountAddress
+value : ℕ
+hvalue : value < 2 ^ 256
+⊢ False
+-/
+#guard_msgs in
+example : DeploymentEstablishes iface [] storesFour creation runtime text := by
+  vc_deployment
+
+-- the balances start at 0, and `deposited` does not
+/--
+error: vc_deployment: could not prove that the deployment establishes the invariant.
+
+a deployment that ends normally must leave the invariant true; 1 goal left open:
+hinj : Ratsol.Layout.MappingSlotsInjective 1
+caller : EvmYul.AccountAddress
+value : ℕ
+hvalue : value < 2 ^ 256
+vc_0 : value = 0
+⊢ False
+-/
+#guard_msgs in
+example : DeploymentEstablishes RatsolTest.Vault.interface [] RatsolTest.Vault.vaultYul
+    RatsolTest.Vault.vaultCreationBytes RatsolTest.Vault.vaultRuntimeBytes "spec Vault {
+      ghost uint256 deposited = 1;
+      invariant sum(balances) == deposited;
+      function deposit() { }
+      function withdraw(uint256 amount) { }
+      function balances(address a) returns (uint256) { } }" := by
+  vc_deployment
+
+-- the sum is 7, not twice the supply
+/--
+a deployment that ends normally must leave the invariant true; 1 goal left open:
+-/
+#guard_msgs (substring := true) in
+example : DeploymentEstablishes ledgerIface [] mints creation runtime
+    "spec C { invariant sum(m) == 2 * t; function f() { } }" := by
+  vc_deployment
+
+-- the same on a storage with no variable in it
+/--
+a deployment that ends normally must leave the invariant true; 1 goal left open:
+-/
+#guard_msgs (substring := true) in
+example : DeploymentEstablishes ledgerIface [] mintsFixed creation runtime
+    "spec C { invariant sum(m) == 2 * t; function f() { } }" := by
+  vc_deployment
+
+/--
+every deployment must end normally or revert; 1 goal left open:
+-/
+#guard_msgs (substring := true) in
+example : DeploymentEstablishes iface [] loops creation runtime text := by
+  vc_deployment
+
+/-! ## Errors -/
+
+/--
+error: vc_deployment: a constructor with parameters is not supported:
+  [Ratsol.Abi.SolType.uint 256]
+-/
+#guard_msgs in
+example : DeploymentEstablishes iface [.uint 256] storesFive creation runtime text := by
+  vc_deployment
+
+/--
+error: vc_deployment: the runtime bytecode is not at the end of the creation bytecode
+-/
+#guard_msgs in
+example : DeploymentEstablishes iface [] storesFive creation ⟨#[1]⟩ text := by
+  vc_deployment
+
+/--
+error: yul_creation%: line 1, column 7: expected a name in quotes, found the end of the input
+-/
+#guard_msgs in
+example : DeploymentEstablishes iface [] "object" creation runtime text := by
+  vc_deployment
+
+/--
+error: solc's output must not depend on local variables:
+  yul
+-/
+#guard_msgs in
+example (yul : String) : DeploymentEstablishes iface [] yul creation runtime text := by
+  vc_deployment
+
+/--
+error: the specification does not check against the interface: line 1, column 6: this specification is for 'D', but the contract is 'C'
+-/
+#guard_msgs in
+example : DeploymentEstablishes iface [] storesFive creation runtime "spec D { }" := by
+  vc_deployment
+
+/--
+error: the goal is not `DeploymentEstablishes interface params yul creation runtime text`:
+  True
+-/
+#guard_msgs in
+example : True := by
+  vc_deployment
+
+-- the other goals stay
+example : DeploymentEstablishes iface [] storesFive creation runtime text ∧ True := by
+  constructor
+  vc_deployment
+  trivial
+
+end RatsolTest.VC.Deployment

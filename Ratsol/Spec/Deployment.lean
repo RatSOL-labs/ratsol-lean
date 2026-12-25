@@ -85,6 +85,22 @@ theorem deploymentEstablishes_iff {i : Interface} {params : List SolType} {yul :
   unfold DeploymentEstablishes
   rw [h]
 
+/-- `DeploymentEstablishes` from the creation code and the data objects read separately, and a proof
+of each of its parts about the deployment they give. -/
+theorem deploymentEstablishes_of {i : Interface} {params : List SolType} {yul : String}
+    {creation runtime : ByteArray} {text : String} {code : Ast.YulContract}
+    {objects : List DataObject} (hcode : readCreation yul = .ok code)
+    (hobjects : solcObjects yul creation runtime = .ok objects)
+    (hparams : ∀ t ∈ params, t.IsValue ∧ t.WellFormed)
+    (hends : EndsOrReverts params fun caller value args =>
+      callDispatcher 100 .none
+        (deployStateWith code (creation ++ abiWords args) objects caller value))
+    (hestablishes : Establishes i params (fun caller value args =>
+      callDispatcher 100 .none
+        (deployStateWith code (creation ++ abiWords args) objects caller value)) text) :
+    DeploymentEstablishes i params yul creation runtime text :=
+  (deploymentEstablishes_iff (deployment_eq hcode hobjects)).2 ⟨hparams, hends, hestablishes⟩
+
 /-- Output that gives no deployment establishes nothing. -/
 theorem not_deploymentEstablishes_of_error {i : Interface} {params : List SolType} {yul : String}
     {creation runtime : ByteArray} {text e : String}
