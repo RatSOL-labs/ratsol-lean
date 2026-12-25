@@ -49,6 +49,7 @@ import RatsolTest.SignedOps.Code
 import RatsolTest.MulDiv.VC
 import RatsolTest.Sqrt.Code
 import RatsolTest.Sqrt.VC
+import RatsolTest.Log2.Code
 import RatsolTest.Parser.Lexer
 import RatsolTest.Parser.Parser
 import RatsolTest.Parser.Print
