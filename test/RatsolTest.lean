@@ -44,6 +44,7 @@ import RatsolTest.Range.Getters
 import RatsolTest.Range.Calldata
 import RatsolTest.Range.Constructor
 import RatsolTest.MulDiv.Code
+import RatsolTest.SignedOps.Code
 import RatsolTest.Parser.Lexer
 import RatsolTest.Parser.Parser
 import RatsolTest.Parser.Print
