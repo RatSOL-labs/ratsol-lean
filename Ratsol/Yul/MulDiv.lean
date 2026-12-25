@@ -226,4 +226,88 @@ theorem quotientWord_ofNat (hx : x < 2 ^ 256) (hy : y < 2 ^ 256) (hd : d < 2 ^ 2
 
 end Value
 
+/-! ## Calls -/
+
+section Call
+
+variable {shared : SharedState .Yul} {store : VarStore} {co : Option YulContract}
+  {acc : Account .Yul} {f : String} {divide : List Stmt}
+
+/-- `solc`'s own panic, in the form symbolic execution leaves it in. -/
+private theorem panic_revert (ms : MachineState) (code : Nat) :
+    (((ms.mstore (.ofNat 0)
+      (.ofNat 0x4e487b7100000000000000000000000000000000000000000000000000000000)).mstore (.ofNat 4)
+      (.ofNat code)).evmRevert (.ofNat 0) (.ofNat 36)).H_return = panicData code := by
+  have h := panic_H_return ms code
+  simp only [panicSelector, Nat.reducePow, Nat.reduceMul] at h
+  exact h
+
+/-- The product does not fit in one word and the quotient does: the call returns `quotientWord`. -/
+theorem call_wide (fuel : Nat) (x y d : UInt256)
+    (hacc : shared.accountMap.find? shared.executionEnv.codeOwner = some acc)
+    (hf : (co.getD acc.code).functions.lookup f = some (mulDivDef divide))
+    (hhigh : (differenceWord x y).eq (borrowWord x y) = .ofNat 0)
+    (hfit : d.gt (highWord x y) = .ofNat 1) :
+    call (fuel + 50) [x, y, d] (some f) co (.Ok shared store)
+      = .ok (.Ok shared store, [quotientWord x y d]) := by
+  simp only [highWord, differenceWord, borrowWord, residueWord, Nat.reducePow, Nat.reduceSub]
+    at hhigh hfit
+  rw [call]
+  simp only [Yul.State.sharedState, Yul.State.executionEnv, hacc, hf]
+  simp only [mulDivDef, product, divideWide, List.cons_append, List.nil_append]
+  yul_exec [hhigh, hfit]
+  rfl
+
+/-- The quotient does not fit in one word, or `d = 0` and the product does not fit: the call reverts
+with the panic code `c` that the code computes. -/
+theorem call_tooLarge (fuel c : Nat) (x y d : UInt256)
+    (hacc : shared.accountMap.find? shared.executionEnv.codeOwner = some acc)
+    (hf : (co.getD acc.code).functions.lookup f = some (mulDivDef divide))
+    (hhigh : (differenceWord x y).eq (borrowWord x y) = .ofNat 0)
+    (hfit : d.gt (highWord x y) = .ofNat 0)
+    (hc : (UInt256.ofNat 0x11).xor ((UInt256.ofNat 3).mul d.isZero) = .ofNat c) :
+    call (fuel + 50) [x, y, d] (some f) co (.Ok shared store) = .error (.Revert (panicData c)) := by
+  simp only [highWord, differenceWord, borrowWord, residueWord, Nat.reducePow, Nat.reduceSub]
+    at hhigh hfit
+  rw [call]
+  simp only [Yul.State.sharedState, Yul.State.executionEnv, hacc, hf]
+  simp only [mulDivDef, product, divideWide, List.cons_append, List.nil_append]
+  yul_exec [hhigh, hfit, hc]
+  exact panicLibrary_H_return _ c
+
+/-- The product fits in one word, division written out. -/
+theorem call_narrow_inline (fuel : Nat) (x y d : UInt256)
+    (hacc : shared.accountMap.find? shared.executionEnv.codeOwner = some acc)
+    (hf : (co.getD acc.code).functions.lookup f = some (mulDivDef divideInline))
+    (hhigh : (differenceWord x y).eq (borrowWord x y) = .ofNat 1) :
+    (d.isZero = .ofNat 0 → call (fuel + 50) [x, y, d] (some f) co (.Ok shared store)
+      = .ok (.Ok shared store, [(x.mul y).div d])) ∧
+    (d.isZero = .ofNat 1 → call (fuel + 50) [x, y, d] (some f) co (.Ok shared store)
+      = .error (.Revert (panicData panicDivision))) := by
+  simp only [differenceWord, borrowWord, residueWord, Nat.reducePow, Nat.reduceSub] at hhigh
+  constructor <;> intro hd <;> rw [call] <;>
+    simp only [Yul.State.sharedState, Yul.State.executionEnv, hacc, hf] <;>
+    simp only [mulDivDef, product, divideInline, List.cons_append, List.nil_append] <;>
+    yul_exec [hhigh, hd]
+  · exact panic_revert _ _
+
+/-- The product fits in one word, division by `wrapping_div_uint256`. -/
+theorem call_narrow_byCall (fuel : Nat) (x y d : UInt256)
+    (hacc : shared.accountMap.find? shared.executionEnv.codeOwner = some acc)
+    (hf : (co.getD acc.code).functions.lookup f = some (mulDivDef divideByCall))
+    (hw : (co.getD acc.code).functions.lookup "wrapping_div_uint256" = some wrappingDivDef)
+    (hhigh : (differenceWord x y).eq (borrowWord x y) = .ofNat 1) :
+    (d.isZero = .ofNat 0 → call (fuel + 50) [x, y, d] (some f) co (.Ok shared store)
+      = .ok (.Ok shared store, [(x.mul y).div d])) ∧
+    (d.isZero = .ofNat 1 → call (fuel + 50) [x, y, d] (some f) co (.Ok shared store)
+      = .error (.Revert (panicData panicDivision))) := by
+  simp only [differenceWord, borrowWord, residueWord, Nat.reducePow, Nat.reduceSub] at hhigh
+  constructor <;> intro hd <;> rw [call] <;>
+    simp only [Yul.State.sharedState, Yul.State.executionEnv, hacc, hf] <;>
+    simp only [mulDivDef, product, divideByCall, List.cons_append, List.nil_append] <;>
+    yul_exec [hhigh, hd, hacc, hw, wrappingDivDef]
+  · exact panic_revert _ _
+
+end Call
+
 end Ratsol.Yul.MulDiv
