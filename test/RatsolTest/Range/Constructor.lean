@@ -20,6 +20,8 @@ any caller and any `start`: the deployment `Ratsol.Yul.deployStateWith` describe
 - `rangeDeployEstablishes`: the deployment establishes the invariant of `Range.spec`, that the range
   is not empty: by `rangeDeployValueReverts` a deployment that ends normally had no value, and by
   `rangeDeployStorage` it leaves `low` and `high` both at `start`.
+- `rangeDeploymentEstablishes`: the same for the deployment read from `solc`'s output alone, proved by
+  `vc_deployment`, with none of the theorems above.
 
 `codesize()`, `datasize` and `dataoffset` read the numbers `rangeObjects` gives; that they are the
 ones `Ratsol.Yul.solcObjects` takes from `solc`'s bytecode is checked by the kernel
@@ -304,5 +306,13 @@ theorem rangeDeployEstablishes :
   rw [hlow, hhigh]
 
 #assert_proved rangeDeployEstablishes
+
+/-- The deployment of `solc`'s output for Range establishes the invariant of `Range.spec`. -/
+theorem rangeDeploymentEstablishes :
+    Ratsol.Spec.DeploymentEstablishes interface [.uint 128] rangeYul rangeCreationBytes
+      rangeRuntimeBytes rangeSpec := by
+  vc_deployment
+
+#assert_proved rangeDeploymentEstablishes
 
 end RatsolTest.Range

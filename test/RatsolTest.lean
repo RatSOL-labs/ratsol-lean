@@ -81,6 +81,7 @@ import RatsolTest.VC.Omega
 import RatsolTest.VC.Division
 import RatsolTest.VC.Signed
 import RatsolTest.VC.Bitwise
+import RatsolTest.VC.Fields
 import RatsolTest.VC.Loop
 import RatsolTest.VC.Mapping
 import RatsolTest.VC.Memory
