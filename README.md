@@ -14,7 +14,7 @@ Everything that decides *what is proved* lives in Lean, so that every `PROVED` r
 |---|---|
 | `Ratsol/Yul/` | Parser from `solc`'s Yul text to a Lean AST, and the bridge to the Yul/EVM semantics ([RatSOL-labs/EVMYulLean](https://github.com/RatSOL-labs/EVMYulLean), a pinned fork of Nethermind's [EVMYulLean](https://github.com/NethermindEth/EVMYulLean) taken from Apache-2.0 commit `047f630`, pinned at tag `ratsol-v0.6`: ported to Lean v4.37.1, with zero padding the Lean kernel can evaluate, the semantics fixes listed in `lakefile.lean`, the revert data of Yul `revert` kept in the outcome, and the bytes and data objects of the code being run, which creation code reads) |
 | `Ratsol/Abi/` | ABI encoding for the supported subset (function selectors, static argument encoding), cross-checked against `solc` |
-| `Ratsol/Math/` | Facts about numbers behind library functions such as `mulDiv` and `sqrt` |
+| `Ratsol/Math/` | Facts about numbers behind library functions such as `mulDiv`, `sqrt` and `log2` |
 | `Ratsol/Layout/` | Solidity storage layout rules, cross-checked against `solc`'s storage layout, and per-compilation getter lemmas |
 | `Ratsol/Solc/` | Reading `solc`'s standard JSON output, and the cross-check of Lean's layout and selectors against it |
 | `Ratsol/Spec/` | Translation of the specification language into Lean theorem statements |
@@ -41,7 +41,7 @@ lake exe rangeScenarios     # runs the Range example's concrete scenarios
 ./difftest/run.sh           # differential test against the EVM (also needs Foundry and solc 0.8.39)
 python3 scripts/check_yul.py ../ratsol-examples  # checks the Yul snapshots against solc (needs Foundry)
 python3 scripts/check_solc_json.py ../ratsol-examples  # checks the solc JSON snapshots (needs Foundry and solc 0.8.39)
-python3 scripts/check_openzeppelin_yul.py <openzeppelin-contracts>  # checks the mulDiv and sqrt snapshots (needs OpenZeppelin Contracts 5.7.0 and solc 0.8.39)
+python3 scripts/check_openzeppelin_yul.py <openzeppelin-contracts>  # checks the mulDiv, sqrt and log2 snapshots (needs OpenZeppelin Contracts 5.7.0 and solc 0.8.39)
 python3 scripts/check_signed_yul.py   # checks the snapshot of the signed operations (needs solc 0.8.39)
 lake exe crossCheck         # compares Lean's storage layout and selectors with the solc JSON snapshots
 lake exe specCheck          # checks each example's specification and prints its SHA-256
@@ -78,6 +78,7 @@ A result counts as `PROVED` only if the theorem depends on Lean's standard axiom
 | `Ratsol/Yul/Checked.lean` | Checked arithmetic: `solc`'s panic block as statements (`panicBlock`), and what running it does (`exec_panicStores`, `exec_panicBlock`) |
 | `Ratsol/Math/MulDiv.lean`, `Ratsol/Yul/MulDiv.lean` | OpenZeppelin's `mulDiv`: the arithmetic behind it on natural numbers, and `call_mulDiv`, what a call of the function `solc` compiles it to does (see below) |
 | `Ratsol/Math/Sqrt.lean`, `Ratsol/Yul/Sqrt.lean` | OpenZeppelin's `sqrt`: why six Newton steps give `⌊√a⌋` for every word, on natural numbers, and `call_sqrt`, what a call of the function `solc` compiles it to does |
+| `Ratsol/Math/Log2.lean` | OpenZeppelin's `log2`: why its comparisons and its table give `⌊log₂ a⌋` for every word, on natural numbers |
 | `Ratsol/Math/Signed.lean`, `Ratsol/Yul/CheckedSigned.lean` | The integer a word stands for in two's complement, with what the signed operations do to it; and what a call of the functions `solc` compiles checked `x * y`, `x / y` (on `int256` and `int24`) and `x % y` (on `int256`) to does |
 | `Ratsol/Layout/Mapping.lean` | `mappingSlot p k`, the slot of `m[k]` for a mapping at slot `p`, and `MappingSlotsInjective`, the collision freedom of keccak256 that proofs about mappings take as a hypothesis (see "Assumption: keccak256" below), and what it gives for address keys: different addresses have different slots (`addr_ne`), none of them a static slot (`ne_static`) |
 | `Ratsol/Layout/Packed.lean` | Packed storage: `Field`, a state variable's slot, byte offset and size as `solc`'s `storageLayout` gives them; `bits` and `setBits`, which read and write a range of bits of a slot word; reading a field after writing it gives the value written (`get_set_self`), and writing a field leaves every field of the slot that does not overlap it (`get_set_of_disjoint`) |
@@ -98,12 +99,13 @@ A result counts as `PROVED` only if the theorem depends on Lean's standard axiom
 | `Ratsol/Yul/CodeCopy.lean` | Memory lemmas for creation code: bytes copied from the code past the end of memory (`write_slice_past_end`) are the part of the creation bytecode or of the arguments they come from, reads inside or after a prefix of memory read the prefix or the rest, and `mstore` into memory split into words |
 | `Ratsol/Yul/DeployExec.lean` | `deploy_exec [extra lemmas]`: `yul_exec` that also unfolds `datasize`, `dataoffset` and the copies from the code's bytes |
 | `Ratsol/Tactic/KernelRfl.lean` | `kernel_rfl`: an equality checked by the kernel alone, for claims such as "the parser reads this text as this contract" |
-| `Ratsol/VC/Omega.lean` | `vc_omega`: `omega` with the bounds of the words (`< 2^256`), addresses (`< 2^160`), storage slots and other `Fin n` values in the goal and the hypotheses, with a normal form and simple bounds for products, quotients and remainders of variables, and with the squares around a root `Nat.sqrt a`; also as the discharger of a `simp` rewrite; `proveByOmega?` for simprocs. A building block of `vc_meets` |
+| `Ratsol/VC/Omega.lean` | `vc_omega`: `omega` with the bounds of the words (`< 2^256`), addresses (`< 2^160`), storage slots and other `Fin n` values in the goal and the hypotheses, with a normal form and simple bounds for products, quotients and remainders of variables, with the squares around a root `Nat.sqrt a`, and with the powers of two around a logarithm `Nat.log2 a`; also as the discharger of a `simp` rewrite; `proveByOmega?` for simprocs. A building block of `vc_meets` |
 | `Ratsol/VC/Bitwise.lean` | `andMask` and `orSep`, simprocs that turn `solc`'s packed-storage masks into arithmetic `omega` reads: `x &&& mask` (mask on either side) for a run of ones or a hole as `/`, `%`, `*`, `+`, and `a ||| b` as `a + b` when their bits are apart. They run only when named in `simp only [...]` |
 | `Ratsol/VC/Code.lean` | `add_code_eqns`: the equations `c.dispatcher = …` and `c.functions = …` for each contract constant in the goal, as hypotheses, so `simp` reads the code where the interpreter needs it and the contract stays folded elsewhere; `clear_code_eqns` |
 | `Ratsol/VC/Library.lean` | Calls of library functions with a proved definition: `provedByTable`, by which the kernel checks that a contract's function table holds the definition, and `rewriteCall`, which replaces a call by its result |
 | `Ratsol/VC/MulDiv.lean`, `Ratsol/VC/Sqrt.lean` | `mulDivFacts` and `sqrtFacts`: which functions of a contract have the definition of `mulDiv` or `sqrt` that is proved; `mulDivCall` and `sqrtCall`, the simprocs of `vc_simp` that replace a call of one by its result |
 | `Ratsol/VC/Division.lean` | `truncDiv` and `truncMod`, simprocs that write a specification's `/` and `%`, which round toward zero, with Lean's: unchanged for a dividend that cannot be negative, by its sign otherwise |
+| `Ratsol/VC/Log2.lean` | The rewrites of `vc_simp` that turn the words OpenZeppelin's `log2` computes into the logarithm, whether `solc` keeps the function or writes it into the caller |
 | `Ratsol/VC/Step.lean` | `vc_simp`: one step of symbolic execution (`yul_exec` with the mapping lemmas) that stops at an `if` on the execution whose condition it cannot decide (`stopIte`, `pushMatch`), with storage reads as `slotWord`, masks as arithmetic, `solc`'s address cleaning (`% 2^160`) dropped when the value is an address, a word returned at `128` or at the free memory pointer as the word itself, the revert data of `solc`'s `Panic` and `Error` as bytes, an address read from a slot (`AccountAddress.ofUInt256`) as the word's low 160 bits, `solc`'s check that a `bool` argument is clean as a condition on the argument (`eq_ite`), and its overflow check of a product as whether the product fits in a word (`checked_mul`). It keeps a proof step for every rewrite by an `rfl` lemma (`implicitDefEqProofs := false`) and reduces a `match` by the matcher's equations rather than by evaluation (`matchEqn`, with `iota` off): without these, the kernel check of the proof can run out of memory (see the module docstring) |
 | `Ratsol/VC/Memory.lean` | The memory lemmas `vc_simp` uses: memory as three words after the free memory pointer and a slot computation, `mload(64)` read from them, and the return of a word written past them; `vc_mem_disch`, which computes the active words for their side conditions |
 | `Ratsol/VC/Revert.lean` | The revert data of `solc`'s `Panic(code)` and `Error("message")` (`panic_H_return`, `error_H_return`) restated for `vc_simp`, with each offset and the shifted selector as a variable and an equation as a side condition, since `vc_simp` has made them literals by then |
@@ -173,6 +175,8 @@ A result counts as `PROVED` only if the theorem depends on Lean's standard axiom
 | `test/RatsolTest/MulDiv/VC.lean` | Contracts that call `mulDiv`, rounded down, rounded up and with storage around the call, proved by `vc_meets` against specifications that say `x * y / d`; a specification that rounds the other way is not proved |
 | `test/RatsolTest/Sqrt/Code.lean` | The contracts that use `sqrt` (their sources and snapshots are next to it), the kernel's check that they hold the definition `call_sqrt` covers, and the interpreter's result on squares, their neighbours and the largest word |
 | `test/RatsolTest/Sqrt/VC.lean` | Contracts that call `sqrt`, rounded down, rounded up and on a checked product with storage around the call, proved by `vc_meets` against specifications that give the squares around the result; specifications that are off are not proved |
+| `test/RatsolTest/Log2/Code.lean` | The contracts that use `log2` (their sources and snapshots are next to it), and the interpreter's result at every power of two and its neighbours |
+| `test/RatsolTest/Log2/VC.lean` | Contracts that use `log2`, rounded down, rounded up and stored after a checked sum, proved by `vc_meets` against specifications that give the powers of two around the result; specifications that are off are not proved |
 | `test/RatsolTest/SignedOps/Code.lean` | A contract with signed products, quotients and remainders (its source and snapshot are next to it), whose function table the kernel compares with the definitions the theorems are about |
 | `test/RatsolTest/*/Spec.lean` | Each example's specification (a snapshot, `<Example>.spec`), its translation checked by the kernel against statements written out in the file, and the proof that each mutant does not meet it (the proof that the contract does is in `VC.lean`) (see "Specifications") |
 | `test/RatsolTest/Spec/` | Tests of the specification language, from SHA-256 to translation, and `lake exe specCheck` (`Main.lean`); `deployment` run on three examples' snapshots, and `DeploymentEstablishes` proved or refuted for small creation codes |
@@ -181,8 +185,8 @@ A result counts as `PROVED` only if the theorem depends on Lean's standard axiom
 | `test/RatsolTest/Diff/` | The EVMYulLean side of the differential test: Yul programs with their source text (`<yul ... >`), and `lake exe yulDiff` |
 | `difftest/` | The EVM side of the differential test (see below) |
 | `test/RatsolTest/Parser/` | Tests of each stage of the parser, and the check that it agrees with EVMYulLean's notation on the 49 differential test programs |
-| `scripts/check_yul.py` | Checks that the examples' snapshots of `solc`'s output (`test/RatsolTest/*/*.yul`, except `MulDiv/`, `Sqrt/` and `SignedOps/`) are current, byte for byte, against `forge inspect` in `ratsol-examples`; `--update` rewrites them |
-| `scripts/check_openzeppelin_yul.py` | The same for the snapshots in `test/RatsolTest/MulDiv/` and `test/RatsolTest/Sqrt/`, compiled by `solc` with a checkout of OpenZeppelin Contracts 5.7.0 |
+| `scripts/check_yul.py` | Checks that the examples' snapshots of `solc`'s output (`test/RatsolTest/*/*.yul`, except `MulDiv/`, `Sqrt/`, `Log2/` and `SignedOps/`) are current, byte for byte, against `forge inspect` in `ratsol-examples`; `--update` rewrites them |
+| `scripts/check_openzeppelin_yul.py` | The same for the snapshots in `test/RatsolTest/MulDiv/`, `test/RatsolTest/Sqrt/` and `test/RatsolTest/Log2/`, compiled by `solc` with a checkout of OpenZeppelin Contracts 5.7.0 |
 | `scripts/check_signed_yul.py` | The same for the snapshot in `test/RatsolTest/SignedOps/`, compiled by `solc` alone |
 | `scripts/check_specs.py` | Checks that the specification snapshots (`test/RatsolTest/*/*.spec`) are the files in `ratsol-examples/spec/`, byte for byte, and that the hash Lean computes for each is the SHA-256 that Python computes; `--update` rewrites them |
 | `scripts/check_solc_json.py` | The same for the snapshots of `solc`'s standard JSON output (`test/RatsolTest/*/*.json`: AST, `storageLayout`, `methodIdentifiers`, creation and runtime bytecode), compiled with the input `forge inspect ... standardJson` gives; it also checks that the `irOptimized` of the same compilation is the Yul snapshot, byte for byte |
@@ -351,6 +355,25 @@ function root(uint256 a) returns (uint256) {
 
 This also covers `Rounding.Ceil`, and roots of a checked product such as `Math.sqrt(x * y)`, the first liquidity of a constant product pool (`SqrtPool`). A condition that needs the root itself, such as `supply + √(x * y)` not fitting in a word, cannot be written in a `reverts_if`.
 
+### `log2`: a logarithm by binary search
+
+OpenZeppelin's `Math.log2(a)` finds `⌊log₂ a⌋` bit by bit, with six comparisons and a table for the last two bits, and has no branch. The logarithm of 0 is 0. `solc` writes it into the caller when it is used once and keeps the function `fun_log2` otherwise, so there is no function definition to rely on, as there is for `sqrt`. None is needed: `Ratsol/VC/Log2.lean` has one rewrite for each word on the way, which holds whatever code computes that word, and `vc_meets` arrives at the logarithm in both forms.
+
+The specification language has no logarithm. A specification says which powers of two the argument lies between, and what happens at 0:
+
+```
+function log(uint256 a) returns (uint256) {
+  reverts_if msg.value != 0;
+  ensures a == 0 ==> result == 0;
+  ensures a > 0 ==> 2 ** result <= a;
+  ensures a < 2 ** (result + 1);
+}
+```
+
+This also covers `Rounding.Ceil`. `Math.log10` and `Math.log256` are not covered.
+
+What the arithmetic of `vc_meets` knows of a power `b ** x` with a variable exponent is little: that it is positive for a positive `b`, that `2 ** x` fits in a word exactly when `x` is below 256, and, for a number `b`, how `b ** (x + 1)` and `b ** (x - 1)` relate to `b ** x`. The search for a counterexample gives the solver powers of a power of two only; one that depends on another power, such as `10 ** decimals`, may not be found.
+
 ### Assumption: keccak256
 
 The semantics computes keccak256 with a C function that is opaque to the Lean kernel, so a proof knows nothing about its values. Proofs that need different keys to have different slots state what they assume as an explicit hypothesis, `MappingSlotsInjective n` (`Ratsol/Layout/Mapping.lean`): for address keys and mappings at slots below `n`, different (slot, key) pairs give different slots, and none of them is below `n`. No axiom is added, so the axiom policy is unchanged, and every theorem that relies on the assumption says so in its statement.
@@ -384,16 +407,18 @@ Expressions are made of `msg.sender`, `msg.value`, the parameters, the state var
 variable is read as its own field), `m[k]` for a mapping from `address` to `uint256`, `old(e)` (the
 value of `e` before the call, in `ensures`), `result` (the single return value), `forall (T x) e`
 (over the values of `uintN`, `address` or `bool`; its body extends as far right as possible),
-`type(uintN).max`, `true`, `false`, `+ - * / %`, `< <= > >= == !=`, `&& || ! ==>` and `c ? a : b`.
+`type(uintN).max`, `true`, `false`, `+ - * / % **`, `< <= > >= == !=`, `&& || ! ==>` and `c ? a : b`.
 Arithmetic is on mathematical integers, so `a + b` does not wrap: `balances[msg.sender] + msg.value
 > type(uint256).max` says that the sum overflows. `/` and `%` are Solidity's, also for a negative
 number, such as `a - b` can be: the quotient is rounded toward zero (`-7 / 2` is `-3`) and the
 remainder has the sign of the dividend (`-7 % 2` is `-1`). But an expression never reverts: `a / 0`
 is 0 and `a % 0` is `a`, so a function that reverts on a zero divisor needs a `reverts_if` for it.
-A `bool` is true when it is not 0. Not in v0: revert data, events, several return values,
-other mappings and calls. A specification names its contract (`spec Owner`) and specifies every
-function the contract's dispatcher selects, public getters included, exactly once; anything else is
-an error, so an empty specification is not met by every contract.
+`a ** b` is a power, which binds tighter than `*` and associates to the right, as in Solidity; a
+negative exponent, which Solidity does not allow, gives 1. A `bool` is true when it is not 0. Not in
+v0: revert data, events, several return values, other mappings and calls. A specification names its
+contract (`spec Owner`) and specifies every function the contract's dispatcher selects, public
+getters included, exactly once; anything else is an error, so an empty specification is not met by
+every contract.
 
 **Invariants and ghost variables.** `invariant e;`, next to the functions, states a property of the
 storage that every call must keep. `sum(m)` is the sum of a mapping's values over every address,
@@ -571,7 +596,7 @@ theorem ownerCode_read : readRuntime ownerYul = .ok ownerCode := by kernel_rfl
 
 The theorem is checked by the kernel evaluating the parser on the snapshot, so neither the `yul_runtime%` elaborator nor compiled code is trusted for it. Kernel time grows faster than the text: 1–2 s for each example (2–4 KB), 5 s for a 10 KB `irOptimized` output, and 66 s for a 35 KB unoptimized output with 110 functions. What stays trusted is the parser and the lowering themselves, as definitions. They are cross-checked in two ways: the round trip above covers the parser, and the lowering is compared with EVMYulLean's notation, an independent translation from text to AST, on the six example contracts (their old hand-pasted code, removed now, was equal to the parser's result) and on all 49 differential test programs, which cover loops, `break`, `continue`, `leave` and functions with several return values (`test/RatsolTest/Parser/DiffPrograms.lean`).
 
-Snapshots (`test/RatsolTest/*/*.yul`) are compared with `solc`'s current output by `scripts/check_yul.py` (those in `MulDiv/` and `Sqrt/` by `scripts/check_openzeppelin_yul.py`, and in `SignedOps/` by `scripts/check_signed_yul.py`), which are not part of `lake build`. Lake does not see files read with `include_str`, so `lakefile.lean` declares the snapshots as an input of the test library: changing one rebuilds the tests.
+Snapshots (`test/RatsolTest/*/*.yul`) are compared with `solc`'s current output by `scripts/check_yul.py` (those in `MulDiv/`, `Sqrt/` and `Log2/` by `scripts/check_openzeppelin_yul.py`, and in `SignedOps/` by `scripts/check_signed_yul.py`), which are not part of `lake build`. Lake does not see files read with `include_str`, so `lakefile.lean` declares the snapshots as an input of the test library: changing one rebuilds the tests.
 
 ## Creation code and deployment
 
