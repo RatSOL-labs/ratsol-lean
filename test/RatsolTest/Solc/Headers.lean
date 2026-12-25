@@ -1,0 +1,74 @@
+import Ratsol.Solc.Headers
+import Ratsol.Spec.Resolve
+import Lean.Data.Json.Elab
+
+/-!
+# Function headers from `solc`'s output
+
+The skeletons of the six examples, from the snapshots of `solc`'s output, check against the
+contracts' interfaces; and the parts of a header the examples do not have.
+-/
+
+namespace RatsolTest.Solc.Headers
+
+open Lean (Json)
+open Ratsol.Abi Ratsol.Solc Ratsol.Spec
+
+/-- The skeleton of contract `name`, the only one with that name in `text`, checked against its
+    interface; the signatures it specifies, in order. -/
+def specified (text name : String) : Except String (List String) := do
+  let out ← Json.parse text
+  let some (source, _) := (← contractNames out).find? (·.2 == name) | throw s!"no contract {name}"
+  let c ← readContract out source name
+  -- the selectors do not matter here, and computing them needs the native keccak256
+  let iface : Interface := ⟨name, c.decls.vars, (c.decls.functions.map (·.signature)).zipIdx⟩
+  let headers ← readHeaders out source name
+  let checked ← checkText iface (skeleton source name (iface.vars.map (·.name)) headers)
+  return checked.functions.map fun f => signature f.name (f.params.map (·.type))
+
+def specifies (text name : String) (sigs : List String) : Bool :=
+  match specified text name with
+  | .ok s => s == sigs
+  | .error _ => false
+
+-- functions first, then getters
+#guard specifies (include_str "../Owner/Owner.json") "Owner" ["setOwner(address)", "owner()"]
+#guard specifies (include_str "../Vault/Vault.json") "Vault"
+  ["deposit()", "withdraw(uint256)", "balances(address)"]
+#guard specifies (include_str "../Tally/Tally.json") "Tally"
+  ["add(uint256)", "counts(address)", "total()", "cap()"]
+#guard specifies (include_str "../Token/Token.json") "Token"
+  ["transfer(address,uint256)", "balanceOf(address)", "totalSupply()"]
+#guard specifies (include_str "../Range/Range.json") "Range"
+  ["include(uint128)", "setFrozen(bool)", "low()", "high()", "keeper()", "frozen()"]
+-- `receive` and `fallback` have no selector
+#guard specifies (include_str "../Receiver/Receiver.json") "Receiver"
+  ["received()", "fallbackCalls()"]
+
+/-- An elementary type name, as in the AST. -/
+def elementary (t : String) : Json :=
+  json% {nodeType: "ElementaryTypeName", typeDescriptions: {typeString: $t}}
+
+/-- A mapping type name, with the name of its key (`""` if it has none). -/
+def mapping (keyName : String) (key value : Json) : Json :=
+  json% {nodeType: "Mapping", keyName: $keyName, keyType: $key, valueType: $value}
+
+/-- A nested mapping's getter takes each key in turn, with its name if it has one. -/
+def allowance : Json := json% {nodeType: "VariableDeclaration", name: "allowance",
+  visibility: "public",
+  typeName: $(mapping "owner" (elementary "address")
+    (mapping "" (elementary "address") (elementary "uint256")))}
+
+#guard (Headers.getter? allowance).toOption ==
+  some (some ⟨"allowance", [(.address, "owner"), (.address, "")], .one (.uint 256)⟩)
+
+def returnParameter (t : String) : Json := json% {typeDescriptions: {typeString: $t}}
+
+#guard (Headers.returned []).toOption == some .nothing
+#guard (Headers.returned [returnParameter "bool"]).toOption == some (.one .bool)
+#guard (Headers.returned [returnParameter "string memory"]).toOption ==
+  some (.other ["string memory"])
+#guard (Headers.returned [returnParameter "uint256", returnParameter "bool"]).toOption ==
+  some (.other ["uint256", "bool"])
+
+end RatsolTest.Solc.Headers
