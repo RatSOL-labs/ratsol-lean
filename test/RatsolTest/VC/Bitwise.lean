@@ -113,6 +113,18 @@ example (w h : Nat) :
   simp only [Nat.reducePow, andMask, orSep, Nat.div_one, Nat.mul_one]
   vc_omega
 
+-- fields written between others: one byte at bit 24, five at bit 32 and one at bit 232 of a word that
+-- keeps the rest, in the order in which `solc` puts them together
+example (w x y z : Nat) (hw : w < 2 ^ 256) (hx : x < 2 ^ 40) (hy : y < 2 ^ 8) (hz : z < 2 ^ 8) :
+    let r := y * 2 ^ 24 |||
+      ((w &&& (2 ^ 256 - 1) - (2 ^ 8 - 1) * 2 ^ 232 - (2 ^ 48 - 1) * 2 ^ 24) ||| x * 2 ^ 32) |||
+      z * 2 ^ 232
+    r / 2 ^ 24 % 2 ^ 8 = y ∧ r / 2 ^ 32 % 2 ^ 40 = x ∧ r / 2 ^ 232 % 2 ^ 8 = z ∧
+      r % 2 ^ 24 = w % 2 ^ 24 ∧ r / 2 ^ 72 % 2 ^ 160 = w / 2 ^ 72 % 2 ^ 160 ∧
+      r / 2 ^ 240 = w / 2 ^ 240 := by
+  simp only [Nat.reducePow, Nat.reduceMul, Nat.reduceSub, andMask, orSep]
+  vc_omega
+
 -- bits that may overlap: left as it is
 example (x y : Nat) (h : x ||| y = 1) : x ||| y = 1 := by
   fail_if_success simp only [orSep] at h

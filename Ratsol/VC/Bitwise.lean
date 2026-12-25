@@ -15,8 +15,9 @@ them into `/`, `%`, `*` and `+`:
   lowest run and the rest (lemma `and_split`).
 * `orSep`: `a ||| b` as `a + b` when the bits of `a` are all at or above some bit `p` and `b < 2 ^ p`
   (lemma `or_sep`), and `(h + l) ||| b` as `h + (l ||| b)` when `h` is above `p` and both `l` and
-  `b` are below (lemma `or_add_left`), with the operands in either order. The side conditions are proved by `vc_omega`, trying the
-  powers of two that appear in the term.
+  `b` are below (lemma `or_add_left`), with the operands in either order. A sum of several fields is
+  cut into `h + l` at each of its `+` in turn (`cuts`), so `b` can lie between any two of them. The
+  side conditions are proved by `vc_omega`, trying the powers of two that appear in the term.
 
 Both are simprocs that only run when named (`simp only [andMask, orSep, ...]`): `orSep` calls
 `omega` and should not run in every `simp`.
@@ -143,6 +144,24 @@ partial def powLits (e : Expr) (acc : Array Nat := #[]) : MetaM (Array Nat) := d
   | .app f a => do let acc ← powLits f acc; powLits a acc
   | _ => return acc
 
+/-- The ways to write the sum `x` as `h + l` without changing the order of its terms, as `h`, `l` and
+    a proof of `x = h + l`; the outermost `+` comes first. -/
+partial def cuts (x : Expr) : MetaM (Array (Expr × Expr × Expr)) := do
+  let_expr HAdd.hAdd _ _ _ _ a b := x | return #[]
+  let mut out := #[(a, b, ← mkEqRefl x)]
+  for (h, m, pf) in ← cuts a do
+    -- `x = (h + m) + b = h + (m + b)`
+    let pf ← mkEqTrans (← mkCongrArg (← withLocalDeclD `a (mkConst ``Nat) fun a => do
+      mkLambdaFVars #[a] (← mkAppM ``HAdd.hAdd #[a, b])) pf) (mkApp3 (mkConst ``Nat.add_assoc) h m b)
+    out := out.push (h, ← mkAppM ``HAdd.hAdd #[m, b], pf)
+  for (m, l, pf) in ← cuts b do
+    -- `x = a + (m + l) = (a + m) + l`
+    let pf ← mkEqTrans (← mkCongrArg (← withLocalDeclD `b (mkConst ``Nat) fun b => do
+      mkLambdaFVars #[b] (← mkAppM ``HAdd.hAdd #[a, b])) pf)
+      (← mkEqSymm (mkApp3 (mkConst ``Nat.add_assoc) a m l))
+    out := out.push (← mkAppM ``HAdd.hAdd #[a, m], l, pf)
+  return out
+
 /-- `a ||| b` as `a + b` when their bits are apart, or `(h + l) ||| b` as `h + (l ||| b)`. -/
 simproc_decl orSep ((_ : Nat) ||| _) := fun e => do
   let_expr HOr.hOr _ _ _ _ a b := e | return .continue
@@ -158,14 +177,19 @@ simproc_decl orSep ((_ : Nat) ||| _) := fun e => do
       return .visit { expr := ← mkAppM ``HAdd.hAdd #[x, y], proof? := some pf }
   -- `(h + l) ||| y` with `h` above bit `p` and `l`, `y` below it, in either order
   for (x, y, swap) in [(a, b, false), (b, a, true)] do
-    let_expr HAdd.hAdd _ _ _ _ h l := x | continue
-    for p in ps do
-      let some hh ← proveByOmega? (← mkEq (← mkAppM ``HMod.hMod #[h, pow2 p]) (mkNatLit 0)) | continue
-      let some hl ← proveByOmega? (← mkAppM ``LT.lt #[l, pow2 p]) | continue
-      let some hy ← proveByOmega? (← mkAppM ``LT.lt #[y, pow2 p]) | continue
-      let pf := mkApp7 (mkConst ``or_add_left) h l y (mkNatLit p) hh hl hy
-      let pf ← if swap then mkEqTrans (← mkAppM ``Nat.or_comm #[a, b]) pf else pure pf
-      return .visit { expr := ← mkAppM ``HAdd.hAdd #[h, ← mkAppM ``HOr.hOr #[l, y]], proof? := some pf }
+    for (h, l, hx) in ← cuts x do
+      for p in ps do
+        let some hh ← proveByOmega? (← mkEq (← mkAppM ``HMod.hMod #[h, pow2 p]) (mkNatLit 0))
+          | continue
+        let some hl ← proveByOmega? (← mkAppM ``LT.lt #[l, pow2 p]) | continue
+        let some hy ← proveByOmega? (← mkAppM ``LT.lt #[y, pow2 p]) | continue
+        let rhs ← mkAppM ``HAdd.hAdd #[h, ← mkAppM ``HOr.hOr #[l, y]]
+        let or ← withLocalDeclD `x (mkConst ``Nat) fun x => do
+          mkLambdaFVars #[x] (← mkAppM ``HOr.hOr #[x, y])
+        let pf ← mkEqTrans (← mkCongrArg or hx)
+          (mkApp7 (mkConst ``or_add_left) h l y (mkNatLit p) hh hl hy)
+        let pf ← if swap then mkEqTrans (← mkAppM ``Nat.or_comm #[a, b]) pf else pure pf
+        return .visit { expr := rhs, proof? := some pf }
   return .continue
 
 end Ratsol.VC
