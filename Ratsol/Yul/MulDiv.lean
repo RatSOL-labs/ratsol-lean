@@ -230,6 +230,48 @@ theorem shiftedWord_ofNat {k m : Nat} (hx : x < 2 ^ 256) (hy : y < 2 ^ 256) (hk 
     Nat.mod_eq_of_lt (Nat.lt_of_le_of_lt (Nat.div_le_self _ _) hl), shift_in hk hl, hp, ← hq,
     Nat.mul_div_cancel_left _ (Nat.two_pow_pos k)]
 
+/-- `shiftedWord` as `solc` writes it when the divisor is a constant: with shifts by constants. -/
+theorem shiftsWord_ofNat {k m : Nat} (hx : x < 2 ^ 256) (hy : y < 2 ^ 256) (hk0 : 0 < k)
+    (hk : k < 256) (hd : 2 ^ k * (2 * m + 1) < 2 ^ 256)
+    (hfit : x * y / 2 ^ 256 < 2 ^ k * (2 * m + 1)) :
+    ((((UInt256.ofNat x).mul (.ofNat y)).sub
+        ((UInt256.ofNat x).mulMod (.ofNat y) (.ofNat (2 ^ k * (2 * m + 1))))).shiftRight (.ofNat k)).lor
+      (((highWord (.ofNat x) (.ofNat y)).sub
+        (((UInt256.ofNat x).mulMod (.ofNat y) (.ofNat (2 ^ k * (2 * m + 1)))).gt
+          ((UInt256.ofNat x).mul (.ofNat y)))).shiftLeft (.ofNat (256 - k)))
+      = .ofNat (x * y / (2 ^ k * (2 * m + 1)) * (2 * m + 1) % 2 ^ 256) := by
+  have hk' : 2 ^ k < 2 ^ 256 := Nat.pow_lt_pow_right (by decide) hk
+  have hk'' : 2 ^ (256 - k) < 2 ^ 256 := Nat.pow_lt_pow_right (by decide) (by omega)
+  rw [← shiftedWord_ofNat hx hy hk hd hfit, shiftedWord, twosWord_ofNat hd]
+  congr 1
+  · obtain ⟨a, ha, h⟩ := UInt256.exists_ofNat (((UInt256.ofNat x).mul (.ofNat y)).sub
+      ((UInt256.ofNat x).mulMod (.ofNat y) (.ofNat (2 ^ k * (2 * m + 1)))))
+    rw [h, UInt256.shiftRight_ofNat, UInt256.div_ofNat, Nat.mod_eq_of_lt hk',
+      Nat.mod_eq_of_lt (Nat.lt_trans hk (by decide)), ite_eq_right (by omega),
+      Nat.shiftRight_eq_div_pow]
+  · obtain ⟨a, ha, h⟩ := UInt256.exists_ofNat ((highWord (.ofNat x) (.ofNat y)).sub
+      (((UInt256.ofNat x).mulMod (.ofNat y) (.ofNat (2 ^ k * (2 * m + 1)))).gt
+        ((UInt256.ofNat x).mul (.ofNat y))))
+    rw [h, UInt256.sub_ofNat, UInt256.div_ofNat, UInt256.add_ofNat, Nat.mod_mod, Nat.zero_mod,
+      Nat.zero_add, Nat.mod_eq_of_lt hk',
+      Nat.mod_eq_of_lt (Nat.sub_lt (Nat.two_pow_pos 256) (Nat.two_pow_pos k)),
+      flip_twos hk, UInt256.mul_ofNat,
+      UInt256.shiftLeft_ofNat, Nat.mod_eq_of_lt (Nat.lt_of_le_of_lt (Nat.sub_le 256 k) (by decide)),
+      ite_eq_right (by omega), Nat.shiftLeft_eq, Nat.mod_mul_mod, Nat.mod_eq_of_lt hk'']
+
+/-- `x * y` minus the remainder by an odd `d`, modulo `2 ^ 256`: a multiple of `d`. -/
+theorem exactWord_ofNat (hx : x < 2 ^ 256) (hy : y < 2 ^ 256) (hd0 : 0 < d) (hd : d < 2 ^ 256) :
+    ((UInt256.ofNat x).mul (.ofNat y)).sub ((UInt256.ofNat x).mulMod (.ofNat y) (.ofNat d))
+      = .ofNat (x * y / d * d % 2 ^ 256) := by
+  have h := Nat.div_add_mod (x * y) d
+  have hr := Nat.mod_lt (x * y) hd0
+  rw [Nat.mul_comm] at h
+  simp only [UInt256.mul_ofNat, UInt256.mulMod_ofNat, Nat.mod_eq_of_lt hx, Nat.mod_eq_of_lt hy,
+    Nat.mod_eq_of_lt hd, Nat.ne_of_gt hd0, ite_false, UInt256.sub_ofNat, UInt256.ofNat_eq_ofNat]
+  generalize x * y / d * d = q at *
+  generalize x * y % d = m at *
+  omega
+
 /-- The word the 512-bit path returns is the quotient, when it fits. -/
 theorem quotientWord_ofNat (hx : x < 2 ^ 256) (hy : y < 2 ^ 256) (hd : d < 2 ^ 256)
     (hfit : x * y / 2 ^ 256 < d) :
