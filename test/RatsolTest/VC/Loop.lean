@@ -131,6 +131,26 @@ example (x : Nat) :
       = (EvmYul.UInt256.ofNat res).toByteArray := by
   vc_leaf
 
+-- a returned `bytes4`: the four bytes at the high end of the word, with zeros after them
+example (w : Nat) :
+    ∃ res, res < 2 ^ 32 ∧ (EvmYul.UInt256.ofNat (w % 2 ^ 32 * 2 ^ 224)).toByteArray
+      = (EvmYul.UInt256.ofNat (2 ^ 224 * res)).toByteArray ∧ (res : Int) = (w : Int) % 2 ^ 32 := by
+  vc_leaf
+
+example (w : Nat) :
+    ∃ res, res < 2 ^ 32 ∧ (EvmYul.UInt256.ofNat (w % 2 ^ 32 * 2 ^ 224)).toByteArray
+      = (EvmYul.UInt256.ofNat (2 ^ 224 * res)).toByteArray := by
+  vc_leaf
+
+-- not when the bytes after the four can be other than 0
+set_option linter.unusedTactic false in
+example : True := by
+  leaves_goal (∀ w : Nat, ∃ res, res < 2 ^ 32 ∧ (EvmYul.UInt256.ofNat w).toByteArray
+      = (EvmYul.UInt256.ofNat (2 ^ 224 * res)).toByteArray) by
+    intro w
+    first | vc_leaf | skip
+  trivial
+
 -- a returned bool: the word is 0, and the statement says that it is 0 exactly when the stored byte
 -- is (`¬0 = 0 ↔ …` becomes `¬True ↔ …` on the way)
 example (w : Nat) (hw : w / 1461501637330902918203684832716283019655932542976 % 256 = 0) :

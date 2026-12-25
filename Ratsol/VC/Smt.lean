@@ -44,7 +44,8 @@ What it knows:
 - the ghost variables' values before the call, which a model gives;
 - in the conclusion, `∀ x, P x`: a model gives a value to `x` for which `P x` fails, a witness;
   and the returned word `∃ res < B, v.toByteArray = (UInt256.ofNat res).toByteArray ∧ Q res`
-  (without `∧ Q res` for a function with no `ensures`), whose only candidate is `v`.
+  (without `∧ Q res` for a function with no `ensures`), whose only candidate is `v`, or `v / K` for
+  the word `K * res` of a `bytesN`.
 -/
 
 namespace Ratsol.VC.Smt
@@ -546,20 +547,25 @@ def witnessConst (x : Expr) : M Unit := do
   let c ← valueE x
   modify fun s => { s with witnesses := s.witnesses.push c }
 
-/-- The parts `B`, `v` and `Q x` of the returned word of a statement,
-    `∃ res, res < B ∧ v.toByteArray = (UInt256.ofNat res).toByteArray ∧ Q res`, for the variable
-    `x`; `Q x` is `True` for a function with no `ensures`, where `∧ Q res` is gone. -/
-def returnedWord? (body : Expr) (x : Expr) : MetaM (Option (Expr × Expr × Expr)) := do
+/-- The parts `B`, `K`, `v` and `Q x` of the returned word of a statement, `∃ res, res < B ∧
+    v.toByteArray = (UInt256.ofNat (K * res)).toByteArray ∧ Q res`, for the variable `x` and a
+    literal `K`, 1 if the word is `res` itself; `Q x` is `True` for a function with no `ensures`,
+    where `∧ Q res` is gone. -/
+def returnedWord? (body : Expr) (x : Expr) : MetaM (Option (Expr × Nat × Expr × Expr)) := do
   let body := body.instantiate1 x
   let isX (e : Expr) : Bool := e.consumeMData == x
-  -- `(UInt256.ofNat x).toByteArray`
-  let isBytesOfX (e : Expr) : Bool :=
+  -- the `K` of `(UInt256.ofNat (K * x)).toByteArray`
+  let scaleOfX? (e : Expr) : MetaM (Option Nat) := do
     match e.consumeMData.getAppFnArgs with
     | (``EvmYul.UInt256.toByteArray, #[w]) =>
       match w.consumeMData.getAppFnArgs with
-      | (``EvmYul.UInt256.ofNat, #[y]) => isX y
-      | _ => false
-    | _ => false
+      | (``EvmYul.UInt256.ofNat, #[y]) =>
+        if isX y then return some 1
+        match y.consumeMData.getAppFnArgs with
+        | (``HMul.hMul, #[_, _, _, _, k, y]) => if isX y then natLit? k else return none
+        | _ => return none
+      | _ => return none
+    | _ => return none
   match body.consumeMData.getAppFnArgs with
   | (``And, #[lt, rest]) =>
     let (eq, q) := match rest.consumeMData.getAppFnArgs with
@@ -572,8 +578,10 @@ def returnedWord? (body : Expr) (x : Expr) : MetaM (Option (Expr × Expr × Expr
       | (``Eq, #[_, lhs, rhs]) =>
         match lhs.consumeMData.getAppFnArgs with
         | (``EvmYul.UInt256.toByteArray, #[v]) =>
-          if isBytesOfX rhs && !v.containsFVar x.fvarId! then return some (bound, v, q)
-          else return none
+          match ← scaleOfX? rhs with
+          | some k =>
+            if k = 0 || v.containsFVar x.fvarId! then return none else return some (bound, k, v, q)
+          | none => return none
         | _ => return none
       | _ => return none
     | _ => return none
@@ -609,11 +617,15 @@ partial def conclusionE (e : Expr) (pos : Bool) : M String := do
       else if pos then
         withLocalDecl n bi t fun x => do
           match ← returnedWord? body x with
-          | some (bound, v, q) =>
-            let r := mkApp (mkConst ``EvmYul.UInt256.toNat) v
+          | some (bound, k, v, q) =>
+            let word := mkApp (mkConst ``EvmYul.UInt256.toNat) v
+            let r ← if k = 1 then pure word else mkAppM ``HDiv.hDiv #[word, mkNatLit k]
             let q := (q.abstract #[x]).instantiate1 r
             let bound := (bound.abstract #[x]).instantiate1 r
-            return s!"(and (< {← wordE v} {← natE bound}) {← conclusionE q pos})"
+            let fits := s!"(< {← natE r} {← natE bound})"
+            let fits ← if k = 1 then pure fits
+              else pure s!"(= (mod {← natE word} {k}) 0) {fits}"
+            return s!"(and {fits} {← conclusionE q pos})"
           | none => atom e "Bool"
       else atom e "Bool"
     | _ => propE e
