@@ -56,6 +56,49 @@ def solcObjects (yul : String) (creation runtime : ByteArray) : Except String (L
   let o ← readObject yul
   creationObjects o.name (← o.deployed).name creation runtime
 
+/-- The names of the creation object and of the runtime object in `solc`'s `irOptimized` output. -/
+def objectNames (yul : String) : Except String (String × String) := do
+  let o ← readObject yul
+  return (o.name, (← o.deployed).name)
+
+/-- `creationObjects` from its parts: the words of the two names, the sizes of the bytecode, and
+    the runtime bytecode as the bytes of the creation bytecode from `offset` on. -/
+theorem creationObjects_eq {creationName runtimeName : String} {creation runtime : ByteArray}
+    {creationWord runtimeWord : UInt256} {size offset runtimeSize : Nat}
+    (hcreation : nameWord creationName = .ok creationWord)
+    (hruntime : nameWord runtimeName = .ok runtimeWord)
+    (hsize : creation.size = size) (hruntimeSize : runtime.size = runtimeSize)
+    (hoffset : offset + runtimeSize = size) (hextract : creation.extract offset size = runtime) :
+    creationObjects creationName runtimeName creation runtime
+      = .ok [⟨creationWord, .ofNat 0, .ofNat size⟩,
+          ⟨runtimeWord, .ofNat offset, .ofNat runtimeSize⟩] := by
+  have hsub : size - runtimeSize = offset := by omega
+  have hle : runtimeSize ≤ size := by omega
+  unfold creationObjects
+  simp only [hsize, hruntimeSize, hsub, hextract, hle, decide_true, beq_self_eq_true, hcreation,
+    hruntime]
+  rfl
+
+/-- `solcObjects` from its parts, each of which the kernel can check on its own: evaluating
+    `solcObjects` at once compares the runtime bytecode byte by byte inside `creationObjects`, which
+    takes far more memory. -/
+theorem solcObjects_eq {yul creationName runtimeName : String} {creation runtime : ByteArray}
+    {objects : List DataObject} (hnames : objectNames yul = .ok (creationName, runtimeName))
+    (hobjects : creationObjects creationName runtimeName creation runtime = .ok objects) :
+    solcObjects yul creation runtime = .ok objects := by
+  unfold objectNames at hnames
+  unfold solcObjects
+  cases hr : readObject yul with
+  | error e => rw [hr] at hnames; cases hnames
+  | ok o =>
+    rw [hr] at hnames
+    cases hd : o.deployed with
+    | error e => simp [hd, bind, Except.bind] at hnames
+    | ok d =>
+      simp only [hd, bind, Except.bind, pure, Except.pure, Except.ok.injEq, Prod.mk.injEq] at hnames
+      simp only [bind, Except.bind, hd, hnames.1, hnames.2]
+      exact hobjects
+
 /-- A deployment of the creation code `code` at `contractAddr`, whose storage starts empty: `caller`
     sends `value` wei, the code sees the bytes `bytes` (the creation bytecode followed by the
     constructor arguments) and the data objects `objects`. There is no calldata. -/
