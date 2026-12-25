@@ -111,6 +111,9 @@ def disproved : Result :=
 #guard valueText .bool 1 == "true" && valueText .bool 0 == "false"
 #guard valueText (.uint 8) 255 == "255"
 #guard valueText (.fixedBytes 4) 0xabcdef == "0x00abcdef" && valueText (.fixedBytes 1) 0 == "0x00"
+-- a signed integer with its sign, at both ends of its type
+#guard valueText (.int 256) (2 ^ 256 - 1) == "-1" && valueText (.int 256) 1 == "1"
+#guard valueText (.int 24) (2 ^ 23) == "-8388608" && valueText (.int 24) (2 ^ 23 - 1) == "8388607"
 #guard (Counterexample.toJson { ownerCounterexample with revertData := some "0x4e487b71" }
   |>.getObjValD "revertData") == "0x4e487b71"
 
