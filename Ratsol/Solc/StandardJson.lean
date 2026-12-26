@@ -24,7 +24,8 @@ storage base slot set with `layout at`, a `constant`, `immutable` or `transient`
 type that is not in `Ratsol.Abi.SolType`) is an error, not something to skip, so that no part of the
 contract's storage or interface goes unchecked. Only a constructor parameter outside the subset does
 not stop the reading: `Contract.constructorParams` then holds the reason, for whoever needs the
-constructor.
+constructor. Nor do `receive` and `fallback`, which have no selector: `Contract.unselected` names the
+ones the contract has.
 -/
 
 namespace Ratsol.Solc
@@ -75,6 +76,8 @@ structure Contract where
   /-- The types of the constructor's parameters, or why they are outside the supported subset. The
   reason is kept instead of failing: the functions' theorems do not need the constructor. -/
   constructorParams : Except String (List SolType)
+  /-- `receive` and `fallback`, those the contract has: a call runs them without their selector. -/
+  unselected : List String := []
   reported : Reported
   deriving Repr
 
@@ -197,6 +200,16 @@ def readConstructorParams (ast : Json) (name : String) : Except String (List Sol
   | [c] => withContext "constructor" (readParams c)
   | _ => throw s!"expected at most one constructor of `{name}` in the AST, found {ctors.length}"
 
+/-- Which of `receive` and `fallback` contract `name` has in the AST of a source, in the order written.
+A call with no calldata, or with a selector that is not in the interface, runs them.
+
+Base contracts are not looked at: `readDeclarations` rejects a contract that has any. -/
+def readUnselected (ast : Json) (name : String) : Except String (List String) := do
+  (← getArr (← contractDefinition ast name) "nodes").filterMapM fun n => do
+    if (← getStr n "nodeType") != "FunctionDefinition" then return none
+    let kind ← getStr n "kind"
+    return if kind == "receive" || kind == "fallback" then some kind else none
+
 /-! ## What `solc` reported -/
 
 def readStorageEntry (types : Json) (e : Json) : Except String StorageEntry := do
@@ -245,7 +258,8 @@ def readContract (out : Json) (source name : String) : Except String Contract :=
     let ast ← (← (← out.getObjVal? "sources").getObjVal? source).getObjVal? "ast"
     let c ← (← (← out.getObjVal? "contracts").getObjVal? source).getObjVal? name
     return { source, name, decls := ← readDeclarations ast name,
-             constructorParams := readConstructorParams ast name, reported := ← readReported c }
+             constructorParams := readConstructorParams ast name,
+             unselected := ← readUnselected ast name, reported := ← readReported c }
 
 /-- Every contract of the output. -/
 def readContracts (text : String) : Except String (List Contract) := do

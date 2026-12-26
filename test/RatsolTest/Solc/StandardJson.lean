@@ -153,6 +153,18 @@ def constructorOf (text : String) : Option (List SolType) :=
 #guard constructorOf (include_str "../Token/Token.json") == some [uint 256]
 #guard constructorOf (include_str "../Range/Range.json") == some [uint 128]
 
+/-! ## `receive` and `fallback` -/
+
+def unselected (members : List Json) : Option (List String) :=
+  (readUnselected (ast members) "C").toOption
+
+#guard unselected [var "x" (typeName "uint256"), function "" [] (kind := "receive"),
+  function "f" [], constructor [], function "" [] (kind := "fallback")] == some ["receive", "fallback"]
+#guard unselected [function "" [] (kind := "fallback")] == some ["fallback"]
+-- Only the kind counts, not the name: Solidity warns about `function fallback()`, but accepts it.
+#guard unselected [function "receive" [], function "fallback" [], constructor []] == some []
+#guard unselected [] == some []
+
 -- `solc`'s output for a contract without state variables.
 #guard match readReported (json% {storageLayout: {storage: [], types: null},
     evm: {methodIdentifiers: {"f()": "26121ff0"}}}) with
