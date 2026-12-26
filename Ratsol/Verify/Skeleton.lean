@@ -20,9 +20,11 @@ namespace Ratsol.Verify
 open Lean (Json)
 open Ratsol.Solc Ratsol.Spec
 
-/-- The skeleton for contract `name` of `solc`'s output `outText`, or the result it stops with. -/
-def skeletonOf (outText name : String) : Except Result String := do
-  let (r, c) ← readCompiled { status := .error, reason := none } outText name
+/-- The skeleton for contract `name` of `solc`'s output `outText`, or the result it stops with.
+    `texts` are the texts of the source files, by name, for the lines in reasons. -/
+def skeletonOf (outText name : String) (texts : List (String × ByteArray) := []) :
+    Except Result String := do
+  let (r, c) ← readCompiled { status := .error, reason := none } outText name texts
   let (_, iface) ← readInterface r c
   let headers ← orStop r .error "solc's output" (readHeaders c.out c.source name)
   let text := skeleton c.source name (iface.vars.map (·.name)) headers
