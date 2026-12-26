@@ -282,6 +282,23 @@ example (σ : Storage) (caller : AccountAddress) (value : Nat) :
   smt_query
   sorry
 
+-- the bytes of the returned word against those of a literal, which `ensures result == 0` leaves
+/--
+info: (set-logic ALL)
+(set-option :produce-models true)
+(declare-const v0 Int)
+(assert (>= v0 0))
+(assert (< v0 115792089237316195423570985008687907853269984665640564039457584007913129639936))
+(assert (not (= (mod v0 115792089237316195423570985008687907853269984665640564039457584007913129639936) 0)))
+(check-sat)
+(get-value (v0))
+-/
+#guard_msgs (info, drop warning) in
+example (x : Nat) (hx : x < 2 ^ 256) :
+    (UInt256.ofNat x).toByteArray = (UInt256.ofNat 0).toByteArray := by
+  smt_query x
+  sorry
+
 -- the returned word of a `bytes4`: the bytes after the four must be 0, and the value is the word
 -- divided by `2 ^ 224`
 /--
