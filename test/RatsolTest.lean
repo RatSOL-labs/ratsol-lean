@@ -101,6 +101,9 @@ import RatsolTest.Range.VC
 import RatsolTest.Listing.VC
 import RatsolTest.Position.VC
 import RatsolTest.Events.VC
+import RatsolTest.Allowance.Code
+import RatsolTest.Allowance.Interface
+import RatsolTest.Allowance.VC
 import RatsolTest.VC.Meets
 import RatsolTest.VC.Establishes
 import RatsolTest.VC.Deployment
