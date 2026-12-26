@@ -48,6 +48,7 @@ import RatsolTest.Range.Constructor
 import RatsolTest.Listing.Code
 import RatsolTest.MulDiv.Code
 import RatsolTest.SignedOps.Code
+import RatsolTest.Events.Code
 import RatsolTest.MulDiv.VC
 import RatsolTest.Sqrt.Code
 import RatsolTest.Sqrt.VC
@@ -95,6 +96,7 @@ import RatsolTest.Token.VC
 import RatsolTest.Range.VC
 import RatsolTest.Listing.VC
 import RatsolTest.Position.VC
+import RatsolTest.Events.VC
 import RatsolTest.VC.Meets
 import RatsolTest.VC.Establishes
 import RatsolTest.VC.Deployment
