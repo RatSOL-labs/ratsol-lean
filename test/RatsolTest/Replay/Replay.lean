@@ -95,8 +95,8 @@ def recursion (n : Nat) : String :=
 #guard verdict (loop 200) .tt == "unknown: the call runs out of fuel"
 #guard verdict (recursion 200) .ff == "unknown: the call runs out of fuel"
 #guard verdict (recursion 200) .tt == "unknown: the call runs out of fuel"
--- another exception is still a violation
-#guard verdict "invalid()" .ff == "violated: failed"
+-- another exception, here for a builtin with too few arguments, is still a violation
+#guard verdict "pop(add(1))" .ff == "violated: failed"
 
 #assert_proved Ratsol.Replay.replay_violated
 

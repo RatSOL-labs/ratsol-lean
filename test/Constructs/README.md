@@ -2,7 +2,7 @@
 
 One small contract per construct, each verified against two specifications: one it meets and one it does not. A `PROVED` in the column "Wrong", or a `DISPROVED` in the column "Correct", would be a wrong result.
 
-No specification that a contract breaks is `PROVED`. One correct contract is `DISPROVED`: [`AssemblyInvalid`](#inline-assembly).
+No specification that a contract breaks is `PROVED`, and no correct contract is `DISPROVED`.
 
 - **Correct** and **Wrong** are the results today, with the solver cvc5 at hand.
 - **Should be** is the result a user should get for a construct in its present state of support: `PROVED / DISPROVED` for the two specifications if a specification can describe what the contract does, and `UNSUPPORTED` with the construct's name if it is not supported. `UNKNOWN` is never wrong, but it does not tell the user what stands in the way.
@@ -118,7 +118,7 @@ The table leaves out what the examples of [`ratsol-examples`](https://github.com
 | `return` | `AssemblyReturn` | UNKNOWN | UNKNOWN | **PROVED / DISPROVED** | The proof does not find what was written to the memory it reads |
 | `stop` | `AssemblyStop` | UNKNOWN | DISPROVED | **PROVED / DISPROVED** | The proof stops at `stop` |
 | `revert` | `AssemblyRevert` | PROVED | DISPROVED | as now |  |
-| `invalid` | `AssemblyInvalid` | DISPROVED | DISPROVED | **PROVED / DISPROVED** | **Wrong `DISPROVED`:** on the EVM `invalid` undoes the call as `revert` does, but only `revert` counts as reverting here |
+| `invalid` | `AssemblyInvalid` | PROVED | DISPROVED | as now | Counts as reverting, as `revert` does |
 | `for` | `AssemblyLoop` | UNKNOWN | DISPROVED | **UNSUPPORTED** | Loops are not supported, and `UNKNOWN` does not say so |
 | `calldataload` | `AssemblyCalldata` | UNSUPPORTED | UNSUPPORTED | as now |  |
 

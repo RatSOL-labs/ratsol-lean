@@ -18,6 +18,7 @@ import RatsolTest.Semantics.Jumps
 import RatsolTest.Semantics.Arithmetic
 import RatsolTest.Semantics.Signed
 import RatsolTest.Semantics.Deploy
+import RatsolTest.Semantics.Invalid
 import RatsolTest.Deployment
 import RatsolTest.Owner.Dispatcher
 import RatsolTest.Vault.Code
@@ -115,3 +116,4 @@ import RatsolTest.Verify.Model
 import RatsolTest.Verify.Disprove
 import RatsolTest.Replay.Eval
 import RatsolTest.Replay.Replay
+import RatsolTest.Replay.Invalid

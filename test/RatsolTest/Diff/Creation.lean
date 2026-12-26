@@ -112,6 +112,9 @@ def cases : List CreationCase := [
   { name := "deployRevertsWithData"
     creation := "{ if callvalue() { mstore(0, 0x1234) revert(30, 2) } " ++ returnRuntime ++ " }"
     value := 1 },
+  { name := "deployInvalidReverts"
+    creation := "{ sstore(0, 1) if callvalue() { invalid() } " ++ returnRuntime ++ " }"
+    value := 1 },
   -- The code takes the runtime object's offset: if nothing does, the assembler leaves the object
   -- out, it is not at the end of the creation bytecode, and `creationObjects` refuses the case.
   { name := "deployStopIsEmptyCode"
