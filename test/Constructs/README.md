@@ -2,7 +2,7 @@
 
 One small contract per construct, each verified against two specifications: one it meets and one it does not. A `PROVED` in the column "Wrong", or a `DISPROVED` in the column "Correct", would be a wrong result.
 
-No specification that a contract breaks is `PROVED`. Two correct contracts are `DISPROVED`: [`LongLoop`](#control-flow) and [`AssemblyInvalid`](#inline-assembly).
+No specification that a contract breaks is `PROVED`. One correct contract is `DISPROVED`: [`AssemblyInvalid`](#inline-assembly).
 
 - **Correct** and **Wrong** are the results today, with the solver cvc5 at hand.
 - **Should be** is the result a user should get for a construct in its present state of support: `PROVED / DISPROVED` for the two specifications if a specification can describe what the contract does, and `UNSUPPORTED` with the construct's name if it is not supported. `UNKNOWN` is never wrong, but it does not tell the user what stands in the way.
@@ -27,7 +27,7 @@ The table leaves out what the examples of [`ratsol-examples`](https://github.com
 | Construct | Contract | Correct | Wrong | Should be | Note |
 |---|---|---|---|---|---|
 | `for` | `ForLoop` | UNKNOWN | DISPROVED | **UNSUPPORTED** | Loops are not supported, and `UNKNOWN` does not say so |
-| `for` with many iterations | `LongLoop` | DISPROVED | DISPROVED | **UNSUPPORTED** | **Wrong `DISPROVED`:** the replay runs out of the model's fuel (100) and takes that for a broken specification |
+| `for` with many iterations | `LongLoop` | UNKNOWN | UNKNOWN | **UNSUPPORTED** | As above. A call that goes through the loop runs out of the model's fuel (100), so the replay cannot judge it |
 | `for` with a constant bound | `ConstantLoop` | UNKNOWN | UNKNOWN | **UNSUPPORTED** | Loops are not supported, and `UNKNOWN` does not say so |
 | `while` with `break` | `WhileLoop` | UNKNOWN | DISPROVED | **UNSUPPORTED** | Loops are not supported, and `UNKNOWN` does not say so |
 | `do`/`while` | `DoWhileLoop` | UNKNOWN | DISPROVED | **UNSUPPORTED** | Loops are not supported, and `UNKNOWN` does not say so |
