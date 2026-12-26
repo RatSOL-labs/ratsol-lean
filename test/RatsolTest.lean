@@ -10,6 +10,7 @@ import RatsolTest.Solc.StandardJson
 import RatsolTest.Solc.CrossCheck
 import RatsolTest.Solc.Artifacts
 import RatsolTest.Solc.Headers
+import RatsolTest.Solc.Constructs
 import RatsolTest.Owner.Code
 import RatsolTest.Owner.Constructor
 import RatsolTest.Owner.AccessCheck
