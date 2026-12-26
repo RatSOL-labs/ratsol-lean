@@ -15,6 +15,8 @@ import RatsolTest.Listing.Code
 import RatsolTest.Listing.Interface
 import RatsolTest.Position.Code
 import RatsolTest.Position.Interface
+import RatsolTest.ERC20.Code
+import RatsolTest.ERC20.Interface
 import RatsolTest.Events.Code
 import RatsolTest.Events.Interface
 import RatsolTest.Allowance.Code
@@ -33,8 +35,8 @@ invariant over a sum (Tally's, Token's and Vault's, Vault's again without the up
 and a smaller one of Vault's withdrawals written here) check that the sum is computed from the
 storage before and after the call, that a storage in which the invariant does not hold is not a call
 the statement is about, and that a storage with a slot the replay cannot name leaves the sum
-unknown. Then, for every mutant but Listing's, `EventsBuggy` and `AllowanceBuggy`, the model cvc5 gave for a query of
-one of its open goals (`Ratsol.VC.Smt.query`) is read into a call (`Ratsol.Verify.counterexample`),
+unknown. Then, for every mutant but Listing's, ERC20's, `EventsBuggy` and `AllowanceBuggy`, the model
+cvc5 gave for a query of one of its open goals (`Ratsol.VC.Smt.query`) is read into a call (`Ratsol.Verify.counterexample`),
 and the replay must confirm it too. Last, a model's entry of a mapping inside a mapping must be read
 as the entry of the inner mapping at the slot keccak256 gives for it, and a model's sum over a
 mapping larger than the entries it reads must be made up with entries for addresses the call does
@@ -49,7 +51,8 @@ namespace RatsolTest.Replay.Main
 
 open EvmYul EvmYul.Yul.Ast Ratsol.Spec Ratsol.Replay
 open RatsolTest.Owner RatsolTest.Vault RatsolTest.Tally RatsolTest.Token RatsolTest.Range
-open RatsolTest.Listing RatsolTest.Position RatsolTest.Events RatsolTest.Allowance
+open RatsolTest.Listing RatsolTest.Position RatsolTest.ERC20 RatsolTest.Events
+open RatsolTest.Allowance
 
 def describeViolation : Violation → String
   | .notReverted => "violated: not reverted"
@@ -131,6 +134,7 @@ def main : IO UInt32 := do
   let range ← checked "Range" RatsolTest.Range.handWritten
   let listing ← checked "Listing" RatsolTest.Listing.handWritten
   let position ← checked "Position" RatsolTest.Position.handWritten
+  let erc20 ← checked "ERC20" RatsolTest.ERC20.handWritten
   let events ← checked "Events" RatsolTest.Events.handWritten
   let allowance ← checked "Allowance" RatsolTest.Allowance.handWritten
   let withdrawals ← checkedText "Vault" (vaultWithGhosts true) RatsolTest.Vault.handWritten
@@ -185,6 +189,14 @@ def main : IO UInt32 := do
   let settleCx : Counterexample :=
     { caller := addr alice, value := .ofNat 0, args := [2 ^ 256 - 1],
       storage := [(.slot 0, 5), (.slot 1, alice * 2 ^ 48)] }
+  -- ERC20KeepsAllowance does not lower the allowance: bob, who may spend 5 of alice's 10 tokens, sends
+  -- 3 to carol.
+  let spendCx : Counterexample :=
+    { caller := addr bob, value := .ofNat 0, args := [alice, carol, 3],
+      storage := [(.entry (Ratsol.Verify.innerSlot 1 [alice]) bob, 5), (.entry 0 alice, 10)] }
+  -- ERC20UncheckedAllowance does not check the allowance: bob, who has none, sends 3 of alice's 10
+  -- tokens to carol.
+  let noAllowanceCx : Counterexample := { spendCx with storage := [(.entry 0 alice, 10)] }
   -- EventsBuggy sets the receiver's balance to the value: alice sends 3 of her 10 tokens to bob, who
   -- holds 5. Their 15 tokens are the whole supply.
   let eventsCx : Counterexample :=
@@ -244,6 +256,14 @@ def main : IO UInt32 := do
     ⟨"Position shift, underflow", positionCode, position, "shift(int24)",
       { settleCx with args := [2 ^ 24 - 1], storage := [(.slot 1, alice * 2 ^ 48 + 2 ^ 23)] },
       "holds"⟩,
+    ⟨"ERC20KeepsAllowance transferFrom", erc20KeepsAllowanceCode, erc20,
+      "transferFrom(address,address,uint256)", spendCx, "violated: ensures fails"⟩,
+    ⟨"ERC20 transferFrom", erc20Code, erc20, "transferFrom(address,address,uint256)", spendCx,
+      "unknown"⟩,
+    ⟨"ERC20UncheckedAllowance transferFrom", erc20UncheckedAllowanceCode, erc20,
+      "transferFrom(address,address,uint256)", noAllowanceCx, "violated: not reverted"⟩,
+    ⟨"ERC20 transferFrom without an allowance", erc20Code, erc20,
+      "transferFrom(address,address,uint256)", noAllowanceCx, "holds"⟩,
     ⟨"EventsBuggy transfer", eventsBuggyCode, events, "transfer(address,uint256)", eventsCx,
       "violated: ensures fails"⟩,
     ⟨"Events transfer", eventsCode, events, "transfer(address,uint256)", eventsCx, "unknown"⟩,

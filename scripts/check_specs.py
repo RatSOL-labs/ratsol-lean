@@ -19,7 +19,7 @@ import sys
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 TEST = ROOT / "test" / "RatsolTest"
-CONTRACTS = ["Owner", "Vault", "Tally", "Token", "Range", "Listing", "Position"]
+CONTRACTS = ["Owner", "Vault", "Tally", "Token", "Range", "Listing", "Position", "ERC20"]
 LINE = re.compile(r"^OK   (\S+) \w+: \d+ functions, sha256 ([0-9a-f]{64})$")
 
 

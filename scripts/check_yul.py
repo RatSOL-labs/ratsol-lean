@@ -41,6 +41,11 @@ CASES = [  # (forge target, snapshot)
     ("src/mutants/ListingWrongTag.sol:ListingWrongTag", TEST / "Listing" / "ListingWrongTag.yul"),
     ("src/Position.sol:Position", TEST / "Position" / "Position.yul"),
     ("src/mutants/PositionBuggy.sol:PositionBuggy", TEST / "Position" / "PositionBuggy.yul"),
+    ("src/ERC20.sol:ERC20", TEST / "ERC20" / "ERC20.yul"),
+    ("src/mutants/ERC20KeepsAllowance.sol:ERC20KeepsAllowance",
+     TEST / "ERC20" / "ERC20KeepsAllowance.yul"),
+    ("src/mutants/ERC20UncheckedAllowance.sol:ERC20UncheckedAllowance",
+     TEST / "ERC20" / "ERC20UncheckedAllowance.yul"),
 ]
 
 
