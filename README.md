@@ -486,7 +486,8 @@ function that reverts on a zero divisor needs a `reverts_if` for it. `a ** b` is
 tighter than `*` and associates to the right, as in Solidity; a negative exponent, which Solidity does
 not allow, gives 1. A `bool` is true when it is not 0. A `bytesN` is the number its bytes write,
 whatever its place in a word; it can only be compared, with `==` and `!=`, to another `bytesN` of the
-same size, and has no literals. A key of `m[a][b]` is `msg.sender`, a parameter, a state variable or,
+same size, and has no literals. A `constant` of the contract has no name in a specification: write its
+value. A key of `m[a][b]` is `msg.sender`, a parameter, a state variable or,
 in `ensures`, a variable of a `forall`; an invariant cannot read `m[a][b]`, and `sum` is only of a
 mapping from `address` to `uint256`. Not in v0: revert data, events, several return values, other mappings
 and calls. A specification names its contract (`spec Owner`) and specifies every function the
@@ -651,9 +652,10 @@ calldata that calls another function. Three layers keep these numbers honest.
    proved by `vc_prove`, for every example except Receiver, whose getters only run in its concrete
    scenarios.
 
-Reading `solc`'s output is strict: a base contract, a storage base slot set with `layout at`, a
-`constant`, `immutable` or `transient` variable, or a type outside the subset is an error, so no
-variable or function is left out of the comparison.
+Reading `solc`'s output is strict: a base contract, a storage base slot set with `layout at`, an
+`immutable` or `transient` variable, or a type outside the subset is an error, so no variable or
+function is left out of the comparison. A `constant` may have any type: it takes no storage, since
+`solc` writes its value where it is used, and only the getter of a `public` one is compared.
 
 ## Reading `solc`'s Yul
 
