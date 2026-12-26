@@ -76,6 +76,15 @@ def balances : Json := mappingName (typeName "address") (typeName "uint256") "ma
     d.functions.map Function.signature == ["pnl()", "tick()", "move(int24,int256)"]
   | .error _ => false
 
+-- A constant is no variable in storage, whatever its type; a public one has a getter.
+#guard match readDeclarations (ast [var "LIMIT" (typeName "uint256") (mutability := "constant"),
+    var "total" (typeName "uint256") (visibility := "private"),
+    var "SCALE" (typeName "uint256") (visibility := "private") (mutability := "constant"),
+    var "NAME" (typeName "string") (mutability := "constant")]) "C" with
+  | .ok d => d.vars == [⟨"total", uint 256⟩] &&
+    d.functions.map Function.signature == ["LIMIT()", "NAME()"]
+  | .error _ => false
+
 -- Rejected: types outside the subset, wherever they appear.
 #guard mentions (error? [var "x" (typeName "string")]) "type `string` is outside the supported subset"
 #guard mentions (error? [var "x" (typeName "address payable")]) "outside the supported subset"
@@ -86,9 +95,7 @@ def balances : Json := mappingName (typeName "address") (typeName "uint256") "ma
 #guard mentions (error? [var "x" (json% {nodeType: "ArrayTypeName",
   typeDescriptions: {typeString: "uint256[]"}})]) "type `uint256[]` is outside the supported subset"
 
--- Rejected: variables that are not in storage, and inheritance.
-#guard mentions (error? [var "x" (typeName "uint256") (mutability := "constant")])
-  "constant state variables are outside the supported subset"
+-- Rejected: immutable and transient variables, and inheritance.
 #guard mentions (error? [var "x" (typeName "uint256") (mutability := "immutable")]) "immutable"
 #guard mentions (error? [var "x" (typeName "uint256") (mutability := "transient")]) "transient"
 #guard mentions (error? [] [json% {baseName: {name: "B"}}]) "inherits"
@@ -126,9 +133,8 @@ def errorAt? (members : List Json) (bases : List Json := []) : Option String :=
   == some "state variable `x`: type `string` is outside the supported subset (a.sol:3)"
 #guard errorAt? [var "m" (mappingName (typeName "address") (onLine 4 (typeName "string")) "")]
   == some "state variable `m`: type `string` is outside the supported subset (a.sol:4)"
-#guard ["constant", "immutable"].all fun m =>
-  errorAt? [onLine 5 (var "x" (typeName "uint256") (mutability := m))]
-    == some s!"state variable `x`: {m} state variables are outside the supported subset (a.sol:5)"
+#guard errorAt? [onLine 5 (var "x" (typeName "uint256") (mutability := "immutable"))]
+  == some "state variable `x`: immutable state variables are outside the supported subset (a.sol:5)"
 #guard errorAt? [(onLine 5 (var "x" (typeName "uint256"))).setObjVal! "storageLocation" "transient"]
   == some "state variable `x`: transient state variables are outside the supported subset (a.sol:5)"
 #guard errorAt? [function "f" [typeName "bool", onLine 6 (typeName "bytes")]]

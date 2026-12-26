@@ -13,21 +13,22 @@ contract from that output, in two parts that come from different places:
 - `Declarations`, from the AST: the state variables (name and type, in declaration order) and the
   functions a call can reach by selector (`external` and `public` functions, and the getters of
   `public` state variables). This is the source as written, before `solc` decides anything about
-  storage or selectors. The types of the constructor's parameters come from the AST too
-  (`readConstructorParams`).
+  storage or selectors. A `constant` is not among the variables: `solc` writes its value where it is
+  used, so it has no storage, and only the getter of a `public` one is declared. The types of the
+  constructor's parameters come from the AST too (`readConstructorParams`).
 - `Reported`, what `solc` computed from it: where each variable is stored (`storageLayout`) and the
   selector of each function (`methodIdentifiers`).
 
 `Ratsol.Solc.CrossCheck` recomputes the second from the first in Lean and compares.
 
 Reading is strict: a contract with anything outside the supported subset (a base contract, a
-storage base slot set with `layout at`, a `constant`, `immutable` or `transient` state variable, a
-type that is not in `Ratsol.Abi.SolType`) is an error, not something to skip, so that no part of the
-contract's storage or interface goes unchecked. Only a constructor parameter outside the subset does
-not stop the reading: `Contract.constructorParams` then holds the reason, for whoever needs the
-constructor. Nor do `receive` and `fallback`, which have no selector: `Contract.unselected` names the
-ones the contract has. `Contract.calldataReads` names what its code reads calldata with besides its
-parameters. Whoever proves something about the contract must look at both.
+storage base slot set with `layout at`, an `immutable` or `transient` state variable, a type that is
+not in `Ratsol.Abi.SolType`) is an error, not something to skip, so that no part of the contract's
+storage or interface goes unchecked. Only a constructor parameter outside the subset does not stop the
+reading: `Contract.constructorParams` then holds the reason, for whoever needs the constructor. Nor
+do `receive` and `fallback`, which have no selector: `Contract.unselected` names the ones the contract
+has. `Contract.calldataReads` names what its code reads calldata with besides its parameters. Whoever
+proves something about the contract must look at both.
 
 An error about a declaration ends with its place, ` (<file>:<line>)`, as far as the `Sources` given
 to the reader tell it.
@@ -49,7 +50,7 @@ def Function.signature (f : Function) : String := Ratsol.Abi.signature f.name f.
 
 /-- What the AST declares. -/
 structure Declarations where
-  /-- State variables, in declaration order. -/
+  /-- State variables in storage, in declaration order: every one but the constants. -/
   vars : List Decl
   /-- `external` and `public` functions and getters, in declaration order. -/
   functions : List Function
@@ -153,13 +154,18 @@ def readMember (decls : Declarations) (n : Json) (sources : Sources := []) : Exc
     let name ← getStr n "name"
     withContext s!"state variable `{name}`" do
       let mutability ← getStr n "mutability"
+      let isPublic := (← getStr n "visibility") == "public"
+      if mutability == "constant" then
+        -- Its type may be one outside the subset, such as `string`: it takes no storage, and its
+        -- getter has no parameters, since Solidity has no constant mappings or arrays.
+        return if isPublic then { decls with functions := decls.functions ++ [⟨name, []⟩] } else decls
       unless mutability == "mutable" do
         throw s!"{mutability} state variables are outside the supported subset{sources.at n}"
       -- `solc` calls a transient variable mutable; where it is stored tells it apart
       if (getStr n "storageLocation").toOption == some "transient" then
         throw s!"transient state variables are outside the supported subset{sources.at n}"
       let t ← typeOfTypeName (← n.getObjVal? "typeName") sources
-      let getter := if (← getStr n "visibility") == "public" then [⟨name, getterParams t⟩] else []
+      let getter := if isPublic then [⟨name, getterParams t⟩] else []
       return { vars := decls.vars ++ [⟨name, t⟩], functions := decls.functions ++ getter }
   | "FunctionDefinition" =>
     let kind ← getStr n "kind"
