@@ -64,4 +64,18 @@ def output (c : Json) (others : List (String × String) := []) (errors : Json :=
     r.contract == some ("a.sol", "C") && r.compiler.isSome
   | .ok _ => false
 
+/-- Why `checkUnselected` refuses the one contract in `solc`'s output `text`, if it does. -/
+def unselectedIn (text : String) : Option String :=
+  match Ratsol.Solc.readContracts text with
+  | .ok [c] => match checkUnselected c with
+    | .ok _ => none
+    | .error e => some e
+  | _ => some "not one contract"
+
+-- a contract with `receive` and `fallback` is refused: no specification says what they do
+#guard unselectedIn (include_str "../Receiver/Receiver.json") ==
+  some "it has a `receive` function and a `fallback` function, which a specification cannot \
+    describe yet"
+#guard unselectedIn (include_str "../Owner/Owner.json") == none
+
 end RatsolTest.Verify.Input
