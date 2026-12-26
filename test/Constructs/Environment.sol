@@ -84,10 +84,11 @@ contract OwnAddress {
 }
 
 contract CodeLength {
+    uint256 private seen;
     uint256 private total;
 
     function run(uint256 x) external {
-        require(msg.sender.code.length == 0);
+        seen = msg.sender.code.length;
         total = x;
     }
 }
@@ -121,31 +122,31 @@ contract EtherTransfer {
 }
 
 contract LowLevelCall {
+    bool private succeeded;
     uint256 private total;
 
     function run(uint256 x) external {
-        (bool ok,) = msg.sender.call("");
-        require(ok);
+        (succeeded,) = msg.sender.call("");
         total = x;
     }
 }
 
 contract StaticCall {
+    bool private succeeded;
     uint256 private total;
 
     function run(uint256 x) external {
-        (bool ok,) = msg.sender.staticcall("");
-        require(ok);
+        (succeeded,) = msg.sender.staticcall("");
         total = x;
     }
 }
 
 contract DelegateCall {
+    bool private succeeded;
     uint256 private total;
 
     function run(uint256 x) external {
-        (bool ok,) = msg.sender.delegatecall("");
-        require(ok);
+        (succeeded,) = msg.sender.delegatecall("");
         total = x;
     }
 }

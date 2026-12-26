@@ -233,11 +233,11 @@ contract ConstantVariable {
 }
 
 contract ImmutableVariable {
-    address private immutable owner = msg.sender;
+    uint256 private immutable limit = 100;
     uint256 private total;
 
     function run(uint256 x) external {
-        require(msg.sender == owner);
+        require(x <= limit);
         total = x;
     }
 }
