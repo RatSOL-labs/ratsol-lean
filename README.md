@@ -23,6 +23,7 @@ Everything that decides *what is proved* lives in Lean, so that every `PROVED` r
 | `Ratsol/VC/` | Verification condition generation and proof automation, including reconstruction of solver proofs |
 | `Ratsol/Replay/` | Concrete replay of counterexamples on the executable semantics |
 | `schema/` | The data contract between the Rust CLI (`ratsol-cli`) and this core: the inputs it accepts and the JSON schema of the result it returns (see `schema/README.md`) |
+| `docs/` | [`TRUSTED-BASE.md`](docs/TRUSTED-BASE.md): what a result relies on without proof |
 | `test/` | Tests |
 
 ## Building
@@ -59,6 +60,8 @@ The SMT solver that `vc_meets` can close open goals with (see "Closing open goal
 ## Axiom policy
 
 A result counts as `PROVED` only if the theorem depends on Lean's standard axioms (`propext`, `Classical.choice`, `Quot.sound`) and nothing else. `sorryAx` and native evaluation (which trusts the Lean compiler) are rejected: `native_decide` and `bv_decide` record it as an auxiliary axiom added for each use (older Lean versions used `Lean.ofReduceBool`). `Ratsol/Axioms.lean` enforces this with `#assert_proved`, and `test/RatsolTest/AxiomPolicy.lean` checks that it really rejects `sorry`, `native_decide` and `bv_decide`. `#report_axioms` only reports a theorem's axioms, as JSON, for `ratsol-core`, which applies the same policy to the result of `lean --json`.
+
+The axioms are only one part of what a result relies on. [`docs/TRUSTED-BASE.md`](docs/TRUSTED-BASE.md) lists all of it: the semantics, the parser, the kernel, keccak256, and `solc`'s step from Yul to bytecode.
 
 ## What exists today
 
