@@ -13,7 +13,7 @@ A `PROVED` result is a theorem the Lean kernel accepted. This page lists what ha
 | [`ratsol-core`](#ratsol-core-and-ratsol-cli) and `ratsol-cli` | The report does not match what Lean checked | Unit tests and end-to-end tests |
 | [The Lean kernel](#the-lean-kernel-and-its-axioms) and three axioms | A false statement is accepted | Lean's own kernel; `leanchecker` replays the proof |
 | [keccak256 has no collision](#keccak256) on the slots a theorem names | A theorem about a mapping says nothing | Cannot be proved; it is a hypothesis in the theorem's statement |
-| [`solc`, from Yul to bytecode](#from-yul-to-bytecode) | The deployed code does not do what its Yul does | Not checked by Ratsol |
+| [`solc`, from Yul to bytecode](#from-yul-to-bytecode) | The deployed code does not do what its Yul does | Not checked by RatSOL |
 
 **Not trusted:** the proof automation (`vc_meets`, `vc_deployment`, `vc_solver`), the SMT solver cvc5, lean-smt, and whoever wrote the contract. A mistake in one of them leaves a goal open or gives a proof the kernel rejects.
 
@@ -31,14 +31,14 @@ What supports it, in the fork's `docs/` and in this repository:
 
 - `CONFORMANCE.md`: 22,330 of the 22,332 Cancun blockchain tests of Ethereum pass; the other two are about block validation. They ran on the fork at `ratsol-v0.3`. They run EVM bytecode, so they cover the operations Yul shares with the EVM, not Yul's own control flow.
 - `INTERPRETER-REVIEW.md`: a review of the Yul interpreter, with the bugs it found.
-- `difftest/`: Yul programs and deployments run on the semantics and on the EVM, with the same outcome (see "Testing the semantics" in the [README](../README.md)).
+- `difftest/`: Yul programs and deployments run on the semantics and on the EVM, with the same outcome (see [TESTING.md](TESTING.md#testing-the-semantics)).
 
 These are tests and a review, not a proof that the model is the EVM.
 
 ### What the model leaves out
 
 - **Gas.** It is not modelled, so nothing is said about running out of gas.
-- **The environment.** The state holds one account, in a default block and transaction. A contract that reads the rest, or calls another contract, is `UNSUPPORTED`, and so is one with loops or recursion, which the proofs do not go through ("What the model leaves out" in the [README](../README.md)).
+- **The environment.** The state holds one account, in a default block and transaction. A contract that reads the rest, or calls another contract, is `UNSUPPORTED`, and so is one with loops or recursion, which the proofs do not go through (see [VERIFYING.md](VERIFYING.md#what-the-model-leaves-out)).
 
 ### What the theorem does not cover
 
@@ -51,7 +51,7 @@ These are tests and a review, not a proof that the model is the EVM.
 
 The theorem is about two texts, `solc`'s `irOptimized` output and the specification, read into the Lean file byte for byte. The kernel checks that the parser reads the Yul as the code the proof runs. These definitions give the texts their meaning, and are trusted as definitions:
 
-- the parser and its lowering to the semantics' syntax tree (`Ratsol/Yul/`). The tree is printed again and must give back the text ("Reading `solc`'s Yul" in the [README](../README.md));
+- the parser and its lowering to the semantics' syntax tree (`Ratsol/Yul/`). The tree is printed again and must give back the text (see [READING-SOLC.md](READING-SOLC.md#reading-solcs-yul));
 - the translation of a specification into statements (`Ratsol/Spec/`). Each mutant in `ratsol-examples` with a specification must fail it.
 
 The theorem also takes the contract's interface: its state variables and selectors. `ratsol-core` reads the declarations from `solc`'s AST, computes slots and selectors by Lean's own rules (`Ratsol/Layout/`, `Ratsol/Abi/`), and stops with `ERROR` if they differ from the ones `solc` reports. For the theorem about the deployment it also takes the bytecode and the types of the constructor's parameters from `solc`'s output; nothing compares those types with the Yul.

@@ -68,7 +68,7 @@ The Yul and the bytecode come from one `solc` run. That is what ties the proof t
 
 There is one entry per function of the specification, in the order written. `status` is `proved`, `open` or `notTried`. `notTried` means the function was not attempted because an earlier function ran out of heartbeats.
 
-For an `open` function, `open` lists each half of its statement that is not proved, under `requirement`, with the goals Lean left open on it, one per path through the code: those that neither symbolic execution nor the SMT solver closed (see "Closing open goals with an SMT solver" in the repository's README). A goal whose conclusion is `False` describes a call on which the contract does not do what the specification asks, if all its hypotheses can hold. `error` gives the error the function's proof stopped with, if it stopped with one. `counterexample` is a call that breaks the function's statement, or `null`.
+For an `open` function, `open` lists each half of its statement that is not proved, under `requirement`, with the goals Lean left open on it, one per path through the code: those that neither symbolic execution nor the SMT solver closed (see [Closing open goals with an SMT solver](../docs/VERIFYING.md#closing-open-goals-with-an-smt-solver)). A goal whose conclusion is `False` describes a call on which the contract does not do what the specification asks, if all its hypotheses can hold. `error` gives the error the function's proof stopped with, if it stopped with one. `counterexample` is a call that breaks the function's statement, or `null`.
 
 ### `deployment`
 
