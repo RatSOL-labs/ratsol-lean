@@ -146,6 +146,11 @@ example : True := by
     first | vc_leaf | skip
   trivial
 
+-- `stop()` ends the call, in the state it is reached in
+example (s : EvmYul.Yul.State) :
+    EvmYul.Yul.exec 10 <s { stop() } > none s = .error (.YulHalt s ⟨0⟩) := by
+  vc_simp []
+
 -- a returned `bytes4`: the four bytes at the high end of the word, with zeros after them
 example (w : Nat) :
     ∃ res, res < 2 ^ 32 ∧ (EvmYul.UInt256.ofNat (w % 2 ^ 32 * 2 ^ 224)).toByteArray
