@@ -8,6 +8,7 @@ import Ratsol.VC.Sqrt
 import Ratsol.VC.Log2
 import Ratsol.VC.Revert
 import Ratsol.VC.Signed
+import Ratsol.VC.Switch
 
 /-!
 # One step of symbolic execution that stops at unknown branches
@@ -30,7 +31,7 @@ at the free memory pointer read back with `mload(64)`, into the word itself (`re
 (`Ratsol.Yul.WordAt`), signed comparisons and sign extensions into the terms a specification has for
 them (`Ratsol.VC.Signed`), and the data of `solc`'s `Panic` and `Error` reverts into bytes
 (`Ratsol.VC.Revert`). An event (`log0` to `log4`) appends to a log that nothing reads
-(`Ratsol.VC.Event`). A call of a proved
+(`Ratsol.VC.Event`). A `switch` is one `if` per case (`Ratsol.VC.Switch`). A call of a proved
 `mulDiv` or `sqrt` becomes its result (`mulDivCall`, `sqrtCall`, `Ratsol.VC.Library`), and the words
 that OpenZeppelin's `log2` computes become the logarithm (`Ratsol.VC.Log2`). Its discharger, `vc_simp_disch`, also tries `vc_omega` with the
 context, so a rewrite that needs a bound the context gives, such as `mod_addr_of_lt`, applies.
@@ -65,6 +66,8 @@ def isOutcomeType (ty : Expr) : Bool :=
 /-- At an `if` on an execution outcome: take the branch the condition simplifies to, or keep the
     `if` with the simplified condition and enter neither branch. -/
 simproc_decl stopIte (ite _ _ _) := fun e => do
+  -- the `if` a rewrite by a theorem leaves is annotated
+  let e := e.consumeMData
   let_expr ite ty c inst a b := e | return .continue
   unless isOutcomeType ty do return .continue
   let lv := e.getAppFn.constLevels!
@@ -300,6 +303,7 @@ macro_rules
       yul_exec_core (config := { maxSteps := 2000000, implicitDefEqProofs := false, iota := false })
         (disch := vc_simp_disch)
         [$extra,*, ↓Ratsol.VC.stopIte, ↓Ratsol.VC.pushMatch, ↓Ratsol.VC.matchEqn,
+        ↓Ratsol.VC.exec_switch, Ratsol.VC.execCases_nil, ↓Ratsol.VC.execCases_cons,
         ↓Ratsol.VC.mulDivCall, ↓Ratsol.VC.sqrtCall, ↓Ratsol.VC.sstore_eq, ↓Ratsol.VC.keepRefund,
         ↓Ratsol.VC.sload_eq, Ratsol.VC.logOp_eq, ↓Ratsol.VC.keepLog,
         Ratsol.Yul.mstore_memory_eq, Ratsol.Yul.keccak256_fst, Ratsol.Yul.keccak256_memory,
@@ -330,7 +334,7 @@ macro_rules
         Ratsol.VC.signExtend_mod_word, Ratsol.VC.signedValue_signExtend,
         Ratsol.VC.signedValue_add_signExtend, Ratsol.VC.signedValue_sub_signExtend,
         Ratsol.VC.add_signExtend_mod, Ratsol.VC.sub_signExtend_mod, Ratsol.VC.joinFlags,
-        Ratsol.VC.land_flags, Ratsol.VC.land_flag_not_left,
+        Ratsol.VC.land_flags, Ratsol.VC.land_flag_one, Ratsol.VC.land_flag_not_left,
         Ratsol.VC.land_flag_not_right,
         Ratsol.VC.lor_flag_not_left, Ratsol.VC.lor_flag_not_right,
         Ratsol.VC.eq_ite, Ratsol.VC.add_ite, Ratsol.VC.checked_mul_flag,
@@ -338,7 +342,7 @@ macro_rules
         Ratsol.VC.log2_4, Ratsol.VC.log2_3, Ratsol.VC.log2_2, Ratsol.VC.log2_table,
         Ratsol.VC.ite_ofNat_eq_ofNat, Ratsol.VC.ite_true_false,
         Ratsol.VC.ite_false_true,
-        Nat.shiftRight_eq_div_pow, Nat.shiftLeft_eq, Nat.div_one, Nat.mul_one,
+        Nat.shiftRight_eq_div_pow, Nat.shiftLeft_eq, Nat.div_one, Nat.mul_one, Nat.pow_two,
         Nat.mod_mod_of_dvd])
 
 end Ratsol.VC
