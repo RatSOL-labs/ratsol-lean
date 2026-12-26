@@ -70,7 +70,7 @@ cvc5's native code runs inside the Lean process that checks the proof. So `leanc
 
 `solc` stores `m[k]` at a keccak256 hash, and the semantics computes that hash with `ffi.KEC`, which calls a C implementation. There are two separate things to trust.
 
-**That there is no collision.** To the kernel, the function behind `ffi.KEC` is `opaque`: a proof knows nothing about its values. A theorem about a contract with a mapping therefore has a hypothesis, `MappingSlotsInjective n` (`Ratsol/Layout/Mapping.lean`): for address keys and mappings at slots below `n`, different entries have different slots, and none of these is below `n`. It is not an axiom, so it shows in the statement of every theorem that uses it. Nobody can prove it of keccak256; finding a counterexample means finding a collision, or a hash that is a very small number. It is stated for address keys only, because for 256-bit keys no function has the property, and a theorem that assumed it would be empty.
+**That there is no collision.** To the kernel, the function behind `ffi.KEC` is `opaque`: a proof knows nothing about its values. A theorem about a contract with a mapping therefore has a hypothesis, `MappingSlotsInjective n` (`Ratsol/Layout/Mapping.lean`): for address keys and mappings at slots below `n`, different entries have different slots, and none of these is below `n`. It is not an axiom, so it shows in the statement of every theorem that uses it. Nobody can prove it of keccak256; finding a counterexample means finding a collision, or a hash that is a very small number. It is stated for address keys only, because for 256-bit keys no function has the property, and a theorem that assumed it would be empty. Of an entry `m[a][b]` of a mapping inside a mapping it says nothing. A theorem whose specification names such entries has hypotheses about those entries only (`NestedSlotApart` and `NestedSlotsDistinct`, `Ratsol/Layout/NestedMapping.lean`), inside the `forall` for keys that a `forall` binds, because no function has the property for every pair of addresses.
 
 **That the C code computes keccak256.** No proof runs it. Compiled code does, in three places:
 
@@ -88,7 +88,7 @@ The theorem is about `solc`'s Yul. That the bytecode does what the Yul does, opt
 
 ## What a DISPROVED result relies on
 
-A counterexample is replayed before it is reported: `ratsol-core` runs the call on the semantics and evaluates the specification on it. `Ratsol.Replay.replay_violated` proves that a call found in violation refutes the function's statement, under the same keccak256 hypothesis. So such a result relies on the semantics, the parser, the translation and `solc` as above, and also on compiled code, `ffi.KEC` included, to compute the replay as Lean defines it. The solver that proposed the call is not trusted.
+A counterexample is replayed before it is reported: `ratsol-core` runs the call on the semantics and evaluates the specification on it. `Ratsol.Replay.replay_violated` proves that a call found in violation refutes the function's statement, under the same keccak256 hypothesis, and for entries `m[a][b]` with keys that are values of the call, that their slots do not collide with other slots (`NestedSlotsApart`). So such a result relies on the semantics, the parser, the translation and `solc` as above, and also on compiled code, `ffi.KEC` included, to compute the replay as Lean defines it. The solver that proposed the call is not trusted.
 
 ## Repeating a result
 
