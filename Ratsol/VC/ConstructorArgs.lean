@@ -21,32 +21,6 @@ namespace Ratsol.VC
 
 open Lean Meta EvmYul Ratsol.Yul
 
-/-- `mload(q)` inside memory and inside the active words reads the 32 bytes from `q`. The bound on
-    the active words says that their size in bytes does not wrap around. -/
-theorem lookupAt_eq {mem : ByteArray} {aw : UInt256} {q : Nat} (hs : q < mem.size)
-    (hw : q / 32 + 1 ≤ aw.toNat) (hw' : aw.toNat ≤ 2 ^ 250) :
-    lookupAt mem aw (.ofNat q) = .ofNat (fromByteArrayBigEndian (mem.readWithPadding q 32)) := by
-  have hq : (UInt256.ofNat q).toNat = q := by
-    rw [Ratsol.UInt256.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
-  have hmul : (aw * ⟨32⟩).toNat = aw.toNat * 32 := by
-    show (aw.toNat * 32) % 2 ^ 256 = _
-    exact Nat.mod_eq_of_lt (by omega)
-  have hle : ¬ UInt256.ofNat q ≥ aw * ⟨32⟩ := by
-    show ¬ (aw * ⟨32⟩).toNat ≤ (UInt256.ofNat q).toNat
-    omega
-  unfold lookupAt
-  rw [hq, ite_eq_right (not_or.mpr ⟨by omega, hle⟩)]
-
-/-- `mload(64)` when memory starts with three words reads the third, whatever follows them. -/
-theorem lookupAt_words_append_64 (a b c aw : UInt256) (rest : ByteArray)
-    (hw : 3 ≤ aw.toNat) (hw' : aw.toNat ≤ 2 ^ 250) :
-    lookupAt (a.toByteArray ++ b.toByteArray ++ c.toByteArray ++ rest) aw (.ofNat 64) = c := by
-  rw [lookupAt_eq (by rw [ByteArray.size_append, size_three_words]; omega) hw hw',
-    readWithPadding_append_le _ _ _ _ (by decide) (by rw [size_three_words]),
-    readWithPadding_append _ _ _ (by simp [ByteArray.size_append, size_toByteArray])
-      (size_toByteArray _),
-    fromByteArrayBigEndian_toByteArray]
-
 /-- `mload(q)` of argument `i`, whose value is `x`, when memory holds three words, `z` zeros, then
     the arguments. -/
 theorem lookupAt_abiWords (args : List Nat) (i x : Nat) (hx : args[i]? = some x)
