@@ -264,6 +264,22 @@ theorem ofUInt256_ofNat_val (n : Nat) :
 theorem mod_addr_of_lt {x : Nat} (h : x < 1461501637330902918203684832716283019655932542976) :
     x % 1461501637330902918203684832716283019655932542976 = x := Nat.mod_eq_of_lt h
 
+/-- The keys of an entry `m[a][b]` of a mapping inside a mapping, without the remainder that `vc_simp`
+    leaves on an argument: what a statement assumes of the entry's slot is a hypothesis about the key as
+    it is written there. (For an entry of a mapping at a static slot, `vc_omega` compares the keys.) -/
+theorem nested_key_mod (p k : EvmYul.UInt256) (x : Nat) :
+    Ratsol.Layout.mappingSlot (Ratsol.Layout.mappingSlot p k) (.ofNat
+        (x % 115792089237316195423570985008687907853269984665640564039457584007913129639936))
+      = Ratsol.Layout.mappingSlot (Ratsol.Layout.mappingSlot p k) (.ofNat x) := by
+  exact congrArg (Ratsol.Layout.mappingSlot _) ((Ratsol.UInt256.ofNat_eq_ofNat _ x).2 (Nat.mod_mod _ _))
+
+theorem nested_outer_key_mod (p k : EvmYul.UInt256) (x : Nat) :
+    Ratsol.Layout.mappingSlot (Ratsol.Layout.mappingSlot p (.ofNat
+        (x % 115792089237316195423570985008687907853269984665640564039457584007913129639936))) k
+      = Ratsol.Layout.mappingSlot (Ratsol.Layout.mappingSlot p (.ofNat x)) k := by
+  exact congrArg (fun a => Ratsol.Layout.mappingSlot (Ratsol.Layout.mappingSlot p a) k)
+    ((Ratsol.UInt256.ofNat_eq_ofNat _ x).2 (Nat.mod_mod _ _))
+
 /-- The discharger of `vc_simp`'s rewrites: `yul_exec`'s, then the active words of memory
     (`vc_mem_disch`), then arithmetic with the context (`vc_omega`), for example the bound of an
     address key of a mapping slot. -/
@@ -292,7 +308,7 @@ macro_rules
         Ratsol.Yul.mload_memory, Ratsol.VC.lookupMemory_eq_lookupAt, Ratsol.VC.lookupAt_words_64,
         Ratsol.Yul.evmReturn_H_return, Ratsol.Yul.read_writeWord,
         Ratsol.VC.error_revert_H_return, Ratsol.VC.panic_revert_H_return,
-        Ratsol.Layout.mappingSlot_fold,
+        Ratsol.Layout.mappingSlot_fold, Ratsol.VC.nested_key_mod, Ratsol.VC.nested_outer_key_mod,
         Ratsol.Spec.getD_find?_eq_slotWord, Ratsol.Spec.slotWord_updateStorage,
         Ratsol.VC.slotWord_mod, Ratsol.VC.addr_val_mod, Ratsol.VC.mod_addr_of_lt, Ratsol.VC.andMask,
         Ratsol.VC.ofUInt256_ofNat_val, Ratsol.VC.selectorOf_mod,

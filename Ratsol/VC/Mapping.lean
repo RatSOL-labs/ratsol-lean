@@ -196,4 +196,14 @@ elab "vc_mapping_simp" : tactic => do
         not_false_eq_true, true_and, and_true, Nat.reduceEqDiff, false_and, false_implies,
         implies_true, ite_true, ite_false] at *))
 
+/-- Splits a goal that still assumes something of an entry `m[a][b]` under a binder: the parts of its
+    conjunctions and of its `if`s, each with what it binds and assumes as hypotheses. A condition such as
+    `a ≠ x ∨ b ≠ y`, that one of the keys differs, decides such a part by cases, which is arithmetic for
+    `vc_omega` but not a rewrite for `vc_mapping_simp`. Leaves any other goal as it is. -/
+elab "vc_split_nested" : tactic => do
+  if (← getGoals).isEmpty then return
+  let goal ← withMainContext do instantiateMVars (← getMainTarget)
+  if (goal.find? isNestedHyp).isSome then
+    evalTactic (← `(tactic| repeat' first | apply And.intro | intro _ | split))
+
 end Ratsol.VC
