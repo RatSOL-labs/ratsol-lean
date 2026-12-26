@@ -17,6 +17,8 @@ import RatsolTest.Position.Code
 import RatsolTest.Position.Interface
 import RatsolTest.Events.Code
 import RatsolTest.Events.Interface
+import RatsolTest.Allowance.Code
+import RatsolTest.Allowance.Interface
 
 /-!
 # `lake exe counterexampleReplays`
@@ -24,14 +26,14 @@ import RatsolTest.Events.Interface
 Replays a counterexample for every mutant in ratsol-examples that has a specification, written by
 hand from what the mutant gets wrong, and checks that `Ratsol.Replay.replay` confirms it: the mutant
 violates its contract's specification on that call, in the expected way. The same call on the
-correct contract must not be a violation. The same holds for `EventsBuggy`, the mutant of the
-contract with events in this repository. A few more calls check the other verdicts: a call the
+correct contract must not be a violation. The same holds for `EventsBuggy` and `AllowanceBuggy`,
+the mutants of the contracts with events and with allowances in this repository. A few more calls check the other verdicts: a call the
 statement is not about, and one on which a `forall` cannot be decided. Specifications with an
 invariant over a sum (Tally's, Token's and Vault's, Vault's again without the update of `withdrawn`,
 and a smaller one of Vault's withdrawals written here) check that the sum is computed from the
 storage before and after the call, that a storage in which the invariant does not hold is not a call
 the statement is about, and that a storage with a slot the replay cannot name leaves the sum
-unknown. Then, for every mutant but Listing's and `EventsBuggy`, the model cvc5 gave for a query of
+unknown. Then, for every mutant but Listing's, `EventsBuggy` and `AllowanceBuggy`, the model cvc5 gave for a query of
 one of its open goals (`Ratsol.VC.Smt.query`) is read into a call (`Ratsol.Verify.counterexample`),
 and the replay must confirm it too. Last, a model's entry of a mapping inside a mapping must be read
 as the entry of the inner mapping at the slot keccak256 gives for it, and a model's sum over a
@@ -47,7 +49,7 @@ namespace RatsolTest.Replay.Main
 
 open EvmYul EvmYul.Yul.Ast Ratsol.Spec Ratsol.Replay
 open RatsolTest.Owner RatsolTest.Vault RatsolTest.Tally RatsolTest.Token RatsolTest.Range
-open RatsolTest.Listing RatsolTest.Position RatsolTest.Events
+open RatsolTest.Listing RatsolTest.Position RatsolTest.Events RatsolTest.Allowance
 
 def describeViolation : Violation → String
   | .notReverted => "violated: not reverted"
@@ -130,6 +132,7 @@ def main : IO UInt32 := do
   let listing ← checked "Listing" RatsolTest.Listing.handWritten
   let position ← checked "Position" RatsolTest.Position.handWritten
   let events ← checked "Events" RatsolTest.Events.handWritten
+  let allowance ← checked "Allowance" RatsolTest.Allowance.handWritten
   let withdrawals ← checkedText "Vault" (vaultWithGhosts true) RatsolTest.Vault.handWritten
   let withdrawalsNoUpdate ← checkedText "Vault" (vaultWithGhosts false)
     RatsolTest.Vault.handWritten
@@ -187,6 +190,19 @@ def main : IO UInt32 := do
   let eventsCx : Counterexample :=
     { caller := addr alice, value := .ofNat 0, args := [bob, 3],
       storage := [(.entry 0 alice, 10), (.entry 0 bob, 5), (.slot 1, 15)] }
+  -- AllowanceBuggy swaps the keys of the allowance it sets: alice approves bob for 5.
+  let approveCx : Counterexample :=
+    { caller := addr alice, value := .ofNat 0, args := [bob, 5], storage := [] }
+  -- It does not lower the allowance either: bob, who may move 5 of alice's 10 tokens, moves 3 to carol.
+  let transferFromCx : Counterexample :=
+    { caller := addr bob, value := .ofNat 0, args := [alice, carol, 3],
+      storage := [(.entry (Ratsol.Verify.innerSlot 1 [alice]) bob, 5), (.entry 0 alice, 10),
+        (.slot 2, 10)] }
+  -- bob gives up the allowance of 5 that the owner, alice, gave him: a key read from storage
+  let revokeCx : Counterexample :=
+    { caller := addr bob, value := .ofNat 0, args := [bob],
+      storage := [(.entry (Ratsol.Verify.innerSlot 1 [alice]) bob, 5), (.slot 3, alice)],
+      witnesses := [alice] }
   let cases : List Case := [
     ⟨"OwnerBuggy setOwner", ownerBuggyCode, owner, "setOwner(address)", ownerCx,
       "violated: not reverted"⟩,
@@ -232,6 +248,15 @@ def main : IO UInt32 := do
       "violated: ensures fails"⟩,
     ⟨"Events transfer", eventsCode, events, "transfer(address,uint256)", eventsCx, "unknown"⟩,
     ⟨"Events ping", eventsCode, events, "ping(uint256)", { eventsCx with args := [3] }, "unknown"⟩,
+    ⟨"AllowanceBuggy approve", allowanceBuggyCode, allowance, "approve(address,uint256)", approveCx,
+      "violated: ensures fails"⟩,
+    ⟨"Allowance approve", allowanceCode, allowance, "approve(address,uint256)", approveCx, "unknown"⟩,
+    ⟨"AllowanceBuggy transferFrom", allowanceBuggyCode, allowance,
+      "transferFrom(address,address,uint256)", transferFromCx, "violated: ensures fails"⟩,
+    ⟨"Allowance transferFrom", allowanceCode, allowance, "transferFrom(address,address,uint256)",
+      transferFromCx, "unknown"⟩,
+    ⟨"Allowance revokeForOwner", allowanceCode, allowance, "revokeForOwner(address)", revokeCx,
+      "holds"⟩,
     -- an argument that is not an address
     ⟨"OwnerBuggy setOwner, dirty address", ownerBuggyCode, owner, "setOwner(address)",
       { ownerCx with args := [2 ^ 160] }, "not a call"⟩,
