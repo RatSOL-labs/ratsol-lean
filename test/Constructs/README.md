@@ -55,7 +55,7 @@ The table leaves out what the examples of [`ratsol-examples`](https://github.com
 | `unchecked` | `Unchecked` | PROVED | DISPROVED | as now |  |
 | `/` | `Division` | PROVED | DISPROVED | as now |  |
 | `%` | `Remainder` | PROVED | DISPROVED | as now |  |
-| `a ** 2` | `Square` | UNKNOWN | DISPROVED | **PROVED / DISPROVED** | The proof stops at the `switch` on `a` in the power function `solc` writes |
+| `a ** 2` | `Square` | PROVED | DISPROVED | as now | For a base of at most 306. For a larger one `solc`'s function has a loop, which is not supported |
 | `2 ** n` | `PowerOfTwo` | PROVED | DISPROVED | as now |  |
 | `>>` and `&` | `Shifts` | PROVED | DISPROVED | as now |  |
 | narrowing conversion | `Truncation` | PROVED | DISPROVED | as now |  |
@@ -71,14 +71,14 @@ The table leaves out what the examples of [`ratsol-examples`](https://github.com
 | `struct` parameter | `StructParameter` | UNSUPPORTED | UNSUPPORTED | as now |  |
 | fixed-size array in storage | `FixedArrayStorage` | UNSUPPORTED | UNSUPPORTED | as now |  |
 | dynamic array in storage | `DynamicArrayStorage` | UNSUPPORTED | UNSUPPORTED | as now |  |
-| array in memory | `ArrayMemory` | UNKNOWN | UNKNOWN | **PROVED / DISPROVED** | The proof does not find what was written to the memory it reads |
-| array in memory, variable index | `IndexedArrayMemory` | UNKNOWN | DISPROVED | **PROVED / DISPROVED** | The proof does not find what was written to the memory it reads |
-| array in memory made with `new` | `AllocatedArrayMemory` | UNKNOWN | UNKNOWN | **PROVED / DISPROVED** | The proof stops at `calldatacopy`, with which `solc` clears the array |
+| array in memory | `ArrayMemory` | PROVED | DISPROVED | as now |  |
+| array in memory, variable index | `IndexedArrayMemory` | PROVED | DISPROVED | as now |  |
+| array in memory made with `new` | `AllocatedArrayMemory` | PROVED | DISPROVED | as now |  |
 | array parameter | `ArrayParameter` | UNSUPPORTED | UNSUPPORTED | as now |  |
 | `string` in storage | `StringStorage` | UNSUPPORTED | UNSUPPORTED | as now |  |
 | `bytes` in storage | `BytesStorage` | UNSUPPORTED | UNSUPPORTED | as now |  |
 | `string` parameter | `StringParameter` | UNSUPPORTED | UNSUPPORTED | as now |  |
-| returned `string` | `StringReturn` | UNKNOWN | DISPROVED | **PROVED / DISPROVED** | The proof stops at `mcopy`, with which `solc` copies the string |
+| returned `string` | `StringReturn` | PROVED | DISPROVED | as now | A specification cannot say what the string is |
 | returned array | `ArrayReturn` | UNKNOWN | DISPROVED | **PROVED / DISPROVED** | The proof stops at the loop with which `solc` copies the array |
 | `enum` in storage | `EnumStorage` | UNSUPPORTED | UNSUPPORTED | as now |  |
 | `enum` parameter | `EnumParameter` | UNSUPPORTED | UNSUPPORTED | as now |  |
@@ -102,7 +102,7 @@ The table leaves out what the examples of [`ratsol-examples`](https://github.com
 |---|---|---|---|---|---|
 | `keccak256(abi.encode(...))` | `HashEncode` | PROVED | DISPROVED | as now | A specification cannot say what the hash is |
 | `keccak256(abi.encodePacked(...))` | `HashEncodePacked` | PROVED | DISPROVED | as now | As above |
-| `abi.decode` | `EncodeDecode` | UNKNOWN | DISPROVED | **PROVED / DISPROVED** | The proof does not find what was written to the memory it reads |
+| `abi.decode` | `EncodeDecode` | PROVED | DISPROVED | as now |  |
 | `sha256` | `Sha256Hash` | UNSUPPORTED | UNSUPPORTED | as now |  |
 | `ecrecover` | `RecoverSigner` | UNSUPPORTED | UNSUPPORTED | as now |  |
 
@@ -114,8 +114,8 @@ The table leaves out what the examples of [`ratsol-examples`](https://github.com
 | `sstore` to a variable | `AssemblyStorage` | PROVED | DISPROVED | as now |  |
 | `sstore` to another slot | `AssemblyOtherSlot` | PROVED | DISPROVED | as now | A specification cannot mention the slot, so a proof says nothing about it |
 | `mstore` and `mload` | `AssemblyMemory` | PROVED | DISPROVED | as now |  |
-| `return` | `AssemblyReturn` | UNKNOWN | UNKNOWN | **PROVED / DISPROVED** | The proof does not find what was written to the memory it reads |
-| `stop` | `AssemblyStop` | UNKNOWN | DISPROVED | **PROVED / DISPROVED** | The proof stops at `stop` |
+| `return` | `AssemblyReturn` | PROVED | DISPROVED | as now |  |
+| `stop` | `AssemblyStop` | PROVED | DISPROVED | as now |  |
 | `revert` | `AssemblyRevert` | PROVED | DISPROVED | as now |  |
 | `invalid` | `AssemblyInvalid` | PROVED | DISPROVED | as now | Counts as reverting, as `revert` does |
 | `for` | `AssemblyLoop` | UNSUPPORTED | UNSUPPORTED | as now |  |
@@ -151,7 +151,7 @@ The table leaves out what the examples of [`ratsol-examples`](https://github.com
 | `address(this)` | `OwnAddress` | UNSUPPORTED | UNSUPPORTED | as now |  |
 | `<address>.code.length` | `CodeLength` | UNSUPPORTED | UNSUPPORTED | as now |  |
 | `msg.data` | `MsgData` | UNSUPPORTED | UNSUPPORTED | as now |  |
-| `msg.sig` | `MsgSig` | UNKNOWN | DISPROVED | **PROVED / DISPROVED** | The proof does not evaluate the selector's mask |
+| `msg.sig` | `MsgSig` | PROVED | DISPROVED | as now |  |
 | `transfer` | `EtherTransfer` | UNSUPPORTED | UNSUPPORTED | as now | The specification cannot say when the call reverts |
 | `call` | `LowLevelCall` | UNSUPPORTED | UNSUPPORTED | as now |  |
 | `staticcall` | `StaticCall` | UNSUPPORTED | UNSUPPORTED | as now |  |
