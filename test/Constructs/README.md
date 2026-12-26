@@ -85,7 +85,8 @@ The table leaves out what the examples of [`ratsol-examples`](https://github.com
 | `enum` local variable | `EnumLocal` | PROVED | DISPROVED | as now |  |
 | user-defined value type | `UserDefinedType` | UNSUPPORTED | UNSUPPORTED | as now |  |
 | contract or interface type | `ContractType` | UNSUPPORTED | UNSUPPORTED | as now |  |
-| `constant` | `ConstantVariable` | UNSUPPORTED | UNSUPPORTED | **PROVED / DISPROVED** | A constant takes no storage, so there is nothing in it to refuse |
+| `constant` | `ConstantVariable` | PROVED | DISPROVED | as now | A specification gives the value, not the name |
+| `public` `constant` | `PublicConstant` | PROVED | DISPROVED | as now | The specification covers its getter; for a `string`, it cannot say what the getter returns |
 | `immutable` | `ImmutableVariable` | UNSUPPORTED | UNSUPPORTED | as now |  |
 | `transient` | `TransientVariable` | UNSUPPORTED | UNSUPPORTED | as now |  |
 | mapping with `uint256` keys | `UintKeyMapping` | PROVED | DISPROVED | as now | A specification cannot read the mapping |
@@ -187,7 +188,6 @@ The reason of an `UNSUPPORTED` result names the construct, with its file and lin
 | `EnumParameter` | `` function `run`: type `enum EnumParameter.Phase` is outside the supported subset (DataTypes.sol:180) `` |
 | `UserDefinedType` | `` state variable `price`: type `UserDefinedType.Price` is outside the supported subset (DataTypes.sol:202) `` |
 | `ContractType` | `` state variable `token`: type `contract IToken` is outside the supported subset (DataTypes.sol:216) `` |
-| `ConstantVariable` | `` state variable `LIMIT`: constant state variables are outside the supported subset (DataTypes.sol:226) `` |
 | `ImmutableVariable` | `` state variable `limit`: immutable state variables are outside the supported subset (DataTypes.sol:236) `` |
 | `TransientVariable` | `` state variable `seen`: transient state variables are outside the supported subset (DataTypes.sol:246) `` |
 | `Sha256Hash` | `` `sha256` (Encoding.sol:40) `` |
