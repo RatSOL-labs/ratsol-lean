@@ -30,8 +30,9 @@ and is left to the caller.
 
 `vc_meets` proves the goals: for each function it introduces the call (storage `σ`, `caller`,
 `value` as `ofNat value` with `hvalue : value < 2 ^ 256`, the arguments under the parameters' names
-with their bounds, the `requires` as `hrequires`, and `hinj` for the keccak256 hypothesis of a
-contract with a mapping), and proves the two halves of the statement with `vc_loop`: the revert
+with their bounds, the `requires` as `hrequires`, `hinj` for the keccak256 hypothesis of a
+contract with a mapping, and `hslots_0`, `hslots_1`, … for what the statement assumes of the entries
+`m[a][b]` the specification names), and proves the two halves of the statement with `vc_loop`: the revert
 half under `hreverts_if`, the other under `hnot_reverts_if`. Nothing in it is specific to a
 contract.
 
@@ -226,27 +227,31 @@ elab "establishes_goal" : tactic => do
 
 /-- The names the proof of a function's statement gives the call's parts. -/
 def reservedNames : List String :=
-  ["σ", "caller", "value", "hvalue", "hinj", "hinvariant", "hrequires", "hreverts_if",
+  ["σ", "caller", "value", "hvalue", "hinj", "hslots", "hinvariant", "hrequires", "hreverts_if",
     "hnot_reverts_if"]
+
+/-- Is `x` like the names of the branch conditions (`vc_0`, …) or of what the statement assumes of
+    slots (`hslots_0`, …)? -/
+def isNumberedName (x : String) : Bool := x.startsWith "vc_" || x.startsWith "hslots_"
 
 /-- The names of a function's arguments and of their bounds: the parameters' names, `h` before them
     for the bounds, or `argI`/`hargI` where those clash with the names of the other parts or of the
-    branch conditions (`vc_0`, …). -/
+    branch conditions (`isNumberedName`). -/
 def argNames (f : FunSpec) : List (Name × Name) :=
   let names := f.params.map (·.name)
   (List.range names.length).zip names |>.map fun (i, x) =>
     let clash := reservedNames.contains x || reservedNames.contains ("h" ++ x) ||
-      names.contains ("h" ++ x) || x.startsWith "vc_"
+      names.contains ("h" ++ x) || isNumberedName x || isNumberedName ("h" ++ x)
     if clash then (Name.mkSimple s!"arg{i}", Name.mkSimple s!"harg{i}")
     else (Name.mkSimple x, Name.mkSimple ("h" ++ x))
 
 /-- The names of the ghost variables' values before the call: the ghost variables' names, or
     `ghostI` where those clash with the names of the call's parts, of the arguments and their
-    bounds, or of the branch conditions (`vc_0`, …). -/
+    bounds, or of the branch conditions (`isNumberedName`). -/
 def ghostNames (c : Checked) (f : FunSpec) : List Name :=
   let taken := reservedNames ++ (argNames f).flatMap fun (x, hx) => [x.toString, hx.toString]
   (List.range c.ghosts.length).zip (c.ghosts.map (·.1)) |>.map fun (i, x) =>
-    if taken.contains x || x.startsWith "vc_" then Name.mkSimple s!"ghost{i}" else Name.mkSimple x
+    if taken.contains x || isNumberedName x then Name.mkSimple s!"ghost{i}" else Name.mkSimple x
 
 set_option hygiene false in
 /-- One half of a function's statement, `p → q` about the call: introduces `p` as `h`, unfolds the
@@ -278,6 +283,24 @@ inductive Half where
   | succeeds
 
 set_option hygiene false in
+/-- Introduces what the statement of `f` assumes of the slots of the entries `m[a][b]` the specification
+    names (`FunSpec.slots`), one hypothesis `hslots_i` for each property, with the keys written as the
+    code has them. -/
+def introSlots (f : FunSpec) : TacticM Unit := do
+  if let .tt := f.slots then return
+  evalTactic (← `(tactic| intro hslots))
+  evalTactic (← `(tactic| try simp only [Int.toNat_natCast, Ratsol.Layout.Field.get, Ratsol.Layout.bits,
+    Nat.reduceMul, Nat.pow_zero, Nat.div_one, Nat.reducePow] at hslots))
+  let rec split (i : Nat) : Formula → TacticM Unit
+    | .and _ rest => do
+      evalTactic (← `(tactic| obtain ⟨$(mkIdent (Name.mkSimple s!"hslots_{i}")):ident, hslots⟩ := hslots))
+      split (i + 1) rest
+    | _ => do
+      liftMetaTactic fun g => g.withContext do
+        return [← g.rename (← getLocalDeclFromUserName `hslots).fvarId (Name.mkSimple s!"hslots_{i}")]
+  split 0 f.slots
+
+set_option hygiene false in
 /-- Proves the statement of `f`, a goal of `meetsGoals`, as far as `vc_loop` goes. Returns, for each
     half, the goals left open. -/
 def proveFun (c : Checked) (f : FunSpec) (g : MVarId) : TacticM (List (Half × List MVarId)) := do
@@ -289,6 +312,7 @@ def proveFun (c : Checked) (f : FunSpec) (g : MVarId) : TacticM (List (Half × L
     evalTactic (← `(tactic| intro $(mkIdent x):ident))
   for (x, hx) in argNames f do
     evalTactic (← `(tactic| intro $(mkIdent x):ident $(mkIdent hx):ident))
+  introSlots f
   -- the invariant before the call is an implication before `requires`, if there is one
   if c.hasInvariant then
     evalTactic (← `(tactic| intro hinvariant))

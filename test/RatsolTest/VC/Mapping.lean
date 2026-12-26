@@ -44,6 +44,44 @@ example (hinj : MappingSlotsInjective 1) (x : Nat) (P : Prop) (hp : P)
   have _ : mappingSlot (.ofNat 0) (.ofNat x) = mappingSlot (.ofNat 0) (.ofNat 0) := h
   exact hp
 
+-- an entry of a mapping inside a mapping, with what a statement assumes of it
+example (hinj : MappingSlotsInjective 2) (a b : AccountAddress) (x : Nat) (hx : x < 2 ^ 160)
+    (h : NestedSlotApart 2 1 a.val b.val) :
+    let slot := mappingSlot (mappingSlot (.ofNat 1) (.ofNat a.val)) (.ofNat b.val)
+    slot ≠ .ofNat 1 ∧ .ofNat 0 ≠ slot ∧ slot ≠ mappingSlot (.ofNat 0) (.ofNat x)
+      ∧ mappingSlot (.ofNat 1) (.ofNat x) ≠ slot := by
+  intro slot
+  simp only [slot]
+  vc_mapping_simp
+
+-- two such entries, with the hypothesis in either order
+set_option linter.unusedVariables false in
+example (hinj : MappingSlotsInjective 1) (a b c : AccountAddress)
+    (h : NestedSlotsDistinct 0 a.val b.val 0 c.val b.val) (hac : ¬a.val = c.val) :
+    let slot x := mappingSlot (mappingSlot (.ofNat 0) (.ofNat x)) (.ofNat b.val)
+    slot a.val ≠ slot c.val ∧ slot c.val ≠ slot a.val := by
+  intro slot
+  simp only [slot]
+  vc_mapping_simp
+  omega
+
+-- every other entry, with what is assumed of it under the binders
+set_option linter.unusedVariables false in
+example (hinj : MappingSlotsInjective 1) (c d : AccountAddress) :
+    ∀ x < 2 ^ 160, ∀ y < 2 ^ 160, NestedSlotsDistinct 0 x y 0 c.val d.val → ¬x = c.val →
+      mappingSlot (mappingSlot (.ofNat 0) (.ofNat x)) (.ofNat y)
+        ≠ mappingSlot (mappingSlot (.ofNat 0) (.ofNat c.val)) (.ofNat d.val) := by
+  vc_mapping_simp
+
+-- nothing is known of an entry the statement assumes nothing about
+set_option linter.unusedTactic false in
+set_option linter.unusedVariables false in
+example (hinj : MappingSlotsInjective 1) (a b : AccountAddress) (P : Prop) (hp : P)
+    (h : mappingSlot (mappingSlot (.ofNat 0) (.ofNat a.val)) (.ofNat b.val) = .ofNat 0) : P := by
+  vc_mapping_simp
+  have _ : mappingSlot (mappingSlot (.ofNat 0) (.ofNat a.val)) (.ofNat b.val) = .ofNat 0 := h
+  exact hp
+
 -- without a collision freedom hypothesis, nothing changes
 set_option linter.unusedTactic false in
 example (a b : AccountAddress) (f : Prop → Nat) :
