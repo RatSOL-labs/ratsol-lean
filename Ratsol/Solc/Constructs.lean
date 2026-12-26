@@ -173,8 +173,12 @@ partial def references (j : Json) : List Nat :=
   (nat? j "referencedDeclaration").toList ++ (nat? j "function").toList ++
     (children j).flatMap references
 
+/-- Whether a member of a contract is a `constant`. -/
+def isConstant (n : Json) : Bool :=
+  str? n "nodeType" == some "VariableDeclaration" && str? n "mutability" == some "constant"
+
 /-- The functions, modifiers and constants that the code of contract `name` of `source` may use, by id:
-    those of the contract, of libraries, and outside contracts. The contract's own variables are not
+    those of the contract, of libraries, and outside contracts. The contract's other variables are not
     here: their initial values run in the creation code, whoever refers to them. -/
 def definitions (out : Json) (source name : String) : List (Nat × Json) :=
   let sources := match out.getObjVal? "sources" with
@@ -190,20 +194,23 @@ def definitions (out : Json) (source name : String) : List (Nat × Json) :=
       else if str? n "nodeType" == some "VariableDeclaration" then [n]
       else if str? n "nodeType" != some "ContractDefinition" then []
       else if str? n "contractKind" == some "library" then of ("VariableDeclaration" :: code)
-      else if s == source && str? n "name" == some name then of code
+      else if s == source && str? n "name" == some name then
+        of code ++ (arr n "nodes").filter isConstant
       else []
   all.filterMap fun n => (nat? n "id").map (·, n)
 
 /-- Whether the creation code runs a member of the contract without a reference to it: the
-    constructor, and the initial value of a state variable. -/
+    constructor, and the initial value of a state variable. The value of a constant runs where the
+    constant is used. -/
 def startsCreation (n : Json) : Bool :=
-  str? n "nodeType" == some "VariableDeclaration" || str? n "kind" == some "constructor"
+  (str? n "nodeType" == some "VariableDeclaration" && !isConstant n) || str? n "kind" == some "constructor"
 
 /-- Whether the runtime code runs a member of the contract without a reference to it: a function that
-    is not internal and not the constructor. -/
+    is not internal and not the constructor, or a public constant, whose getter runs its value. -/
 def startsRuntime (n : Json) : Bool :=
-  str? n "nodeType" == some "FunctionDefinition" && str? n "kind" != some "constructor" &&
-    !["internal", "private"].contains ((str? n "visibility").getD "")
+  (str? n "nodeType" == some "FunctionDefinition" && str? n "kind" != some "constructor" &&
+    !["internal", "private"].contains ((str? n "visibility").getD "")) ||
+    (isConstant n && str? n "visibility" == some "public")
 
 /-- The constructs in what runs from the members `roots` of a contract, each with its node. -/
 def reachedFrom (defs : List (Nat × Json)) (roots : List Json) :
