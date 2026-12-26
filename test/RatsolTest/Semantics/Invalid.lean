@@ -6,7 +6,7 @@ import RatsolTest.Owner.Code
 
 On the EVM `invalid` undoes everything the call did, as `revert(0, 0)` does. The semantics ends such a
 call with an exception of its own, `InvalidInstruction`. These theorems pin that it counts as a revert
-with empty revert data, whatever was written before it, and that running out of fuel does not.
+with empty revert data, also after a write to storage, and that running out of fuel does not.
 -/
 
 namespace RatsolTest.Semantics

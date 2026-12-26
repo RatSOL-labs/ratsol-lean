@@ -59,8 +59,8 @@ def txStateWith (code : YulContract) (storage : Storage) (caller : AccountAddres
 
 /-- `true` iff the call reverted: it ended in `revert` or in `invalid`. On the EVM both undo everything
 the call did; `invalid` also uses up the call's gas, which the semantics does not model. `invalid` is
-the only builtin that raises `InvalidInstruction`. The other exceptions are not reverts: they are
-limits of the semantics, such as running out of fuel. -/
+the only builtin that raises `InvalidInstruction`. No other exception counts as a revert: most are
+limits of the semantics, such as running out of fuel, after which the EVM may go on. -/
 def callReverted : Except EvmYul.Yul.Exception (EvmYul.Yul.State × List EvmYul.Literal) → Bool
   | .error (.Revert _) => true
   | .error .InvalidInstruction => true
