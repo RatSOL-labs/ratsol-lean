@@ -89,7 +89,7 @@ The table leaves out what the examples of [`ratsol-examples`](https://github.com
 | `immutable` | `ImmutableVariable` | UNSUPPORTED | UNSUPPORTED | as now |  |
 | `transient` | `TransientVariable` | UNSUPPORTED | UNSUPPORTED | as now |  |
 | mapping with `uint256` keys | `UintKeyMapping` | PROVED | DISPROVED | as now | A specification cannot read the mapping |
-| nested mapping | `NestedMapping` | PROVED | DISPROVED | as now | A specification cannot read the mapping |
+| nested mapping | `NestedMapping` | PROVED | DISPROVED | as now | For `address` keys |
 | mapping to `bool` | `BoolMapping` | PROVED | DISPROVED | as now | A specification cannot read the mapping |
 | several return values | `SeveralReturns` | PROVED | DISPROVED | as now | A specification cannot say what they are |
 | named return value | `NamedReturn` | PROVED | DISPROVED | as now |  |
