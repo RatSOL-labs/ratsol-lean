@@ -45,14 +45,14 @@ example : returnedValue? (.uint 256) ⟨Array.replicate 31 0⟩ = none := by ker
 -- the call is not one the statement is about; the code is not run, whatever it is.
 example (code : Yul.Ast.YulContract) :
     (match replay code ⟨"C", none, [], [("n", 0)], .le (.lit 1) (.ghost 0)⟩
-        ⟨"f", [], none, 0, .tt, .ff, .tt, [.add (.ghost 0) (.lit 1)]⟩
+        ⟨"f", [], none, 0, .tt, .ff, .tt, [.add (.ghost 0) (.lit 1)], .tt⟩
         { caller := 0, value := .ofNat 0, args := [], storage := [] } with
       | .notACall _ => true
       | _ => false) = true := by
   kernel_rfl
 example (code : Yul.Ast.YulContract) :
     (match replay code ⟨"C", none, [], [("n", 0)], .le (.lit 1) (.ghost 0)⟩
-        ⟨"f", [], none, 0, .tt, .ff, .tt, [.add (.ghost 0) (.lit 1)]⟩
+        ⟨"f", [], none, 0, .tt, .ff, .tt, [.add (.ghost 0) (.lit 1)], .tt⟩
         { caller := 0, value := .ofNat 0, args := [], storage := [], ghosts := [0] } with
       | .notACall _ => true
       | _ => false) = true := by
@@ -68,7 +68,7 @@ def verdict (body : String) (revertsIf : Ratsol.Spec.Formula) : String :=
   | .error e => s!"does not read: {e}"
   | .ok code =>
     match replay code ⟨"C", none, [], [], .tt⟩
-        ⟨"f", [], none, 0, .tt, revertsIf, .tt, []⟩
+        ⟨"f", [], none, 0, .tt, revertsIf, .tt, [], .tt⟩
         { caller := 0, value := .ofNat 0, args := [], storage := [] } with
     | .violated .notReverted => "violated: not reverted"
     | .violated .failed => "violated: failed"

@@ -1,7 +1,7 @@
 import Ratsol.Abi.Selector
 import Ratsol.Layout.Storage
 import Ratsol.Spec.Parser
-import Ratsol.Spec.Term
+import Ratsol.Spec.Nested
 
 /-!
 # Checking a specification against the contract
@@ -23,8 +23,10 @@ connectives):
 - `+ - *` and `< <= > >=` take numbers; `==` and `!=` take two numbers, two addresses, two `bytesN` of
   the same `N` or two propositions (then `==` is `↔`); `&& || ! ==>` take propositions; `c ? a : b`
   takes a proposition and two numbers, two addresses or two `bytesN` of the same `N`;
-- `m[k]` needs a mapping state variable with `address` keys and `uint256` values (the only mappings
-  supported so far), and an address `k`;
+- `m[k]` needs a mapping state variable with `address` keys and `uint256` values, and an address `k`;
+- `m[a][b]` needs a mapping state variable from `address` to such a mapping, and two addresses `a` and
+  `b`, each of which is `msg.sender`, a parameter, a state variable or a `forall` variable. These are
+  the only mappings supported so far;
 - numbers are integers, so a `uintN` and an `intN` can be added and compared;
 - `type(T).max` and `type(T).min` need `T = uintN` or `T = intN`; `forall (T x) e` ranges over the values of `T`;
 - every clause is a proposition.
@@ -32,7 +34,8 @@ connectives):
 Where. `old(e)` and `result` are only allowed in `ensures` and `update`, `result` only for a
 function that returns a value, and `old` cannot be nested. Outside `old`, a state variable in
 `ensures` and `update` is read after the call; in `requires` and `reverts_if` there is only the
-state before it.
+state before it. `m[a][b]` is not allowed in an invariant, and with a `forall` variable as a key it is
+only allowed in `ensures`.
 
 Sums, ghost variables and invariants.
 
@@ -60,7 +63,11 @@ says something about every function the contract's dispatcher selects. A functio
 
 If the contract has a mapping, the theorems for its specification assume that keccak256 gives
 distinct slots (`Ratsol.Layout.MappingSlotsInjective n`), where `n` is the number of slots its state
-variables take: `slotsHyp`.
+variables take: `slotsHyp`. That says nothing about the slot of `m[a][b]`, so the theorem of a function
+also assumes that the slots of the entries `m[a][b]` its clauses name do not collide: `FunSpec.slots`,
+about the call's caller, arguments and storage. For an entry with a `forall` variable as a key, the
+same is assumed inside the `forall`, for each value of the variable (`Ratsol.Spec.Nested`): there the
+clause says nothing about a value for which the slots collide.
 -/
 
 namespace Ratsol.Spec
@@ -87,6 +94,9 @@ structure FunSpec where
   /-- The value of each ghost variable after a call that does not revert, in the order they are
       declared: `Term.ghost i` (its value before the call) for one the function does not update. -/
   updates : List Term
+  /-- What the theorem assumes of keccak256 for the entries `m[a][b]` that the clauses name, about the
+      storage before the call (`tt` for none). -/
+  slots : Formula := .tt
 
 /-- A checked specification. -/
 structure Checked where
@@ -114,6 +124,14 @@ def _root_.Ratsol.Abi.SolType.bound : SolType → Nat
   | .address => 2 ^ 160
   | .bool => 2
   | .mapping _ _ => 0
+
+/-- The number of slots the state variables take. -/
+def slotCount (vars : List Placed) : Nat := (vars.map (·.slot)).foldl max 0 + 1
+
+/-- The entries `m[a][b]` that the clauses of a function read. -/
+def FunSpec.nestedEntries (f : FunSpec) : List NestedEntry :=
+  f.requires.nestedEntries true ++ f.revertsIf.nestedEntries true ++ f.ensures.nestedEntries true ++
+    f.updates.flatMap (·.nestedEntries true)
 
 namespace Resolve
 
@@ -153,6 +171,10 @@ structure Scope where
   readGhosts : Bool
   /-- Whether this is an invariant, about one state and not about a call. -/
   invariant : Bool
+  /-- The number of static slots. -/
+  slots : Nat
+  /-- The entries `m[a][b]` that the function's clauses name with keys the call determines. -/
+  entries : List NestedEntry
 
 /-- The position and type of the name `x` in a list of declarations. -/
 def lookup (x : String) : List Param → Option (Nat × SolType)
@@ -187,9 +209,42 @@ def Scope.mapping (s : Scope) (x : String) : Except String Placed :=
     | some p =>
       match p.type with
       | .mapping .address (.uint 256) => .ok p
+      | .mapping .address (.mapping .address (.uint 256)) =>
+        .error s!"'{p.name}' is a mapping inside a mapping: only its entries {p.name}[a][b] can be read"
       | .mapping _ _ => .error s!"'{p.name}': only mappings from address to uint256 are supported"
       | _ => .error s!"'{p.name}' is not a mapping"
     | none => .error s!"unknown name '{x}'"
+
+/-- The mapping state variable `x`, for `m[a][b]`. -/
+def Scope.nestedMapping (s : Scope) (x : String) : Except String Placed :=
+  if (lookup x s.bound).isSome || (lookup x s.params).isSome || s.ghosts.contains x then
+    .error s!"'{x}' is not a mapping"
+  else match findPlaced? s.vars x with
+    | some p =>
+      match p.type with
+      | .mapping .address (.mapping .address (.uint 256)) =>
+        if s.invariant then
+          .error s!"an invariant cannot read an entry of '{p.name}', a mapping inside a mapping"
+        else .ok p
+      | .mapping _ (.mapping _ _) =>
+        .error s!"'{p.name}': only mappings from address to address to uint256 are supported"
+      | .mapping _ _ => .error s!"'{p.name}' takes one key, not two"
+      | _ => .error s!"'{p.name}' is not a mapping"
+    | none => .error s!"unknown name '{x}'"
+
+/-- The key `r` of the mapping inside a mapping `x`. -/
+def Scope.nestedKey (s : Scope) (x : String) (r : Typed) : Except String Term :=
+  match r with
+  | .addr key =>
+    if !key.isNestedKey then
+      .error s!"a key of '{x}' must be msg.sender, a parameter, a state variable or a forall variable"
+    else if key.isBound && (!s.ensures || s.readGhosts) then
+      .error s!"a forall variable can be a key of '{x}' only in ensures"
+    else .ok key
+  | r => .error s!"a key of '{x}' must be an address, not {r.describe}"
+
+/-- `p₁ → (p₂ → ... → q)`. -/
+def assumingAll (ps : List Formula) (q : Formula) : Formula := ps.foldr .imp q
 
 /-- The position of `x` in a list. -/
 def indexOf? (x : String) : List String → Option Nat
@@ -226,6 +281,11 @@ def resolve (s : Scope) : Expr → Except String Typed
             if s.readGhosts then .ok (.num (.ghost i))
             else .error s!"the ghost variable '{x}' can only be read in an invariant or an update"
           | none => .error s!"unknown name '{x}'"
+  | .index (.index (.name x) a) b => do
+    let p ← s.nestedMapping x
+    let outer ← s.nestedKey x (← resolve s a)
+    let inner ← s.nestedKey x (← resolve s b)
+    .ok (.num (.nested s.old p.slot outer inner))
   | .index m k => do
     let p ← match m with
       | .name x => s.mapping x
@@ -297,7 +357,9 @@ def resolve (s : Scope) : Expr → Except String Typed
   | .all t x body => do
     if s.declares x then .error s!"the name '{x}' is already used"
     else match ← resolve { s with bound := ⟨t, x⟩ :: s.bound } body with
-      | .prop p => .ok (.prop (.all t.bound p))
+      | .prop p =>
+        let entries := distinctEntries ((p.nestedEntries false).filter (·.isBound))
+        .ok (.prop (.all t.bound (assumingAll (slotFacts s.slots s.entries entries) p)))
       | r => .error s!"the body of forall must be a proposition, not {r.describe}"
 
 /-- `p₁ ∧ (p₂ ∧ ...)`, or `tt` for no formula. -/
@@ -326,32 +388,35 @@ def repeated? : List (String × Nat) → Option (String × Nat)
     | none => repeated? rest
 
 /-- Where a clause of `f` is, for a contract with state variables `vars` and ghost variables
-    `ghosts`. -/
-def clauseScope (vars : List Placed) (ghosts : List String) (f : Function) (k : ClauseKind) : Scope :=
+    `ghosts`, when the clauses of `f` name the entries `entries` of mappings inside mappings. -/
+def clauseScope (vars : List Placed) (ghosts : List String) (entries : List NestedEntry)
+    (f : Function) (k : ClauseKind) : Scope :=
   let after := match k with
     | .ensures | .update _ => true
     | _ => false
   let readGhosts := match k with
     | .update _ => true
     | _ => false
-  ⟨vars, f.params, [], if after then f.returns else none, after, false, ghosts, readGhosts, false⟩
+  ⟨vars, f.params, [], if after then f.returns else none, after, false, ghosts, readGhosts, false,
+    slotCount vars, entries⟩
 
 /-- The meaning of one clause of `f`, a proposition. -/
-def clause (vars : List Placed) (ghosts : List String) (f : Function) (c : Clause) :
-    Except Error Formula :=
-  match resolve (clauseScope vars ghosts f c.kind) c.expr with
+def clause (vars : List Placed) (ghosts : List String) (entries : List NestedEntry) (f : Function)
+    (c : Clause) : Except Error Formula :=
+  match resolve (clauseScope vars ghosts entries f c.kind) c.expr with
   | .ok (.prop p) => .ok p
   | .ok r => .error ⟨c.pos, s!"a clause must be a proposition, not {r.describe}"⟩
   | .error msg => .error ⟨c.pos, msg⟩
 
 /-- The formulas of the clauses of `f` of kind `k`, in order. -/
-def clausesOf (vars : List Placed) (ghosts : List String) (f : Function) (k : ClauseKind) :
-    Except Error (List Formula) :=
-  (f.clauses.filter (·.kind = k)).mapM (clause vars ghosts f)
+def clausesOf (vars : List Placed) (ghosts : List String) (entries : List NestedEntry) (f : Function)
+    (k : ClauseKind) : Except Error (List Formula) :=
+  (f.clauses.filter (·.kind = k)).mapM (clause vars ghosts entries f)
 
 /-- The value each ghost variable has after a call of `f`, in the order they are declared: what
     `update` says, or its value before the call. -/
-def updates (vars : List Placed) (ghosts : List String) (f : Function) : Except Error (List Term) := do
+def updates (vars : List Placed) (ghosts : List String) (entries : List NestedEntry) (f : Function) :
+    Except Error (List Term) := do
   let ups := f.clauses.filterMap fun c => match c.kind with
     | .update x => some (x, c)
     | _ => none
@@ -363,7 +428,7 @@ def updates (vars : List Placed) (ghosts : List String) (f : Function) : Except 
     match ups.lookup x with
     | none => .ok (.ghost i)
     | some c =>
-      match resolve (clauseScope vars ghosts f c.kind) c.expr with
+      match resolve (clauseScope vars ghosts entries f c.kind) c.expr with
       | .ok (.num t) => .ok t
       | .ok r => .error ⟨c.pos, s!"the value of a ghost variable must be a number, not {r.describe}"⟩
       | .error msg => .error ⟨c.pos, msg⟩
@@ -379,11 +444,19 @@ def function (i : Interface) (vars : List Placed) (ghosts : List String) (f : Fu
     throw ⟨f.pos, s!"the parameter '{x}' has the name of a ghost variable"⟩
   let sig := signature f.name (f.params.map (·.type))
   let some sel := i.selectors.lookup sig | throw ⟨f.pos, s!"the contract has no function {sig}"⟩
-  let requires ← clausesOf vars ghosts f .requires
-  let revertsIf ← clausesOf vars ghosts f .revertsIf
-  let ensures ← clausesOf vars ghosts f .ensures
-  let ups ← updates vars ghosts f
-  return ⟨f.name, f.params, f.returns, sel, conj requires, disj revertsIf, conj ensures, ups⟩
+  let resolved (entries : List NestedEntry) : Except Error FunSpec := do
+    let requires ← clausesOf vars ghosts entries f .requires
+    let revertsIf ← clausesOf vars ghosts entries f .revertsIf
+    let ensures ← clausesOf vars ghosts entries f .ensures
+    let ups ← updates vars ghosts entries f
+    return ⟨f.name, f.params, f.returns, sel, conj requires, disj revertsIf, conj ensures, ups,
+      conj (slotFacts (slotCount vars) [] entries)⟩
+  -- a `forall` assumes that its entries `m[a][b]` do not collide with those of the whole function, so
+  -- the clauses are read once to find these
+  let r ← resolved []
+  match closedEntries r.nestedEntries with
+  | [] => return r
+  | entries => resolved entries
 
 /-- The ghost variables of a file, checked: `uint256`, and names that are neither state variables
     nor declared twice. -/
@@ -401,15 +474,12 @@ def ghostDecls (vars : List Placed) (gs : List Ghost) : Except Error (List (Stri
 
 /-- The meaning of an invariant: a proposition about one state. -/
 def invariant (vars : List Placed) (ghosts : List String) (c : Clause) : Except Error Formula :=
-  match resolve ⟨vars, [], [], none, false, false, ghosts, true, true⟩ c.expr with
+  match resolve ⟨vars, [], [], none, false, false, ghosts, true, true, slotCount vars, []⟩ c.expr with
   | .ok (.prop p) => .ok p
   | .ok r => .error ⟨c.pos, s!"an invariant must be a proposition, not {r.describe}"⟩
   | .error msg => .error ⟨c.pos, msg⟩
 
 end Resolve
-
-/-- The number of slots the state variables take. -/
-def slotCount (vars : List Placed) : Nat := (vars.map (·.slot)).foldl max 0 + 1
 
 /-- Checks `s` against the interface `i`. -/
 def check (i : Interface) (s : SpecFile) : Except Error Checked := do

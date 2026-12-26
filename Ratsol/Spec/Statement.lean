@@ -33,7 +33,10 @@ encoding of some `res < bound T`, and `result` in `ensures` is `res`.
 The arguments range over the values of their types, encoded as the ABI encodes them: a call with
 other calldata (dirty upper bits, too short, an unknown selector) is not covered. The storage, the
 caller and `msg.value` are arbitrary. If the contract has a mapping, the statement assumes
-`MappingSlotsInjective n` for its `n` slots (`Ratsol.Layout.Mapping`).
+`MappingSlotsInjective n` for its `n` slots (`Ratsol.Layout.Mapping`). If the specification of `f`
+reads entries `m[a][b]` of a mapping inside a mapping, the statement also assumes, before everything
+else about the call, that their slots do not collide: `slots` (`Ratsol.Spec.Nested`), one property for
+each entry it names and each two of them, read in `σ`.
 
 The call runs `callDispatcher` with fuel 100 on a single account holding the code and the storage
 (`Ratsol.Yul.Harness.txStateWith`).
@@ -105,12 +108,13 @@ def Succeeds (returns : Option SolType) (r : Except Yul.Exception (Yul.State × 
         returnData r = some (UInt256.ofNat (t.encode res)).toByteArray ∧ post σ' res
 
 /-- The theorem that `code` meets the specification `f`, for a specification with the invariant
-`inv` and `ghosts` ghost variables, without the keccak256 hypothesis. -/
+`inv` and `ghosts` ghost variables, without the keccak256 hypothesis on the contract's mappings. -/
 def FunSpec.statement (code : Ast.YulContract) (inv : Formula) (ghosts : Nat) (f : FunSpec) : Prop :=
   ∀ (σ : Storage) (caller : AccountAddress) (value : UInt256),
     forallGhosts ghosts fun gs =>
     forallArgs (f.params.map (·.type)) fun args =>
       let env : Env := ⟨σ, σ, caller, value, args, [], 0, gs⟩
+      assuming f.slots env <|
       assuming inv env <|
       assuming f.requires env <|
         let r := call code σ caller value f.selector (encodeArgs (f.params.map (·.type)) args)

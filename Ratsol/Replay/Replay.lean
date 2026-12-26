@@ -15,8 +15,8 @@ evaluates the specification on it (`Formula.truth?`). Its verdict:
 - `unknown`: a clause cannot be evaluated on this call (a `forall` none of whose candidates is a
   counterexample, `Ratsol.Replay.Eval`), or the call runs out of fuel;
 - `notACall`: the statement is not about this call: an argument is not a value of its type, the
-  call does not give each ghost variable a value, or the invariant or `requires` does not hold
-  before it.
+  call does not give each ghost variable a value, the slots of the entries `m[a][b]` the specification
+  names collide, or the invariant or `requires` does not hold before it.
 
 A call that runs out of fuel fails the statement, which asks for a call that ends. But the fuel is a
 bound of the semantics, not of the EVM, where the same call may end as the specification says: a long
@@ -44,7 +44,8 @@ For a contract with a mapping, the theorem `ratsol verify` proves assumes `Mappi
 counterexample refutes `f.statement` under that hypothesis (`MappingSlotsInjective 0`, which holds,
 for a contract without a mapping), so it refutes the theorem as long as the hypothesis holds, which
 it is believed to. The same goes for `NestedSlotsApart n`, about the entries `m[a][b]` whose keys are
-values of the call.
+values of the call: with it, the replay knows that the call meets what the statement of a function
+that reads such entries assumes of their slots (`FunSpec.slots`).
 -/
 
 namespace Ratsol.Replay
@@ -203,6 +204,10 @@ def replay (code : Ast.YulContract) (c : Checked) (f : FunSpec) (cx : Counterexa
   else if cx.ghosts.length ≠ c.ghosts.length then
     .notACall "the call does not give each ghost variable a value"
   else
+    match f.slots.truth? slots cx.candidates cx.env with
+    | some false => .notACall "the slots of the mapping entries collide"
+    | none => .unknown "whether the slots of the mapping entries collide is not known"
+    | some true =>
     match c.invariant.truth? slots cx.candidates cx.env with
     | some false => .notACall "the invariant does not hold before the call"
     | none => .unknown "the invariant cannot be evaluated before this call"
@@ -342,6 +347,11 @@ theorem replay_violated {code : Ast.YulContract} {c : Checked} {f : FunSpec} {cx
   simp only [hlen, ne_eq, not_true_eq_false, ite_false] at h
   have hs := forallGhosts_apply _ _ _ hlen (hs cx.storageBefore cx.caller cx.value)
   have hs := forallArgs_apply _ _ _ hfit hs
+  rcases hslots : f.slots.truth? (slotsOf c) cx.candidates cx.env with _ | _ | _ <;> simp only [hslots] at h
+  · cases h
+  · cases h
+  have hs := assuming_apply (p := f.slots) (env := cx.env)
+    ((Formula.truth?_sound _ _ hinj hnested _ _ _ hslots).2 rfl) hs
   rcases hinv : c.invariant.truth? (slotsOf c) cx.candidates cx.env with _ | _ | _ <;> simp only [hinv] at h
   · cases h
   · cases h
