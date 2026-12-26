@@ -103,6 +103,7 @@ import RatsolTest.Listing.VC
 import RatsolTest.Position.VC
 import RatsolTest.ERC20.Interface
 import RatsolTest.ERC20.Code
+import RatsolTest.ERC20.VC
 import RatsolTest.Events.VC
 import RatsolTest.Allowance.Code
 import RatsolTest.Allowance.Interface
