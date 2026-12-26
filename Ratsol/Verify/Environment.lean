@@ -18,9 +18,11 @@ differential test compares them with the EVM in the environment they are given. 
 a syntax tree, so they are here too, for constructors.
 
 Loops and recursion are refused as well. The semantics runs them, but the proofs do not go through
-them, so the result would be `UNKNOWN` without saying what stands in the way. The Yul decides, not the
-source: a library's function with a loop does not matter to a contract that does not call it. In creation code
-they matter only if there is a theorem about the deployment, for a specification with an invariant.
+them, so the result would be `UNKNOWN` without saying what stands in the way. Both the Yul and the
+source must have them: a library's function with a loop does not matter to a contract that does not
+call it, and a loop only `solc` wrote, such as the one for `**`, may be on a path the proof does not
+need. In creation code they matter only if there is a theorem about the deployment, for a
+specification with an invariant.
 
 The caller, the value, the calldata and the storage are not here: the theorems hold for all of them.
 -/
@@ -99,29 +101,39 @@ def refused : List (String × String) :=
     | (f, some solidity) => (f, s!"{f} ({solidity})")
     | (f, none) => (f, f)) ++
   Lower.codeBuiltins.map (fun f => (f, f)) ++
-  [(forLoop, "a loop, such as one that copies an array"), (recursion, recursion)]
+  [(forLoop, forLoop), (recursion, recursion)]
 
 /-- What `code` uses of `refused` except `allowed`, each once, in the order of that list. -/
 def refusedIn (code : List Cst.Stmt) (allowed : List String := []) : List (String × String) :=
   let calls := stmtsCalls code ++ if hasRecursion code then [recursion] else []
   refused.filter fun (f, _) => calls.contains f && !allowed.contains f
 
-/-- Fails if the runtime or the creation code uses something of `refused`. Creation code may read its
-    own bytes, and have loops and recursion unless `deployment`: whether a theorem about the
-    deployment is to be proved. The reason names the
-    constructs of the source it comes from, with their places, and then what none of them accounts
-    for: `solc` writes some Yul on its own. -/
+/-- Fails if the runtime or the creation code uses something of `refused`. The reason names the
+    constructs of the source it comes from, with their places, and then the builtins none of them
+    accounts for.
+
+    A loop or recursion is refused only if the source has it: `solc` writes loops of its own, for `**`
+    and to copy arrays, and dispatches function pointers in a way that can look like recursion. In
+    creation code it is refused only for `deployment`: if a theorem about the deployment is to be
+    proved. Creation code may also read its own bytes. -/
 def checkCode (constructs : List Construct) (creation runtime : List Cst.Stmt)
     (deployment : Bool) : Except String Unit := do
+  let check (part : String) (constructs : List Construct) (code : List Cst.Stmt)
+      (allowed : List String) : List Construct × Option String :=
+    let used := refusedIn code allowed
+    let shown := constructs.filter (·.yul.any fun y => used.any (·.1 == y))
+    let left := used.filter fun (f, _) =>
+      f != forLoop && f != recursion && !(shown.any (·.yul.contains f))
+    (shown, if left.isEmpty then none
+      else some s!"the {part} code uses {", ".intercalate (left.map (·.2))}")
   let allowed := Lower.codeBuiltins ++ if deployment then [] else [forLoop, recursion]
-  let parts := [("runtime", refusedIn runtime), ("creation", refusedIn creation allowed)]
-  let used := parts.flatMap fun (_, fs) => fs.map (·.1)
-  let shown := constructs.filter (·.yul.any used.contains)
-  let left := parts.filterMap fun (part, fs) =>
-    match fs.filter fun (f, _) => !(shown.any (·.yul.contains f)) with
-    | [] => none
-    | fs => some s!"the {part} code uses {", ".intercalate (fs.map (·.2))}"
+  let (inRuntime, runtimeLeft) := check "runtime" (constructs.filter (·.runtime)) runtime []
+  let (inCreation, creationLeft) :=
+    check "creation" (constructs.filter (·.creation)) creation allowed
+  let shown := constructs.filter fun c =>
+    (inRuntime ++ inCreation).any (·.found == c.found)
   let named := if shown.isEmpty then [] else [", ".intercalate (shown.map (·.found.render))]
-  unless (named ++ left).isEmpty do .error ("; ".intercalate (named ++ left))
+  let reasons := named ++ runtimeLeft.toList ++ creationLeft.toList
+  unless reasons.isEmpty do .error ("; ".intercalate reasons)
 
 end Ratsol.Verify

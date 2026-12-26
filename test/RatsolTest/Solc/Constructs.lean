@@ -98,10 +98,18 @@ def yulFunction (name : String) (body : List Json) : Json :=
   let body := Json.arr body.toArray
   json% {nodeType: "YulFunctionDefinition", src: "2:1:0", name: $name, body: $body}
 
+def assembly (statements : List Json) : Json :=
+  let statements := Json.arr statements.toArray
+  json% {nodeType: "InlineAssembly", AST: {nodeType: "YulBlock", statements: $statements}}
+
 #guard names [yulCall "timestamp"] == ["`timestamp` in assembly (a.sol:1)"]
-#guard names [yulFunction "f" [yulCall "f"]]
+#guard names [assembly [yulFunction "f" [yulCall "f"]]]
   == ["`f` in assembly (a.sol:1)", "the recursive assembly function `f` (a.sol:3)"]
-#guard names [yulFunction "f" [yulCall "g"]] == ["`g` in assembly (a.sol:1)"]
+#guard names [assembly [yulFunction "f" [yulCall "g"]]] == ["`g` in assembly (a.sol:1)"]
+-- through another function
+#guard names [assembly [yulFunction "f" [yulCall "g"], yulFunction "g" [yulCall "f"]]]
+  == ["`g` in assembly (a.sol:1)", "`f` in assembly (a.sol:1)",
+    "the recursive assembly function `f` (a.sol:3)", "the recursive assembly function `g` (a.sol:3)"]
 
 /-! ## The code that can run -/
 
@@ -122,6 +130,21 @@ def loop (line : Nat) (file : Nat := 0) : Json :=
     function: 3}] "external"]]
     [definition "L" "library" [function 2 [loop 2 1], function 4 [loop 4 1]], function 3 [loop 3 1]]).map
       (·.found.render) == ["a `for` loop (b.sol:2)", "a `for` loop (b.sol:3)"]
+-- so do constants, of libraries and outside contracts
+#guard
+  let constant (id line : Nat) : Json := json% {nodeType: "VariableDeclaration", id: $id,
+    value: $(call "sha256" line)}
+  (found [constant 2 2, constant 5 5, definition "L" "library" [constant 3 3],
+    definition "C" "contract" [function 1 [ref 2, ref 3] "external"]]).map (·.found.render)
+      == ["`sha256` (a.sol:2)", "`sha256` (a.sol:3)"]
+-- what the constructor and what the other functions run is told apart
+#guard (found [definition "C" "contract" [function 1 [loop 1, ref 3] "external",
+    (function 2 [loop 2, ref 3] "public").setObjVal! "kind" "constructor", function 3 [loop 3]]]).map
+      (fun c => (c.found.place, c.creation, c.runtime))
+  == [(" (a.sol:1)", false, true), (" (a.sol:2)", true, false), (" (a.sol:3)", true, true)]
+-- a variable whose initial value calls a function that reads it is no recursion
+#guard (found [definition "C" "contract" [json% {nodeType: "VariableDeclaration", id: 1,
+    value: $(ref 2)}, function 2 [ref 1]]]).isEmpty
 -- another contract's function runs in that contract
 #guard (found [definition "C" "contract" [function 1 [ref 2] "external"],
   definition "D" "contract" [function 2 [loop 2] "external"]]).isEmpty

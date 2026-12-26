@@ -131,7 +131,7 @@ def readCompiled (r : Result) (outText name : String) (texts : List (String × B
   let r := { r with compiler := some compiler }
   checkPinned r compiler
   if refersToLibrary entry then
-    let calls := (constructs out source name sources).filter (·.yul.contains "delegatecall")
+    let calls := (constructs out source name sources).filter (·.yul.contains linkerSymbol)
     let places := calls.map fun c => c.found.render
     let which := if places.isEmpty then "" else s!": {", ".intercalate places}"
     stop r .unsupported s!"the contract uses a library, which is outside the supported subset{which}"

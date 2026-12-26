@@ -9,8 +9,9 @@ an interface both show up as `gas` and `staticcall`. `constructs` finds what the
 with its place, and what it becomes in Yul, so that a reason can name what the user wrote.
 
 It looks at the code that can run: the contract's own members except internal functions and
-modifiers, and the functions and modifiers they refer to, in the contract, in libraries and among
-free functions. The optimizer may still remove a construct found here, and what is found here
+modifiers, and the functions, modifiers and constants they refer to, in the contract, in libraries
+and outside contracts. It keeps apart what the creation code runs, from the constructor and the
+initial values, and what the runtime code runs, from the other functions. The optimizer may still remove a construct found here, and what is found here
 refuses nothing on its own.
 -/
 
@@ -22,6 +23,10 @@ open Lean (Json)
 structure Construct where
   found : Found
   yul : List String
+  /-- Whether the creation code can run it. -/
+  creation : Bool := true
+  /-- Whether the runtime code can run it. -/
+  runtime : Bool := true
   deriving Repr
 
 /-- Stands for a loop among the names of Yul builtins. No Yul function can have this name, since it
@@ -31,6 +36,9 @@ def forLoop : String := "for"
 /-- Stands for a function that calls itself, directly or through others, among the names of Yul
     builtins. No Yul identifier has a space. -/
 def recursion : String := "a recursive function"
+
+/-- The builtin for the address of a library that is deployed on its own. -/
+def linkerSymbol : String := "linkersymbol"
 
 namespace Constructs
 
@@ -56,7 +64,7 @@ private def children : Json → List Json
     `delegatecall` one of a library that is deployed on its own. -/
 def callKinds : List (String × String × List String) := [
   ("external", "an external call", ["call", "staticcall", "gas", "extcodesize"]),
-  ("delegatecall", "a call of a deployed library", ["delegatecall", "gas"]),
+  ("delegatecall", "a call of a deployed library", ["delegatecall", "gas", linkerSymbol]),
   ("barecall", "`call`", ["call", "gas"]),
   ("barestaticcall", "`staticcall`", ["staticcall", "gas"]),
   ("baredelegatecall", "`delegatecall`", ["delegatecall", "gas"]),
@@ -123,25 +131,7 @@ def ofNode (j : Json) : Option (String × List String) := do
   | "YulFunctionCall" =>
     let f ← (j.getObjVal? "functionName").toOption.bind (str? · "name")
     return (s!"`{f}` in assembly", [f])
-  | "YulFunctionDefinition" =>
-    let f ← str? j "name"
-    guard ((assemblyCalls j).contains f)
-    return (s!"the recursive assembly function `{f}`", [recursion])
   | _ => none
-
-/-- The constructs in `j`, each with its node. -/
-partial def inNode (j : Json) : List (Json × String × List String) :=
-  if str? j "nodeType" == some "TryStatement" then
-    -- the call belongs to the `try`; its arguments and the clauses are looked at as usual
-    let call := (j.getObjVal? "externalCall").toOption.getD .null
-    let yul := ((ofNode call).map (·.2)).getD []
-    (j, "`try`/`catch`", yul) :: (children call ++ arr j "clauses").flatMap inNode
-  else ((ofNode j).map fun c => (j, c)).toList ++ (children j).flatMap inNode
-
-/-- The ids of what `j` refers to. An operator defined by the user has its `function`. -/
-partial def references (j : Json) : List Nat :=
-  (nat? j "referencedDeclaration").toList ++ (nat? j "function").toList ++
-    (children j).flatMap references
 
 /-- What can be reached from `start` over `next`, `start` included, each once. -/
 partial def reachable {α : Type} [BEq α] (next : α → List α) (start : List α) : List α :=
@@ -155,29 +145,77 @@ where
 def onCycle {α : Type} [BEq α] (next : α → List α) (a : α) : Bool :=
   (reachable next (next a)).contains a
 
-/-- The functions and modifiers that the code of contract `name` of `source` may run, by id: those of
-    the contract, of libraries, and free functions. -/
+/-- The functions defined in `j`, the root of an inline assembly block, with their nodes. -/
+partial def assemblyFunctions (j : Json) : List (String × Json) :=
+  let own := if str? j "nodeType" == some "YulFunctionDefinition" then
+      ((str? j "name").map (·, j)).toList
+    else []
+  own ++ (children j).flatMap assemblyFunctions
+
+/-- The constructs in `j`, each with its node. -/
+partial def inNode (j : Json) : List (Json × String × List String) :=
+  if str? j "nodeType" == some "TryStatement" then
+    -- the call belongs to the `try`; its arguments and the clauses are looked at as usual
+    let call := (j.getObjVal? "externalCall").toOption.getD .null
+    let yul := ((ofNode call).map (·.2)).getD []
+    (j, "`try`/`catch`", yul) :: (children call ++ arr j "clauses").flatMap inNode
+  else
+    let recursive := if str? j "nodeType" == some "InlineAssembly" then
+        let functions := assemblyFunctions j
+        let next (f : String) := ((functions.lookup f).map assemblyCalls).getD []
+        (functions.filter fun (f, _) => onCycle next f).map fun (f, n) =>
+          (n, s!"the recursive assembly function `{f}`", [recursion])
+      else []
+    recursive ++ ((ofNode j).map fun c => (j, c)).toList ++ (children j).flatMap inNode
+
+/-- The ids of what `j` refers to. An operator defined by the user has its `function`. -/
+partial def references (j : Json) : List Nat :=
+  (nat? j "referencedDeclaration").toList ++ (nat? j "function").toList ++
+    (children j).flatMap references
+
+/-- The functions, modifiers and constants that the code of contract `name` of `source` may use, by id:
+    those of the contract, of libraries, and outside contracts. The contract's own variables are not
+    here: their initial values run in the creation code, whoever refers to them. -/
 def definitions (out : Json) (source name : String) : List (Nat × Json) :=
-  let isDefinition (n : Json) :=
-    [some "FunctionDefinition", some "ModifierDefinition"].contains (str? n "nodeType")
   let sources := match out.getObjVal? "sources" with
     | .ok (.obj members) => members.toList
     | _ => []
-  sources.flatMap fun (s, j) =>
+  let code := ["FunctionDefinition", "ModifierDefinition"]
+  let all := sources.flatMap fun (s, j) =>
     let nodes := ((j.getObjVal? "ast").toOption.map (arr · "nodes")).getD []
-    let own := nodes.flatMap fun n =>
-      if str? n "nodeType" != some "ContractDefinition" then [n]
-      else if str? n "contractKind" == some "library" || (s == source && str? n "name" == some name)
-      then arr n "nodes" else []
-    (own.filter isDefinition).filterMap fun n => (nat? n "id").map (·, n)
+    nodes.flatMap fun n =>
+      let of (types : List String) :=
+        (arr n "nodes").filter fun m => types.contains ((str? m "nodeType").getD "")
+      if code.contains ((str? n "nodeType").getD "") then [n]
+      else if str? n "nodeType" == some "VariableDeclaration" then [n]
+      else if str? n "nodeType" != some "ContractDefinition" then []
+      else if str? n "contractKind" == some "library" then of ("VariableDeclaration" :: code)
+      else if s == source && str? n "name" == some name then of code
+      else []
+  all.filterMap fun n => (nat? n "id").map (·, n)
 
-/-- Whether a member of a contract runs without a reference to it: not a modifier, nor an internal
-    function. A state variable has an initial value, and a constructor is `public` in the AST. -/
-def runsByItself (n : Json) : Bool :=
-  match str? n "nodeType" with
-  | some "FunctionDefinition" => !["internal", "private"].contains ((str? n "visibility").getD "")
-  | some "ModifierDefinition" => false
-  | _ => true
+/-- Whether the creation code runs a member of the contract without a reference to it: the
+    constructor, and the initial value of a state variable. -/
+def startsCreation (n : Json) : Bool :=
+  str? n "nodeType" == some "VariableDeclaration" || str? n "kind" == some "constructor"
+
+/-- Whether the runtime code runs a member of the contract without a reference to it: a function that
+    is not internal and not the constructor. -/
+def startsRuntime (n : Json) : Bool :=
+  str? n "nodeType" == some "FunctionDefinition" && str? n "kind" != some "constructor" &&
+    !["internal", "private"].contains ((str? n "visibility").getD "")
+
+/-- The constructs in what runs from the members `roots` of a contract, each with its node. -/
+def reachedFrom (defs : List (Nat × Json)) (roots : List Json) :
+    List (Json × String × List String) :=
+  let known (ids : List Nat) := ids.filter fun i => defs.any (·.1 == i)
+  let next (id : Nat) := known (((defs.lookup id).map references).getD [])
+  let own := roots.filterMap (nat? · "id")
+  let called := (reachable next (known (roots.flatMap references))).filter (!own.contains ·)
+  let nodes := roots ++ called.filterMap fun i => defs.lookup i
+  let recursive := nodes.filter fun n => (nat? n "id").any fun i => onCycle next i
+  (recursive.map fun n => (n, s!"the recursive function `{(str? n "name").getD ""}`", [recursion])) ++
+    nodes.flatMap inNode
 
 end Constructs
 
@@ -187,25 +225,20 @@ open Constructs in
 def constructs (out : Json) (source name : String) (sources : Sources := []) : List Construct :=
   let ast := ((out.getObjVal? "sources" >>= (·.getObjVal? source)) >>= (·.getObjVal? "ast")).toOption
   let contract := ast.bind fun ast => (contractDefinition ast name).toOption
-  let roots := ((contract.map (arr · "nodes")).getD []).filter runsByItself
+  let members := (contract.map (arr · "nodes")).getD []
   let defs := definitions out source name
-  let next (id : Nat) : List Nat :=
-    (((defs.lookup id).map references).getD []).filter fun i => defs.any (·.1 == i)
-  let called := (reachable next ((roots.flatMap references).filter fun i => defs.any (·.1 == i)))
-  let rootIds := roots.filterMap fun n => nat? n "id"
-  let run := defs.filter fun (id, _) => called.contains id || rootIds.contains id
-  let recursive := run.filterMap fun (id, n) =>
-    if onCycle next id then
-      some (n, s!"the recursive function `{(str? n "name").getD ""}`", [recursion])
-    else none
-  let other := roots.filter fun n => !(run.any fun (id, _) => nat? n "id" == some id)
-  let found := recursive ++ (other ++ run.map (·.2)).flatMap inNode
-  let position (j : Json) : Nat × Nat :=
-    ((sources.locate j).map fun l => (l.file.id, l.offset)).getD (0, 0)
+  let part (starts : Json → Bool) (creation : Bool) : List ((Nat × Nat) × Construct) :=
+    (reachedFrom defs (members.filter starts)).map fun (j, name, yul) =>
+      let position := ((sources.locate j).map fun l => (l.file.id, l.offset)).getD (0, 0)
+      let construct : Construct := ⟨⟨name, sources.at j⟩, yul, creation, !creation⟩
+      (position, construct)
   let before (a b : Nat × Nat) : Bool := a.1 < b.1 || (a.1 == b.1 && a.2 ≤ b.2)
-  let sorted := (found.map fun (j, c) => (position j, j, c)).mergeSort fun a b => before a.1 b.1
-  sorted.foldl (init := []) fun acc (_, j, name, yul) =>
-    let f : Found := ⟨name, sources.at j⟩
-    if acc.any (·.found == f) then acc else acc ++ [⟨f, yul⟩]
+  let sorted := (part startsCreation true ++ part startsRuntime false).mergeSort fun a b =>
+    before a.1 b.1
+  sorted.foldl (init := []) fun acc (_, c) =>
+    if acc.any (·.found == c.found) then
+      acc.map fun d => if d.found == c.found then
+        { d with creation := d.creation || c.creation, runtime := d.runtime || c.runtime } else d
+    else acc ++ [c]
 
 end Ratsol.Solc

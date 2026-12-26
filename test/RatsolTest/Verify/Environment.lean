@@ -70,27 +70,40 @@ def statement (f call : String) : String :=
 #guard [
     "for { let i := timestamp() } 1 { } { }", "for { } timestamp() { } { }",
     "for { } 1 { sstore(0, timestamp()) } { }", "for { } 1 { } { sstore(0, timestamp()) }"].all
-  fun code => refused "" code == some "the runtime code uses timestamp (block.timestamp), a loop, \
-    such as one that copies an array"
+  fun code => refused "" code == some "the runtime code uses timestamp (block.timestamp)"
 
--- loops, in both parts and inside functions
-#guard refused "for { } 1 { } { }" "function f() { if 1 { for { } 1 { } { } } } f()" ==
-  some "the runtime code uses a loop, such as one that copies an array; \
-    the creation code uses a loop, such as one that copies an array"
+/-! ## Loops and recursion -/
+
+def loop : Construct := ⟨⟨"a `for` loop", " (a.sol:7)"⟩, [forLoop], true, true⟩
+def recursive : Construct := ⟨⟨"the recursive function `f`", " (a.sol:9)"⟩, [recursion], true, true⟩
+
+-- in runtime code and inside functions, if the source has them
+#guard refused "" "function f() { if 1 { for { } 1 { } { } } } f()" [loop, recursive] ==
+  some "a `for` loop (a.sol:7)"
+-- loops that only `solc` wrote, and source loops that are not in the Yul, are not refused
+#guard refused "" "for { } 1 { } { }" [recursive] == none
+#guard refused "" "f() function f() { f() }" [loop] == none
+#guard refused "" "sstore(0, 1)" [loop, recursive] == none
 
 -- in creation code only if there is a theorem about the deployment
-#guard refused (deployment := false) "for { } 1 { } { } f() function f() { f() }" "" == none
-#guard refused (deployment := false) "for { } 1 { } { sstore(0, timestamp()) }" "" ==
+#guard refused "for { } 1 { } { } f() function f() { f() }" "" [loop, recursive] ==
+  some "a `for` loop (a.sol:7), the recursive function `f` (a.sol:9)"
+#guard refused (deployment := false) "for { } 1 { } { } f() function f() { f() }" ""
+  [loop, recursive] == none
+#guard refused (deployment := false) "for { } 1 { } { sstore(0, timestamp()) }" "" [loop] ==
   some "the creation code uses timestamp (block.timestamp)"
-#guard refused "f() function f() { f() }" "" ==
-  some "the creation code uses a recursive function"
+-- the constructor's loop is not named for a loop in the runtime code
+#guard refused "for { } 1 { } { }" "for { } 1 { } { }" (deployment := false)
+  [{ loop with runtime := false }, ⟨⟨"a `while` loop", " (a.sol:8)"⟩, [forLoop], false, true⟩] ==
+  some "a `while` loop (a.sol:8)"
 
 -- a function that calls itself, or another one that calls it back; not one that is called twice
-#guard refused "" "f() function f() { if calldatasize() { f() } }" ==
-  some "the runtime code uses a recursive function"
+#guard refused "" "f() function f() { if calldatasize() { f() } }" [recursive] ==
+  some "the recursive function `f` (a.sol:9)"
 #guard refused "" "f() function f() { g() } function g() { h(1) } function h(x) { sstore(0, k()) } \
-  function k() -> r { g() }" == some "the runtime code uses a recursive function"
-#guard refused "" "f() g() function f() { g() } function g() { h() } function h() { }" == none
+  function k() -> r { g() }" [recursive] == some "the recursive function `f` (a.sol:9)"
+#guard refused "" "f() g() function f() { g() } function g() { h() } function h() { }" [recursive]
+  == none
 
 -- what only creation code can read is refused in runtime code
 #guard refused "codecopy(0, dataoffset(\"C_deployed\"), datasize(\"C_deployed\"))" "" == none
@@ -98,14 +111,15 @@ def statement (f call : String) : String :=
 
 /-! ## Naming what the source has -/
 
-def timestamp : Construct := ⟨⟨"`block.timestamp`", " (a.sol:3)"⟩, ["timestamp"]⟩
-def hash : Construct := ⟨⟨"`sha256`", " (a.sol:5)"⟩, ["staticcall", "gas"]⟩
-def loop : Construct := ⟨⟨"a `for` loop", " (a.sol:7)"⟩, [forLoop]⟩
+def timestamp : Construct := ⟨⟨"`block.timestamp`", " (a.sol:3)"⟩, ["timestamp"], true, true⟩
+def hash : Construct := ⟨⟨"`sha256`", " (a.sol:5)"⟩, ["staticcall", "gas"], true, true⟩
 
 -- a construct is named instead of its Yul, whichever part has it, and one without any there is not
 #guard refused "sstore(0, timestamp())" "pop(staticcall(gas(), 2, 0, 0, 0, 32))"
     [timestamp, hash, loop] == some "`block.timestamp` (a.sol:3), `sha256` (a.sol:5)"
-#guard refused "" "for { } 1 { } { }" [timestamp, hash, loop] == some "a `for` loop (a.sol:7)"
+-- for each part on its own: the constructor's construct does not account for the runtime code's Yul
+#guard refused "" "sstore(0, timestamp())" [{ timestamp with runtime := false }] ==
+  some "the runtime code uses timestamp (block.timestamp)"
 -- the Yul no construct accounts for is named after them
 #guard refused "" "sstore(0, timestamp()) pop(address())" [timestamp] ==
   some "`block.timestamp` (a.sol:3); the runtime code uses address (address(this))"
