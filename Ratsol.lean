@@ -7,6 +7,7 @@ import Ratsol.Abi.Panic
 import Ratsol.Abi.PanicLibrary
 import Ratsol.Abi.Error
 import Ratsol.Layout.Mapping
+import Ratsol.Layout.NestedMapping
 import Ratsol.Layout.Packed
 import Ratsol.Layout.Storage
 import Ratsol.Ghost.Sum
