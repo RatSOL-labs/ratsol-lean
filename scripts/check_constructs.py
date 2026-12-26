@@ -3,7 +3,8 @@
 
 Usage: python3 scripts/check_constructs.py [--results <file>] [<contract> ...]
 
-Every `<Contract>.spec` in test/Constructs is a specification its contract meets. A line
+Every `<Contract>.spec` in test/Constructs is a specification its contract meets, as far as
+one can be written (see the README there). A line
 
     <clause> // wrong: <other clause>
 
@@ -22,6 +23,7 @@ import json
 import os
 import pathlib
 import re
+import shutil
 import signal
 import subprocess
 import sys
@@ -30,6 +32,8 @@ import tempfile
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 CONSTRUCTS = ROOT / "test" / "Constructs"
 WRONG = re.compile(r"^(\s*)\S.* // wrong: (.*)$", re.MULTILINE)
+# An empty variable counts as unset, as for ratsol itself.
+RATSOL = os.environ.get("RATSOL") or "ratsol"
 # Seconds after which a run counts as one without a result.
 TIME_LIMIT = 900
 
@@ -55,7 +59,7 @@ def verify(source: str, contract: str, spec: str) -> dict:
     with tempfile.TemporaryDirectory() as work:
         file = pathlib.Path(work) / f"{contract}.spec"
         file.write_text(spec)
-        command = [os.environ.get("RATSOL", "ratsol"), "verify", source, "--contract", contract,
+        command = [RATSOL, "verify", source, "--contract", contract,
                    "--spec", str(file), "--lean-dir", str(ROOT), "--json"]
         # in a process group of its own, so that Lean, which ratsol starts, stops with it
         run = subprocess.Popen(command, cwd=CONSTRUCTS, stdout=subprocess.PIPE,
@@ -79,7 +83,14 @@ def main() -> int:
     parser.add_argument("contracts", nargs="*")
     args = parser.parse_args()
     source, table, results, failed = sources(), expected(), {}, False
-    for name in args.contracts or sorted(p.stem for p in CONSTRUCTS.glob("*.spec")):
+    names = sorted(p.stem for p in CONSTRUCTS.glob("*.spec"))
+    if unknown := [n for n in args.contracts if n not in names]:
+        raise SystemExit(f"no specification in test/Constructs for {', '.join(unknown)}")
+    if unused := sorted(set(table) - set(names)):
+        raise SystemExit(f"the table has contracts without a specification: {', '.join(unused)}")
+    if shutil.which(RATSOL) is None:
+        raise SystemExit(f"{RATSOL} not found: set RATSOL to the ratsol command")
+    for name in args.contracts or names:
         spec = (CONSTRUCTS / f"{name}.spec").read_text()
         wrong, changed = WRONG.subn(r"\1\2", spec)
         if changed != 1:
