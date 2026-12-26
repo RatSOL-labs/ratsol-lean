@@ -8,11 +8,12 @@ supported (`Ratsol.Verify.Environment`), but the Yul names builtins: `sha256(x)`
 an interface both show up as `gas` and `staticcall`. `constructs` finds what the source has instead,
 with its place, and what it becomes in Yul, so that a reason can name what the user wrote.
 
-It looks at the code that can run: the contract's own members except internal functions and
-modifiers, and the functions, modifiers and constants they refer to, in the contract, in libraries
-and outside contracts. It keeps apart what the creation code runs, from the constructor and the
-initial values, and what the runtime code runs, from the other functions. The optimizer may still remove a construct found here, and what is found here
-refuses nothing on its own.
+It looks at the code that can run: the contract's own members except internal functions, modifiers
+and constants that are not public, and the functions, modifiers and constants they refer to, in the
+contract, in libraries and outside contracts. It keeps apart what the creation code runs, from the
+constructor and the initial values of variables, and what the runtime code runs, from the other
+functions and the getters of public constants. The optimizer may still remove a construct found here,
+and what is found here refuses nothing on its own.
 -/
 
 namespace Ratsol.Solc
