@@ -93,7 +93,7 @@ def runVerify (get : String → Option String) : IO UInt32 := do
       (get "solc-output", get "contract", get "spec", get "work-dir", get "output")
     | IO.eprintln usage; return 2
   let maxHeartbeats ← match get "max-heartbeats" with
-    | none => pure 4000000
+    | none => pure defaultMaxHeartbeats
     | some n => match n.toNat? with
       | some n => pure n
       | none => IO.eprintln s!"--max-heartbeats: not a number: {n}"; return 2
