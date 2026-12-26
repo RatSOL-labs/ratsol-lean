@@ -197,7 +197,7 @@ def recheck (sysroot workDir : System.FilePath) (r : Result) : IO Result := do
     {firstLines (out.stdout ++ out.stderr).trimAscii.toString}" }
 
 /-- The heartbeat limit of a verification that sets none (Lean's `maxHeartbeats`, in thousands). -/
-def defaultMaxHeartbeats : Nat := 4000000
+def defaultMaxHeartbeats : Nat := 10000000
 
 /-- Options of a verification. -/
 structure Options where

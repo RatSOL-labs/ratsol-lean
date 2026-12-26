@@ -740,7 +740,7 @@ On the fork at `ratsol-v0.3`, 8 of the 43 programs the test had then disagreed w
 
 ```bash
 lake exe ratsol-core verify --solc-output out.json --contract Owner --spec Owner.spec \
-  --work-dir work/ --output result.json [--max-heartbeats 4000000] [--cvc5 path/to/cvc5] \
+  --work-dir work/ --output result.json [--max-heartbeats 10000000] [--cvc5 path/to/cvc5] \
   [--source-dir .]
 ```
 
