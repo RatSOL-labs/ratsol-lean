@@ -102,6 +102,34 @@ def balances : Json := mappingName (typeName "address") (typeName "uint256") "ma
 -- Rejected: a contract that is not there.
 #guard (readDeclarations (ast []) "D").toOption.isNone
 
+/-! ## The place of what is rejected -/
+
+/-- `j` with a place at the start of the given line of `a.sol`. -/
+def onLine (line : Nat) (j : Json) : Json :=
+  let src := s!"{line - 1}:1:0"
+  j.setObjVal! "src" src
+
+/-- A file `a.sol` of nine empty lines. -/
+def nineLines : Sources := [⟨0, "a.sol", some (String.ofList (List.replicate 9 '\n')).toUTF8⟩]
+
+/-- The error message with its place, if reading fails. -/
+def errorAt? (members : List Json) (bases : List Json := []) : Option String :=
+  match readDeclarations (ast members bases) "C" nineLines with
+  | .ok _ => none
+  | .error e => some e
+
+#guard errorAt? [onLine 2 (var "x" (onLine 3 (typeName "string")))]
+  == some "state variable `x`: type `string` is outside the supported subset (a.sol:3)"
+#guard errorAt? [var "m" (mappingName (typeName "address") (onLine 4 (typeName "string")) "")]
+  == some "state variable `m`: type `string` is outside the supported subset (a.sol:4)"
+#guard ["constant", "immutable"].all fun m =>
+  errorAt? [onLine 5 (var "x" (typeName "uint256") (mutability := m))]
+    == some s!"state variable `x`: {m} state variables are outside the supported subset (a.sol:5)"
+#guard errorAt? [function "f" [typeName "bool", onLine 6 (typeName "bytes")]]
+  == some "function `f`: type `bytes` is outside the supported subset (a.sol:6)"
+#guard errorAt? [] [onLine 7 (json% {baseName: {name: "B"}})]
+  == some "`C` inherits from other contracts, which is outside the supported subset (a.sol:7)"
+
 /-! ## The constructor's parameters -/
 
 def constructor (params : List Json) : Json :=
