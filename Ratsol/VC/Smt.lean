@@ -46,8 +46,8 @@ What it knows:
   writes, the sum before plus what each write to an entry of the mapping adds, the word written
   less the word it replaces (a write to a static slot, to another mapping's entry or to an entry
   `m[a][b]` adds nothing, and one the collision freedom says nothing of adds an unknown amount);
-- propositions: `True`, `False`, `∧`, `∨`, `¬`, `→`, `↔`, `=` and `≠` on numbers, words,
-  addresses and `Bool`, the orders on numbers, `if`;
+- propositions: `True`, `False`, `∧`, `∨`, `¬`, `→`, `↔`, `=` and `≠` on numbers, words, the
+  bytes of words, addresses and `Bool`, the orders on numbers, `if`;
 - the ghost variables' values before the call, which a model gives;
 - in the conclusion, `∀ x, P x`: a model gives a value to `x` for which `P x` fails, a witness;
   and the returned word `∃ res < B, v.toByteArray = (UInt256.ofNat res).toByteArray ∧ Q res`
@@ -595,6 +595,10 @@ partial def eqE (t a b : Expr) : M String := do
   if isConst t ``Nat then return s!"(= {← natE a} {← natE b})"
   if isConst t ``Int then return s!"(= {← intE a} {← intE b})"
   if isConst t ``EvmYul.UInt256 then return s!"(= {← wordE a} {← wordE b})"
+  -- the bytes of two words are equal when the words are (`Ratsol.Yul.toByteArray_inj`)
+  if let (``EvmYul.UInt256.toByteArray, #[v]) := a.consumeMData.getAppFnArgs then
+    if let (``EvmYul.UInt256.toByteArray, #[w]) := b.consumeMData.getAppFnArgs then
+      return s!"(= {← wordE v} {← wordE w})"
   if isConst t ``Bool then return s!"(= {← boolE a} {← boolE b})"
   if t.isAppOf ``Fin then return s!"(= {← finE a} {← finE b})"
   atom (mkApp3 (.const ``Eq [← getLevel t]) t a b) "Bool"

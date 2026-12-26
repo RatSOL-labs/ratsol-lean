@@ -180,6 +180,12 @@ theorem land_flags (p q : Prop) [Decidable p] [Decidable q] :
       = if p ∧ q then .ofNat 1 else .ofNat 0 := by
   by_cases hp : p <;> by_cases hq : q <;> simp only [hp, hq] <;> decide
 
+/-- `and(flag, 1)`, which `solc` leaves in the checks of its power function. -/
+theorem land_flag_one (p : Prop) [Decidable p] :
+    UInt256.land (if p then .ofNat 1 else .ofNat 0) (.ofNat 1)
+      = if p then .ofNat 1 else .ofNat 0 := by
+  by_cases h : p <;> simp only [h] <;> decide
+
 theorem land_flag_not_left (p : Prop) [Decidable p] (w : UInt256) :
     UInt256.land (if p then .ofNat 0 else .ofNat 1) w
       = UInt256.land (if ¬p then .ofNat 1 else .ofNat 0) w := by

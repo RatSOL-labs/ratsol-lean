@@ -92,6 +92,50 @@ def cases : List DiffCase := [
       return(0, 64)
     } >
     tx := { calldata := calldata40 } },
+  { name := "calldatacopyPastEnd"
+    code := <yul {
+      mstore(0, not(0))
+      mstore(32, not(0))
+      calldatacopy(4, 36, 16)
+      calldatacopy(40, calldatasize(), 8)
+      calldatacopy(1000, 0, 0)
+      sstore(0, msize())
+      calldatacopy(60, not(0), 40)
+      sstore(1, msize())
+      return(0, 128)
+    } >
+    tx := { calldata := calldata40 } },
+  { name := "mcopy"
+    code := <yul {
+      calldatacopy(0, 0, 40)
+      mcopy(64, 4, 32)
+      sstore(0, msize())
+      mcopy(130, 0, 5)
+      sstore(1, msize())
+      return(0, 160)
+    } >
+    tx := { calldata := calldata40 } },
+  { name := "mcopyOverlap"
+    code := <yul {
+      calldatacopy(0, 0, 40)
+      calldatacopy(64, 0, 40)
+      mcopy(8, 0, 32)
+      mcopy(64, 72, 32)
+      return(0, 128)
+    } >
+    tx := { calldata := calldata40 } },
+  { name := "mcopyPastWrittenMemory"
+    code := <yul {
+      mstore(0, not(0))
+      mstore(32, not(0))
+      mcopy(1000, 2000, 0)
+      sstore(0, msize())
+      mcopy(8, 60, 16)
+      sstore(1, msize())
+      mcopy(40, 500, 8)
+      sstore(2, msize())
+      return(0, 96)
+    } > },
   { name := "storageReadWrite"
     code := <yul {
       sstore(1, sload(0))

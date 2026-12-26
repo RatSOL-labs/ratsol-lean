@@ -5,8 +5,9 @@ import Ratsol.VC.Loop
 
 An `if` on an outcome whose condition the context does not decide is split on; one the context
 decides is not; other goals are left as they were. `vc_leaf` takes a returned word as the witness of
-the statement's `∃ res`, with or without an `ensures`, compares addresses by their numbers, splits
-on the `if`s in the hypotheses, and decides a goal with no variable.
+the statement's `∃ res`, with or without an `ensures`, compares addresses by their numbers and
+returned words by their values, splits on the `if`s in the hypotheses, and decides a goal with no
+variable.
 `leaves_goal` is used here to check that a proof ends without error and leaves a goal open.
 -/
 
@@ -130,6 +131,25 @@ example (x : Nat) :
     ∃ res, res < 2 ^ 160 ∧ (EvmYul.UInt256.ofNat (x % 2 ^ 160)).toByteArray
       = (EvmYul.UInt256.ofNat res).toByteArray := by
   vc_leaf
+
+-- the returned word and the one `ensures result == 0` fixes, compared by their values
+example (x : Nat) (hx : ¬0 < x) :
+    (EvmYul.UInt256.ofNat x).toByteArray = (EvmYul.UInt256.ofNat 0).toByteArray := by
+  vc_leaf
+
+-- not when the two can differ
+set_option linter.unusedTactic false in
+example : True := by
+  leaves_goal (∀ x : Nat, x < 2 →
+      (EvmYul.UInt256.ofNat x).toByteArray = (EvmYul.UInt256.ofNat 0).toByteArray) by
+    intro x hx
+    first | vc_leaf | skip
+  trivial
+
+-- `stop()` ends the call, in the state it is reached in
+example (s : EvmYul.Yul.State) :
+    EvmYul.Yul.exec 10 <s { stop() } > none s = .error (.YulHalt s ⟨0⟩) := by
+  vc_simp []
 
 -- a returned `bytes4`: the four bytes at the high end of the word, with zeros after them
 example (w : Nat) :

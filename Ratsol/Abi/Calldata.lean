@@ -294,6 +294,39 @@ theorem selectorOf_lt (cd : ByteArray) : selectorOf cd < 2 ^ 32 := by
   rw [List.length_reverse, List.length_take] at h
   exact Nat.lt_of_lt_of_le h (Nat.pow_le_pow_right (by decide) (by omega))
 
+/-- `and(calldataload(0), shl(224, 0xffffffff))`, as `solc` reads `msg.sig`: the selector in the high
+    4 bytes, for any calldata of at least 4 bytes. The mask and the power of two are written as
+    literals, the form `simp` leaves them in. -/
+theorem selector_mask_eq (cd : ByteArray) (h : 4 ≤ cd.size) :
+    (uInt256OfByteArray (cd.readBytes 0 32)).land
+        (.ofNat 115792089210356248756420345214020892766250353992003419616917011526809519390720)
+      = .ofNat (selectorOf cd
+          * 26959946667150639794667015087019630673637144422540572481103610249216) := by
+  have hs := congrArg UInt256.toNat (selector_eq cd h)
+  generalize uInt256OfByteArray (cd.readBytes 0 32) = w at hs ⊢
+  obtain ⟨x, hx, rfl⟩ := Ratsol.UInt256.exists_ofNat w
+  have hlt := selectorOf_lt cd
+  rw [Ratsol.UInt256.shiftRight_ofNat, ite_eq_right (by norm_num), Ratsol.UInt256.toNat_ofNat,
+    Ratsol.UInt256.toNat_ofNat, show 224 % 2 ^ 256 = 224 from rfl, Nat.mod_eq_of_lt hx,
+    Nat.shiftRight_eq_div_pow, Nat.mod_eq_of_lt (Nat.lt_of_le_of_lt (Nat.div_le_self _ _) hx),
+    Nat.mod_eq_of_lt (by omega)] at hs
+  rw [Ratsol.UInt256.land_ofNat, Nat.mod_eq_of_lt hx, ← hs]
+  congr 1
+  apply Nat.eq_of_testBit_eq
+  intro i
+  rw [show 115792089210356248756420345214020892766250353992003419616917011526809519390720 % 2 ^ 256
+      = (2 ^ 32 - 1) <<< 224 from rfl,
+    show 26959946667150639794667015087019630673637144422540572481103610249216 = 2 ^ 224 from rfl,
+    ← Nat.shiftLeft_eq, ← Nat.shiftRight_eq_div_pow, Nat.testBit_and, Nat.testBit_shiftLeft,
+    Nat.testBit_shiftLeft, Nat.testBit_shiftRight, Nat.testBit_two_pow_sub_one]
+  by_cases h1 : 224 ≤ i
+  · by_cases h2 : i < 256
+    · simp [h1, show i - 224 < 32 by omega, show 224 + (i - 224) = i by omega]
+    · have : x.testBit i = false := Nat.testBit_lt_two_pow
+        (Nat.lt_of_lt_of_le hx (Nat.pow_le_pow_right (by decide) (by omega)))
+      simp [h1, this, show 224 + (i - 224) = i by omega]
+  · simp [h1]
+
 /-- `selectorOf` agrees with the encoding. -/
 theorem selectorOf_calldataOf (sel : Nat) (args : List Nat) :
     selectorOf (calldataOf sel args) = sel % 2 ^ 32 := by
@@ -307,5 +340,13 @@ theorem selectorOf_calldataOf (sel : Nat) (args : List Nat) :
     (uInt256OfByteArray ((calldataOf sel args).readBytes 0 32)).shiftRight (UInt256.ofNat 224)
       = UInt256.ofNat (sel % 2 ^ 32) := by
   rw [selector_eq _ (by simp [calldataOf, ByteArray.size]), selectorOf_calldataOf]
+
+/-- `selector_mask_eq` for `calldataOf sel args`, for any arguments. -/
+@[simp] theorem selector_mask_calldataOf (sel : Nat) (args : List Nat) :
+    (uInt256OfByteArray ((calldataOf sel args).readBytes 0 32)).land
+        (.ofNat 115792089210356248756420345214020892766250353992003419616917011526809519390720)
+      = .ofNat (sel % 2 ^ 32
+          * 26959946667150639794667015087019630673637144422540572481103610249216) := by
+  rw [selector_mask_eq _ (by simp [calldataOf, ByteArray.size]), selectorOf_calldataOf]
 
 end Ratsol.Abi

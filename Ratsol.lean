@@ -18,6 +18,7 @@ import Ratsol.Yul.Storage
 import Ratsol.Yul.Memory
 import Ratsol.Yul.CodeCopy
 import Ratsol.Yul.Words
+import Ratsol.Yul.WordAt
 import Ratsol.Yul.StepLemmas
 import Ratsol.Yul.Exec
 import Ratsol.Yul.Checked

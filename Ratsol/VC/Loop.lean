@@ -246,8 +246,10 @@ elab "vc_subst_vars" : tactic => do
     fields are read from the word they were written to (`readDiv`, `readMod`), addresses are compared by
     their numbers (`addr_eq_iff`), equal variables are made one (`vc_subst_vars`), mapping slots are
     compared by their keys (`vc_mapping_simp`, `vc_split_nested`) and the `if`s of the hypotheses are
-    split. The hypotheses are rewritten with `vc_hyp_disch`, the goal then with `vc_disch`, which also drops the `True` and
-    `False` that the rewrites leave in it (`vc_omega` does not read `¬True ↔ p`). Like `vc_simp`, its
+    split. The hypotheses are rewritten with `vc_hyp_disch`, the goal then with `vc_disch`, which
+    compares two words by their values where a statement compares their bytes (`toByteArray_inj`: the
+    returned word and the one `ensures` fixes, as in `result == 0`), and drops the `True` and `False`
+    that the rewrites leave in it (`vc_omega` does not read `¬True ↔ p`). Like `vc_simp`, its
     rewrites keep a proof step for `rfl` lemmas such as `toNat_ofNat`, so the kernel does not have to
     unfold arithmetic. -/
 syntax "vc_leaf" : tactic
@@ -272,10 +274,13 @@ macro_rules | `(tactic| vc_leaf) => `(tactic| first
          true_and] at *
          <;> vc_subst_vars
          <;> (try simp (config := { implicitDefEqProofs := false }) (disch := vc_disch) only
-           [Nat.mod_eq_of_lt, Int.emod_eq_of_lt, eq_self_iff_true, and_true, true_and,
+           [Ratsol.Yul.toByteArray_inj, Ratsol.UInt256.ofNat_eq_ofNat, Nat.reducePow, Nat.reduceMod,
+           Nat.mod_eq_of_lt, Int.emod_eq_of_lt, eq_self_iff_true, and_true, true_and,
            not_true_eq_false, not_false_eq_true, false_iff, iff_false, true_iff, iff_true])
          <;> vc_mapping_simp <;> vc_split_nested <;> vc_split_hyp_ifs <;> vc_omega)
-     | (vc_mapping_simp; vc_split_nested <;> vc_split_hyp_ifs <;> vc_omega)))
+     | ((try simp (config := { implicitDefEqProofs := false }) only
+           [Ratsol.Yul.toByteArray_inj, Ratsol.UInt256.ofNat_eq_ofNat])
+         <;> vc_mapping_simp <;> vc_split_nested <;> vc_split_hyp_ifs <;> vc_omega)))
 
 /-- The sides of the equations among the parts of the conjunction `p`. -/
 partial def conjEqs (p : Expr) : List (Expr × Expr) :=

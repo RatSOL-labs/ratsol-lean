@@ -59,6 +59,12 @@ open EvmYul EvmYul.Operation
     Yul.binaryMachineStateOp' MachineState.keccak256 := rfl
 @[simp] theorem step_SLOAD : step (τ := .Yul) SLOAD none = Yul.unaryStateOp EvmYul.State.sload := rfl
 @[simp] theorem step_SSTORE : step (τ := .Yul) SSTORE none = Yul.binaryStateOp EvmYul.State.sstore := rfl
+@[simp] theorem step_STOP : step (τ := .Yul) STOP none = λ s _ ↦
+    .error (Yul.Exception.YulHalt s ⟨0⟩) := rfl
+@[simp] theorem step_CALLDATACOPY : step (τ := .Yul) CALLDATACOPY none =
+    Yul.ternaryCopyOp .calldatacopy := rfl
+@[simp] theorem step_MCOPY : step (τ := .Yul) MCOPY none =
+    Yul.ternaryMachineStateOp MachineState.mcopy := rfl
 @[simp] theorem step_REVERT : step (τ := .Yul) REVERT none = λ s lits ↦
     match Yul.binaryMachineStateOp MachineState.evmRevert s lits with
     | .error e => .error e
