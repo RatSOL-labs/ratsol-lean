@@ -215,11 +215,38 @@ elab "vc_decide" : tactic => withMainContext do
     throwError "vc_decide: the goal asks for a value"
   evalTactic (← `(tactic| decide))
 
+/-- Replaces a variable by another one that a hypothesis says is equal, as on the path of a transfer
+    from an account to itself: `vc_omega` compares what is stored at `m[from]` and at `m[to]` as they
+    are written. A condition that a split decided may still be a double negation. -/
+elab "vc_subst_vars" : tactic => do
+  if (← getGoals).isEmpty then return
+  liftMetaTactic fun g => do
+    let mut g := g
+    -- each step removes a variable
+    for _ in [0:8] do
+      let next? ← g.withContext do
+        for d in ← getLCtx do
+          if d.isImplementationDetail then continue
+          let mut ty ← instantiateMVars d.type
+          let mut pf := d.toExpr
+          if let some p := ty.not?.bind (·.not?) then
+            ty := p
+            pf ← mkAppM ``Classical.byContradiction #[pf]
+          let some (_, a, b) := ty.eq? | continue
+          unless a.isFVar && b.isFVar && a != b do continue
+          let (h, g') ← (← g.assert `vc_same ty pf).intro1P
+          return (← observing? (subst g' h))
+        return none
+      let some g' := next? | break
+      g := g'
+    return [g]
+
 /-- Closes a goal with no execution left: the goal is already closed, is decided as a closed term
     (`vc_decide`), or follows by arithmetic once words are numbers, masks are arithmetic,
-    fields are read from the word they were written to (`readDiv`, `readMod`), addresses are compared by their numbers (`addr_eq_iff`), mapping slots are compared by their
-    keys and the `if`s of the hypotheses are split. The hypotheses are
-    rewritten with `vc_hyp_disch`, the goal then with `vc_disch`, which also drops the `True` and
+    fields are read from the word they were written to (`readDiv`, `readMod`), addresses are compared by
+    their numbers (`addr_eq_iff`), equal variables are made one (`vc_subst_vars`), mapping slots are
+    compared by their keys (`vc_mapping_simp`, `vc_split_nested`) and the `if`s of the hypotheses are
+    split. The hypotheses are rewritten with `vc_hyp_disch`, the goal then with `vc_disch`, which also drops the `True` and
     `False` that the rewrites leave in it (`vc_omega` does not read `¬True ↔ p`). Like `vc_simp`, its
     rewrites keep a proof step for `rfl` lemmas such as `toNat_ofNat`, so the kernel does not have to
     unfold arithmetic. -/
@@ -243,11 +270,12 @@ macro_rules | `(tactic| vc_leaf) => `(tactic| first
          exists_eq_left', exists_eq_left, Option.some_inj, Ratsol.Spec.slotWord_empty,
          Nat.shiftRight_eq_div_pow, Nat.shiftLeft_eq, Nat.mod_mod_of_dvd, Int.toNat_natCast, and_true,
          true_and] at *
+         <;> vc_subst_vars
          <;> (try simp (config := { implicitDefEqProofs := false }) (disch := vc_disch) only
            [Nat.mod_eq_of_lt, Int.emod_eq_of_lt, eq_self_iff_true, and_true, true_and,
            not_true_eq_false, not_false_eq_true, false_iff, iff_false, true_iff, iff_true])
-         <;> vc_mapping_simp <;> vc_split_hyp_ifs <;> vc_omega)
-     | (vc_mapping_simp; vc_split_hyp_ifs <;> vc_omega)))
+         <;> vc_mapping_simp <;> vc_split_nested <;> vc_split_hyp_ifs <;> vc_omega)
+     | (vc_mapping_simp; vc_split_nested <;> vc_split_hyp_ifs <;> vc_omega)))
 
 /-- The propositions of the local context to rewrite with, by name (a hypothesis shadowed by a later
     one of the same name is not used). An equation whose right side contains its left side would
