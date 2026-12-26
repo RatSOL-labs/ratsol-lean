@@ -152,7 +152,7 @@ The axioms are only one part of what a result relies on. [`docs/TRUSTED-BASE.md`
 | `Ratsol/Verify/Main.lean` | `lake exe ratsol-core` |
 | `Ratsol/Spec/Lemmas.lean` | Lemmas that turn the theorems about a dispatcher (revert data, slots after a call) into the form of a translated statement; a slot word after `sstore` (`slotWord_updateStorage`); `Meets` and `Establishes` from the checked specification (`meets_of_checkText`, `establishes_of_checkText`) |
 | `Ratsol/Spec/Deployment.lean` | `deployment`: any contract's deployment, from `solc`'s Yul text and its creation and runtime bytecode; `DeploymentEstablishes`: every such deployment ends normally or reverts, and one that ends normally establishes the specification's invariant (see "Creation code and deployment") |
-| `Ratsol/Yul/Harness.lean` | `txStateWith`: the state for one call to a contract at `contractAddr`, with any storage, caller, value and calldata; `callReverted`, `revertData`, `returnData`, `storageAfter` and `slotAfter` read the outcome |
+| `Ratsol/Yul/Harness.lean` | `txStateWith`: the state for one call to a contract at `contractAddr`, with any storage, caller, value and calldata; `callReverted`, `revertData`, `returnData`, `storageAfter` and `slotAfter` read the outcome. A call that ends in `invalid` counts as reverted, with empty revert data |
 | `test/RatsolTest/*/Interface.lean` | Each example's state variables, the layout the kernel computes from them (the slots its proofs use), and the selector constants its proofs use |
 | `test/RatsolTest/Solc/` | Tests of the JSON reader (the interface, and the Yul, bytecode and metadata) and of the storage comparison, and `lake exe crossCheck` (`Main.lean`) |
 | `test/RatsolTest/Abi/`, `test/RatsolTest/Layout/` | Tests of type names, signatures and the layout rule, checked by the kernel |
@@ -161,6 +161,7 @@ The axioms are only one part of what a result relies on. [`docs/TRUSTED-BASE.md`
 | `test/RatsolTest/Deployment.lean` | How the concrete scenarios deploy an example: its creation code runs on the creation bytecode from the `solc` output snapshot, followed by the constructor arguments, and must return exactly the snapshot's runtime bytecode; the calls after it run on the storage the constructor left |
 | `test/RatsolTest/Semantics/Deploy.lean` | Tests of the data objects a deployment gets from the creation and runtime bytecode |
 | `test/RatsolTest/*/Constructor.lean` | What the deployments of Owner, Tally, Token, Range and Vault do, for any caller and any constructor argument: the deployed code and the storage they leave, and for Tally, Token, Vault and Range that the deployment establishes the invariant of their specifications (see "Creation code and deployment") |
+| `test/RatsolTest/Semantics/Invalid.lean` | A call that ends in `invalid` reverts with empty revert data, for every storage, caller and value; one that runs out of fuel does not |
 | `test/RatsolTest/Semantics/Switch.lean` | Regression proofs for the `switch` fix |
 | `test/RatsolTest/Semantics/Jumps.lean` | Regression proofs: a block stops after `break`, `continue` and `leave`, and a `switch` without `default` that matches nothing falls through |
 | `test/RatsolTest/Semantics/Arithmetic.lean` | `mul`, `div`, `mod`, `exp`, `addmod`, `mulmod`, `xor` and `byte` on literals, run by `yul_exec`: overflow, division and modulo by zero, and `addmod`/`mulmod` past `2 ^ 256` |
@@ -691,7 +692,7 @@ What `DeploymentEstablishes` does not say:
 
 Every proof here is only as good as the Yul semantics it runs on, so the semantics is tested against the EVM.
 
-**Differential test.** `difftest/run.sh` runs 49 small Yul programs and 9 deployments of creation code on both sides and compares status, return data (or revert data, or the deployed code) and storage:
+**Differential test.** `difftest/run.sh` runs 51 small Yul programs and 9 deployments of creation code on both sides and compares status, return data (or revert data, or the deployed code) and storage:
 
 1. `lake exe yulDiff` runs each program (`test/RatsolTest/Diff/`) on EVMYulLean and prints, as JSON, the program's source text, the transaction and the outcome. The programs are written with `<yul ... >`, which keeps the exact text the AST was elaborated from, so a mistake in the translation from text to AST is caught too.
 2. `difftest/gen.py` compiles each text with the pinned `solc` (strict assembly, `cancun`, no optimizer) and writes one Foundry test per program.
