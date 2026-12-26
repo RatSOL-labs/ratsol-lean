@@ -31,10 +31,11 @@ at the free memory pointer read back with `mload(64)`, into the word itself (`re
 (`Ratsol.Yul.WordAt`), signed comparisons and sign extensions into the terms a specification has for
 them (`Ratsol.VC.Signed`), and the data of `solc`'s `Panic` and `Error` reverts into bytes
 (`Ratsol.VC.Revert`). An event (`log0` to `log4`) appends to a log that nothing reads
-(`Ratsol.VC.Event`). A `switch` is one `if` per case (`Ratsol.VC.Switch`). A call of a proved
-`mulDiv` or `sqrt` becomes its result (`mulDivCall`, `sqrtCall`, `Ratsol.VC.Library`), and the words
-that OpenZeppelin's `log2` computes become the logarithm (`Ratsol.VC.Log2`). Its discharger, `vc_simp_disch`, also tries `vc_omega` with the
-context, so a rewrite that needs a bound the context gives, such as `mod_addr_of_lt`, applies.
+(`Ratsol.VC.Event`). A `switch` on a variable is one `if` per case (`Ratsol.VC.Switch`). A
+call of a proved `mulDiv` or `sqrt` becomes its result (`mulDivCall`, `sqrtCall`,
+`Ratsol.VC.Library`), and the words that OpenZeppelin's `log2` computes become the logarithm
+(`Ratsol.VC.Log2`). Its discharger, `vc_simp_disch`, also tries `vc_omega` with the context, so a
+rewrite that needs a bound the context gives, such as `mod_addr_of_lt`, applies.
 
 Proofs: `vc_simp` sets `implicitDefEqProofs := false`, so `simp` writes a proof step for every rewrite
 by an `rfl` lemma too. Without it, `simp` replaces `(UInt256.ofNat x).toNat` by `x % 2 ^ 256`
@@ -303,7 +304,7 @@ macro_rules
       yul_exec_core (config := { maxSteps := 2000000, implicitDefEqProofs := false, iota := false })
         (disch := vc_simp_disch)
         [$extra,*, ↓Ratsol.VC.stopIte, ↓Ratsol.VC.pushMatch, ↓Ratsol.VC.matchEqn,
-        ↓Ratsol.VC.exec_switch, Ratsol.VC.execCases_nil, ↓Ratsol.VC.execCases_cons,
+        ↓Ratsol.VC.exec_switch_var, Ratsol.VC.execCases_nil, ↓Ratsol.VC.execCases_cons,
         ↓Ratsol.VC.mulDivCall, ↓Ratsol.VC.sqrtCall, ↓Ratsol.VC.sstore_eq, ↓Ratsol.VC.keepRefund,
         ↓Ratsol.VC.sload_eq, Ratsol.VC.logOp_eq, ↓Ratsol.VC.keepLog,
         Ratsol.Yul.mstore_memory_eq, Ratsol.Yul.keccak256_fst, Ratsol.Yul.keccak256_memory,

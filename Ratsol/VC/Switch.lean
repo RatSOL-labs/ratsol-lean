@@ -7,6 +7,7 @@ The interpreter finds the case to run with `List.find?`, which `simp` evaluates 
 a literal, as the selector of a call is. The power function `solc` writes has a `switch` on the base,
 an argument. `exec_switch` states a `switch` as one `if` per case instead, in the order of the cases:
 `vc_simp` takes the case it can decide, and stops at an `if` it cannot, so that the proof splits there.
+It does so only for a `switch` on a variable (`exec_switch_var`).
 -/
 
 namespace Ratsol.VC
@@ -50,5 +51,17 @@ theorem exec_switch (fuel : Nat) (e : Expr) (cases : List (UInt256 × List Stmt)
       by_cases h : c.1 = v
       · rw [List.find?_cons_of_pos (by simpa using h), ite_eq_left h.symm]
       · rw [List.find?_cons_of_neg (by simpa using h), ite_eq_right (Ne.symm h)]
+
+/-- `exec_switch` for a `switch` on a variable, the form `vc_simp` uses. A `switch` on anything else,
+    such as the selector or the comparison of an `if`/`else`, is left to the interpreter's definition,
+    which `simp` can evaluate: with `exec_switch` there too, the proofs of some contracts needed
+    several times the memory. -/
+theorem exec_switch_var (fuel : Nat) (x : Identifier) (cases : List (UInt256 × List Stmt))
+    (default : List Stmt) (code : Option YulContract) (s : Yul.State) :
+    exec (fuel + 1) (.Switch (.Var x) cases default) code s
+      = match eval fuel (.Var x) code s with
+        | .error err => .error err
+        | .ok (s', v) => execCases fuel default code s' v cases :=
+  exec_switch fuel (.Var x) cases default code s
 
 end Ratsol.VC
