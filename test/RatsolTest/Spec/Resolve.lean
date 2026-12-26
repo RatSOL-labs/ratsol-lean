@@ -226,4 +226,68 @@ example : err "spec C { function f() { } function h(address a) { } }" =
     "line 1, column 6: the function g(uint256,address) has no specification" := rfl
 example : err "// comment\nspec C { }" = "line 2, column 6: the function f() has no specification" := rfl
 
+-- A mapping inside a mapping, `allowance` in slot 1 of 3, next to a mapping (slot 0) and an address.
+def nestedIface : Interface :=
+  ⟨"C", [⟨"balances", .mapping .address (.uint 256)⟩,
+    ⟨"allowance", .mapping .address (.mapping .address (.uint 256))⟩, ⟨"owner", .address⟩,
+    ⟨"ids", .mapping .address (.mapping (.uint 256) (.uint 256))⟩], [("f(address,uint256)", 1)]⟩
+
+/-- What the statement of `f(address to, uint256 x)` with the clauses `clauses` assumes of the slots of
+nested entries, and its `ensures`. -/
+def nestedOf (clauses : String) : Except String (Formula × Formula) :=
+  (checkText nestedIface ("spec C { function f(address to, uint256 x) { " ++ clauses ++ " } }")).map
+    fun c => (c.functions.map fun f => (f.slots, f.ensures)).headD (.ff, .ff)
+
+def nestedErr (text : String) : String :=
+  match checkText nestedIface text with
+  | .ok _ => "ok"
+  | .error e => e
+
+-- An entry, after and before the call: one entry, about which one property is assumed.
+example : nestedOf "ensures allowance[msg.sender][to] == old(allowance[msg.sender][to]) + x;" =
+    .ok (.apart 4 1 .sender (.param 0),
+      .eq (.nested false 1 .sender (.param 0)) (.add (.nested true 1 .sender (.param 0)) (.param 1))) :=
+  rfl
+
+-- Two entries, from any clauses, are also distinct. A state variable as a key is read before the call.
+example : nestedOf "reverts_if allowance[owner][to] < x; ensures allowance[to][msg.sender] == 0;" =
+    .ok (.and (.apart 4 1 (.field true ⟨2, 0, 20⟩) (.param 0)) (.and (.apart 4 1 (.param 0) .sender)
+        (.distinct 1 (.param 0) .sender 1 (.field true ⟨2, 0, 20⟩) (.param 0))),
+      .eq (.nested false 1 (.param 0) .sender) (.lit 0)) := rfl
+
+-- Under a `forall`, what is assumed of the entry of each value is said inside: it is apart, and
+-- distinct from the entry with keys the call determines.
+example : nestedOf "ensures allowance[msg.sender][to] == x; ensures forall (address a) forall (address b)
+      a != msg.sender || b != to ==> allowance[a][b] == old(allowance[a][b]);" =
+    .ok (.apart 4 1 .sender (.param 0), .and (.eq (.nested false 1 .sender (.param 0)) (.param 1))
+      (.all (2 ^ 160) (.all (2 ^ 160) (.imp (.apart 4 1 (.bound 1) (.bound 0))
+        (.imp (.distinct 1 (.bound 1) (.bound 0) 1 .sender (.param 0))
+          (.imp (.or (.not (.eq (.bound 1) .sender)) (.not (.eq (.bound 0) (.param 0))))
+            (.eq (.nested false 1 (.bound 1) (.bound 0)) (.nested true 1 (.bound 1) (.bound 0))))))))) := rfl
+
+-- Without such an entry nothing is assumed.
+example : nestedOf "ensures balances[to] == x;" =
+    .ok (.tt, .eq (.entry false 0 (.param 0)) (.param 1)) := rfl
+
+example : nestedErr "spec C { function f(address to, uint256 x) { ensures allowance[to] == 0; } }" =
+    "line 1, column 46: 'allowance' is a mapping inside a mapping: only its entries allowance[a][b] can be read" := rfl
+example : nestedErr "spec C { invariant sum(allowance) == 0; }" =
+    "line 1, column 10: 'allowance' is a mapping inside a mapping: only its entries allowance[a][b] can be read" := rfl
+example : nestedErr "spec C { function f(address to, uint256 x) { ensures balances[to][to] == 0; } }" =
+    "line 1, column 46: 'balances' takes one key, not two" := rfl
+example : nestedErr "spec C { function f(address to, uint256 x) { ensures owner[to][to] == 0; } }" =
+    "line 1, column 46: 'owner' is not a mapping" := rfl
+example : nestedErr "spec C { function f(address to, uint256 x) { ensures ids[to][x] == 0; } }" =
+    "line 1, column 46: 'ids': only mappings from address to address to uint256 are supported" := rfl
+example : nestedErr "spec C { function f(address to, uint256 x) { ensures allowance[to][x] == 0; } }" =
+    "line 1, column 46: a key of 'allowance' must be an address, not a number" := rfl
+example : nestedErr "spec C { function f(address to, uint256 x) { ensures allowance[to][x == 0 ? to : owner] == 0; } }" =
+    "line 1, column 46: a key of 'allowance' must be msg.sender, a parameter, a state variable or a forall variable" := rfl
+example : nestedErr "spec C { function f(address to, uint256 x) { ensures allowance[to][to][to] == 0; } }" =
+    "line 1, column 46: only a state variable can be indexed" := rfl
+example : nestedErr "spec C { function f(address to, uint256 x) { reverts_if forall (address a) allowance[a][to] == 0; } }" =
+    "line 1, column 46: a forall variable can be a key of 'allowance' only in ensures" := rfl
+example : nestedErr "spec C { invariant forall (address a) allowance[a][a] == 0; }" =
+    "line 1, column 10: an invariant cannot read an entry of 'allowance', a mapping inside a mapping" := rfl
+
 end RatsolTest.Spec.Resolve

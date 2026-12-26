@@ -4,6 +4,7 @@ import RatsolTest.Abi.Types
 import RatsolTest.Abi.Selector
 import RatsolTest.Abi.Calldata
 import RatsolTest.Layout.Storage
+import RatsolTest.Layout.NestedMapping
 import RatsolTest.Ghost.Sum
 import RatsolTest.Solc.Location
 import RatsolTest.Solc.StandardJson
@@ -100,6 +101,9 @@ import RatsolTest.Range.VC
 import RatsolTest.Listing.VC
 import RatsolTest.Position.VC
 import RatsolTest.Events.VC
+import RatsolTest.Allowance.Code
+import RatsolTest.Allowance.Interface
+import RatsolTest.Allowance.VC
 import RatsolTest.VC.Meets
 import RatsolTest.VC.Establishes
 import RatsolTest.VC.Deployment

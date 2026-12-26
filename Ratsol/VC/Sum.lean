@@ -15,7 +15,9 @@ the collision freedom hypothesis `hinj : MappingSlotsInjective n` of the context
   `sum after = sum before - m[x] before + v`, as integers (`mappingSum_updateStorage_entry`);
 - a write to an entry of a mapping at another static slot `q`, or to a static slot `j`, with `q` and
   `j` below `n`: the sum is unchanged (`mappingSum_updateStorage_other`,
-  `mappingSum_updateStorage_static`).
+  `mappingSum_updateStorage_static`);
+- a write to an entry `m'[a][b]` of a mapping inside a mapping, for which the context has a
+  `NestedSlotApart n q a b`: the sum is unchanged (`mappingSum_updateStorage_nested`).
 
 It adds these facts as hypotheses (`hsum_0`, `hsum_1`, …) for each sum in the goal, then for the sum
 before the write, down to the storage before the call, and replaces each sum by a variable
@@ -59,6 +61,20 @@ def addressBound? (x : Expr) : TacticM (Option Expr) := do
     s.restore
     return none
 
+theorem apart_of_eq {n q a b a' b' : Nat} (ha : a' = a) (hb : b' = b)
+    (h : Ratsol.Layout.NestedSlotApart n q a' b') : Ratsol.Layout.NestedSlotApart n q a b :=
+  ha ▸ hb ▸ h
+
+/-- `q`, `a` and `b` for the slot `mappingSlot (mappingSlot (ofNat q) (ofNat a)) (ofNat b)` of an entry
+    of a mapping inside a mapping. -/
+def nestedKeys? (k : Expr) : Option (Expr × Expr × Expr) := do
+  let num (e : Expr) : Option Expr :=
+    if e.isAppOfArity ``EvmYul.UInt256.ofNat 1 then some (e.getArg! 0) else none
+  guard (k.isAppOfArity ``Ratsol.Layout.mappingSlot 2)
+  let inner := k.getArg! 0
+  guard (inner.isAppOfArity ``Ratsol.Layout.mappingSlot 2)
+  return (← num (inner.getArg! 0), ← num (inner.getArg! 1), ← num (k.getArg! 1))
+
 /-- The fact about the sum `s` over storage after one write, under `hinj : MappingSlotsInjective n`,
     if the write is one the lemmas cover. -/
 def sumFact? (hinj nE : Expr) (n : Nat) (s : Expr) : TacticM (Option Expr) := do
@@ -76,7 +92,19 @@ def sumFact? (hinj nE : Expr) (n : Nat) (s : Expr) : TacticM (Option Expr) := do
   let v := a.getArg! 3
   unless p < n do return none
   let lt (iE : Expr) : MetaM Expr := do mkDecideProof (← mkAppM ``LT.lt #[iE, nE])
-  if k.isAppOfArity ``Ratsol.Layout.mappingSlot 2 then
+  if let some (qE, aE, bE) := nestedKeys? k then
+    for d in ← getLCtx do
+      if d.isImplementationDetail then continue
+      let ty ← instantiateMVars d.type
+      let_expr Ratsol.Layout.NestedSlotApart n' q' a' b' := ty | continue
+      unless n' == nE && q' == qE do continue
+      -- the same keys, though the path may have replaced one by an equal one
+      let some ha ← proveByOmega? (← mkEq a' aE) | continue
+      let some hb ← proveByOmega? (← mkEq b' bE) | continue
+      return some (← mkAppOptM ``Ratsol.Ghost.mappingSum_updateStorage_nested
+        #[none, nE, pE, qE, aE, bE, hinj, ← lt pE, ← mkAppM ``apart_of_eq #[ha, hb, d.toExpr], acc, v])
+    return none
+  else if k.isAppOfArity ``Ratsol.Layout.mappingSlot 2 then
     let qU := k.getArg! 0
     let xU := k.getArg! 1
     unless qU.isAppOfArity ``EvmYul.UInt256.ofNat 1 && xU.isAppOfArity ``EvmYul.UInt256.ofNat 1 do

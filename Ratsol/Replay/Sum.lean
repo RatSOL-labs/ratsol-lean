@@ -7,11 +7,12 @@ import Mathlib.Data.List.Dedup
 
 `sum(m)` is the sum of `m[a]` over all `2 ^ 160` addresses (`Ratsol.Ghost.mappingSum`), so it cannot
 be computed by trying every address. On a concrete storage it can be computed from the slots the
-storage holds, if each is one the replay can name: a static slot below `n`, or the entry of a mapping
-at a slot below `n` for an address it knows (`knownSlot`). Under `MappingSlotsInjective n`, the
-collision freedom of keccak256 that the theorems assume, no other address has an entry in such a
-storage: an entry of `m` for another address would be a slot of the storage, so a static slot or the
-entry of a known address, and neither can be. So the sum is the sum of `m[a]` over the known
+storage holds, if each is one the replay can name: a static slot below `n`, the entry of a mapping at
+a slot below `n` for an address it knows, or the entry `m'[a][b]` of a mapping of mappings there for
+two addresses it knows (`knownSlot`). Under the collision freedom of keccak256 that the theorems
+assume, `MappingSlotsInjective n` and, for the entries `m'[a][b]`, `NestedSlotsApart n`, no other
+address has an entry in such a storage: an entry of `m` for another address would be a slot of the
+storage, so one of these, and none can be. So the sum is the sum of `m[a]` over the known
 addresses, each once (`sumOver?`, proved right by `sumOver?_sound`). If the storage holds a slot that
 is not known, the sum is not computed.
 -/
@@ -52,11 +53,18 @@ theorem sumBelow_eq_sum (n : Nat) :
     rw [ih, hmap] at hu
     omega
 
+/-- What the replay assumes of keccak256 for the entries `m[a][b]` of the mappings of mappings at the
+    `n` static slots, for the keys `xs` that are addresses: `NestedSlotApart` for each. -/
+def NestedSlotsApart (n : Nat) (xs : List Nat) : Prop :=
+  ∀ p < n, ∀ a ∈ xs, ∀ b ∈ xs, a < 2 ^ 160 → b < 2 ^ 160 → NestedSlotApart n p a b
+
 /-- A slot the replay can name: a static slot below `n`, or the entry of a mapping at a slot below
-    `n` for one of the addresses `as`. -/
+    `n` for one of the addresses `as`, or for two of them if it is a mapping of mappings. -/
 def knownSlot (n : Nat) (as : List Nat) (k : UInt256) : Bool :=
   decide (k.toNat < n) ||
-    as.any fun a => (List.range n).any fun q => decide (k = mappingSlot (.ofNat q) (.ofNat a))
+    (as.any fun a => (List.range n).any fun q => decide (k = mappingSlot (.ofNat q) (.ofNat a))) ||
+    as.any fun a => as.any fun b => (List.range n).any fun q =>
+      decide (k = mappingSlot (mappingSlot (.ofNat q) (.ofNat a)) (.ofNat b))
 
 /-- The addresses among `xs`, each once. -/
 def addresses (xs : List Nat) : List Nat := (xs.filter (· < 2 ^ 160)).dedup
@@ -71,7 +79,8 @@ def sumOver? (n : Nat) (xs : List Nat) (σ : Storage) (p : Nat) : Option Nat :=
 /-- Under collision freedom, a storage that holds non-zero words only in known slots has no entry of
     a mapping below `n` for an address that is not known. -/
 theorem entry_eq_zero {n : Nat} {as : List Nat} {σ : Storage} {p a : Nat}
-    (hinj : MappingSlotsInjective n) (has : ∀ b ∈ as, b < 2 ^ 160) (hp : p < n)
+    (hinj : MappingSlotsInjective n) (hnested : NestedSlotsApart n as)
+    (has : ∀ b ∈ as, b < 2 ^ 160) (hp : p < n)
     (ha : a < 2 ^ 160) (hna : a ∉ as)
     (hall : σ.toList.all (fun kv => kv.2.toNat == 0 || knownSlot n as kv.1) = true) :
     entry (slotWord σ) p a = 0 := by
@@ -97,7 +106,7 @@ theorem entry_eq_zero {n : Nat} {as : List Nat} {σ : Storage} {p a : Nat}
   exfalso
   simp only [knownSlot, Bool.or_eq_true, decide_eq_true_eq, List.any_eq_true,
     List.mem_range] at hknown
-  rcases hknown with hstatic | ⟨b, hb, q, hq, hyq⟩
+  rcases hknown with (hstatic | ⟨b, hb, q, hq, hyq⟩) | ⟨b, hb, c, hc, q, hq, hyq⟩
   · have := hinj.2 _ _ hpw haw
     rw [hky] at this
     omega
@@ -108,20 +117,24 @@ theorem entry_eq_zero {n : Nat} {as : List Nat} {σ : Storage} {p a : Nat}
     have := congrArg UInt256.toNat hab
     rw [small a ha, small b (has b hb)] at this
     exact hna (this ▸ hb)
+  · exact (hnested q hq b hb c hc (has b hb) (has c hc)).2 _ _ hpw haw (hyq.symm.trans hky.symm)
 
 theorem mem_addresses {xs : List Nat} {a : Nat} : a ∈ addresses xs ↔ a ∈ xs ∧ a < 2 ^ 160 := by
   simp [addresses, List.mem_dedup, List.mem_filter]
 
 /-- A sum `sumOver?` computes is the sum over the mapping, under collision freedom. -/
 theorem sumOver?_sound {n : Nat} {xs : List Nat} {σ : Storage} {p s : Nat}
-    (hinj : MappingSlotsInjective n) (h : sumOver? n xs σ p = some s) :
+    (hinj : MappingSlotsInjective n) (hnested : NestedSlotsApart n xs)
+    (h : sumOver? n xs σ p = some s) :
     mappingSum (slotWord σ) p = s := by
   unfold sumOver? at h
   split at h
   · rename_i hc
     cases h
     exact sumBelow_eq_sum _ _ _ (List.nodup_dedup _) (fun a ha => (mem_addresses.1 ha).2)
-      fun a ha hna => entry_eq_zero hinj (fun b hb => (mem_addresses.1 hb).2) hc.1 ha hna hc.2
+      fun a ha hna => entry_eq_zero hinj
+        (fun q hq a ha b hb => hnested q hq a (mem_addresses.1 ha).1 b (mem_addresses.1 hb).1)
+        (fun b hb => (mem_addresses.1 hb).2) hc.1 ha hna hc.2
   · cases h
 
 end Ratsol.Replay

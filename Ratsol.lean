@@ -7,6 +7,7 @@ import Ratsol.Abi.Panic
 import Ratsol.Abi.PanicLibrary
 import Ratsol.Abi.Error
 import Ratsol.Layout.Mapping
+import Ratsol.Layout.NestedMapping
 import Ratsol.Layout.Packed
 import Ratsol.Layout.Storage
 import Ratsol.Ghost.Sum
@@ -51,6 +52,7 @@ import Ratsol.Spec.Lexer
 import Ratsol.Spec.Parser
 import Ratsol.Spec.Skeleton
 import Ratsol.Spec.Term
+import Ratsol.Spec.Nested
 import Ratsol.Spec.Resolve
 import Ratsol.Spec.Statement
 import Ratsol.Spec.Lemmas

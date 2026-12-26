@@ -1,5 +1,6 @@
 import Ratsol.Spec.Term
 import Ratsol.Ghost.Sum
+import Ratsol.Layout.NestedMapping
 import Ratsol.Abi.Types
 
 /-!
@@ -34,14 +35,17 @@ What it knows:
 - storage: `slotWord σ k`, the word in slot `k` of the storage before the call, as the
   application of an uninterpreted function `sw` to the slot; `mappingSlot p k` as an uninterpreted
   function `ms`, with the collision freedom the theorem assumes (`MappingSlotsInjective n`) stated
-  for the slots the goal mentions; like the theorem, it says nothing of the entries of a mapping
-  inside a mapping, whose slot is no static slot;
+  for the slots the goal mentions; for an entry `m[a][b]` of a mapping inside a mapping, whose slot is
+  not one of those, more than the theorem assumes: it collides with no slot the goal mentions. The
+  theorem says so only of the entries the specification names (`NestedSlotApart`,
+  `NestedSlotsDistinct`), but the replay computes keccak256, so a model in which any other entry
+  collides would be no counterexample;
 - sums over a mapping (`mappingSum`): before the call, a constant at least the sum of the distinct
   address-keyed entries of the mapping the goal reads (a model gives its value, and the program
   that reads the model adds entries for other addresses to make up the rest); after the call's
   writes, the sum before plus what each write to an entry of the mapping adds, the word written
-  less the word it replaces (a write to a static slot or to another mapping's entry adds nothing,
-  and one the collision freedom says nothing of adds an unknown amount);
+  less the word it replaces (a write to a static slot, to another mapping's entry or to an entry
+  `m[a][b]` adds nothing, and one the collision freedom says nothing of adds an unknown amount);
 - propositions: `True`, `False`, `∧`, `∨`, `¬`, `→`, `↔`, `=` and `≠` on numbers, words,
   addresses and `Bool`, the orders on numbers, `if`;
 - the ghost variables' values before the call, which a model gives;
@@ -107,8 +111,9 @@ structure State where
   atoms : Std.HashMap Expr String := {}
   /-- The storage reads and their places. -/
   reads : Array (Place × String) := #[]
-  /-- `ms p k` constants: the encodings of `p` and `k`, and the constant. -/
-  slots : Array (String × String × String) := #[]
+  /-- `ms p k` constants: the encodings of `p` and `k`, the constant, and whether `p` is itself the
+      slot of an entry, as for `m[a][b]`. -/
+  slots : Array (String × String × String × Bool) := #[]
   /-- `n`, if the goal has the hypothesis `MappingSlotsInjective n`. -/
   slotCount : Option Nat := none
   /-- The storage before the call, the local variable with the name `Roles.storage`, if any. -/
@@ -452,11 +457,12 @@ partial def entryPath? (k : Expr) : MetaM (Option (Nat × List Expr)) := do
 /-- `mappingSlot p k`: the constant of an application of `ms`, the uninterpreted slot function. -/
 partial def mappingSlotE (e p k : Expr) : M String := do
   if let some c := (← get).atoms[e]? then return c
+  let nested := p.consumeMData.isAppOfArity ``Ratsol.Layout.mappingSlot 2
   let p ← wordE p
   let k ← wordE k
   let m ← fresh "Int" true (some two256)
   modify fun st => { st with atoms := st.atoms.insert e m, usesMs := true }
-  modify fun st => { st with slots := st.slots.push (p, k, m) }
+  modify fun st => { st with slots := st.slots.push (p, k, m, nested) }
   assertSmt s!"(= {m} (ms {p} {k}))"
   return m
 
@@ -550,6 +556,8 @@ partial def sumE (e w pE : Expr) : M String := do
             else if q < n then pure s!"(ite (< {x} {two160}) 0 {← fresh "Int"})"
             else fresh "Int"
           | none => fresh "Int"
+        -- an entry of a mapping inside a mapping
+        | (``Ratsol.Layout.mappingSlot, _) => pure "0"
         | _ => fresh "Int"
       | (``EvmYul.UInt256.ofNat, #[jE]) =>
         match ← natLit? jE with
@@ -619,20 +627,26 @@ partial def propE (e : Expr) : M String := do
   | (``GT.gt, #[t, _, a, b]) => ordE "<" t b a e
   | (``GE.ge, #[t, _, a, b]) => ordE "<=" t b a e
   | (``ite, #[_, c, _, a, b]) => return s!"(ite {← propE c} {← propE a} {← propE b})"
+  -- only ever hypotheses, and `slotAxioms` says more of the slots the goal mentions
+  | (``Ratsol.Layout.NestedSlotApart, #[_, _, _, _]) => return "true"
+  | (``Ratsol.Layout.NestedSlotsDistinct, #[_, _, _, _, _, _]) => return "true"
   | _ => atom e "Bool"
 end
 
-/-- What `ms` satisfies under `MappingSlotsInjective n`, for the slots the goal mentions. -/
+/-- What `ms` satisfies under `MappingSlotsInjective n`, for the slots the goal mentions, and that the
+    entries of a mapping inside a mapping collide with none of them. -/
 def slotAxioms : M Unit := do
   let s ← get
   let some n := s.slotCount | return
   let ok (p k : String) := s!"(and (< {p} {n}) (< {k} {two160}))"
   for i in [0:s.slots.size] do
-    let (p, k, m) := s.slots[i]!
-    assertSmt s!"(=> {ok p k} (>= {m} {n}))"
+    let (p, k, m, nested) := s.slots[i]!
+    if nested then assertSmt s!"(>= {m} {n})" else assertSmt s!"(=> {ok p k} (>= {m} {n}))"
     for j in [i+1:s.slots.size] do
-      let (p', k', m') := s.slots[j]!
-      assertSmt s!"(=> (and {ok p k} {ok p' k'} (= {m} {m'})) (and (= {p} {p'}) (= {k} {k'})))"
+      let (p', k', m', nested') := s.slots[j]!
+      let same := s!"(and (= {p} {p'}) (= {k} {k'}))"
+      if nested || nested' then assertSmt s!"(=> (= {m} {m'}) {same})"
+      else assertSmt s!"(=> (and {ok p k} {ok p' k'} (= {m} {m'})) {same})"
 
 /-- Each sum before the call is at least the sum of the entries of its mapping the goal reads, for
     distinct address keys. -/

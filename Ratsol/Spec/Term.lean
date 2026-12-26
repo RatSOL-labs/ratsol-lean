@@ -1,5 +1,5 @@
 import EvmYul.Yul.Interpreter
-import Ratsol.Layout.Mapping
+import Ratsol.Layout.NestedMapping
 import Ratsol.Layout.Packed
 import Ratsol.Ghost.Sum
 import Ratsol.Math.Signed
@@ -24,7 +24,12 @@ An `intN` is kept as its `N` bits, as an argument, a return value or a field in 
 
 Storage is read as the semantics stores it: the word in slot `k` is `σ.find? k`, or 0 if the slot is
 absent (`slotWord`). A state variable that fills its slot is that word; a packed one is its bytes of
-the word (`Ratsol.Layout.Field.get`); `m[k]` is the word at `mappingSlot p k`.
+the word (`Ratsol.Layout.Field.get`); `m[k]` is the word at `mappingSlot p k`, and `m[a][b]` the word
+at `mappingSlot (mappingSlot p a) b`.
+
+Two formulas are not written in a specification: `apart` and `distinct`, what a theorem assumes of
+keccak256 for the entries `m[a][b]` it names (`Ratsol.Layout.NestedMapping`). `Ratsol.Spec.Resolve`
+adds them.
 -/
 
 namespace Ratsol.Spec
@@ -65,6 +70,9 @@ inductive Term where
   | field (old : Bool) (f : Field)
   /-- `m[key]` for the mapping `m` at slot `slot`, whose values fill their slots. -/
   | entry (old : Bool) (slot : Nat) (key : Term)
+  /-- `m[outer][inner]` for the mapping of mappings `m` at slot `slot`, whose values fill their
+      slots. -/
+  | nested (old : Bool) (slot : Nat) (outer inner : Term)
   /-- `sum(m)`: the sum of `m[a]` over every address `a`, for the mapping `m` at slot `slot`. -/
   | sum (old : Bool) (slot : Nat)
   /-- The `i`-th ghost variable, before the call. -/
@@ -99,6 +107,12 @@ inductive Formula where
   | iff (p q : Formula)
   /-- `forall (T x) body`: every `x < bound` (the values of `T`). -/
   | all (bound : Nat) (body : Formula)
+  /-- The slot of `m[a][b]`, for `m` at slot `slot`, is none of the `n` static slots and not the slot
+      of an entry of a mapping at one of them (`NestedSlotApart`). -/
+  | apart (n slot : Nat) (a b : Term)
+  /-- The slots of `m[a][b]` and `m'[c][d]`, for `m` at slot `p` and `m'` at slot `q`, are different
+      unless the mappings and the keys are the same (`NestedSlotsDistinct`). -/
+  | distinct (p : Nat) (a b : Term) (q : Nat) (c d : Term)
 end
 
 /-- One call, as the expressions see it. -/
@@ -132,6 +146,8 @@ noncomputable def Term.eval (env : Env) : Term → Int
   | .word old p => slotWord (env.storage old) (.ofNat p)
   | .field old f => f.get (slotWord (env.storage old) (.ofNat f.slot))
   | .entry old p k => slotWord (env.storage old) (mappingSlot (.ofNat p) (.ofNat (k.eval env).toNat))
+  | .nested old p a b => slotWord (env.storage old)
+      (mappingSlot (mappingSlot (.ofNat p) (.ofNat (a.eval env).toNat)) (.ofNat (b.eval env).toNat))
   | .sum old p => Ratsol.Ghost.mappingSum (slotWord (env.storage old)) p
   | .ghost i => env.ghosts.getD i 0
   | .signed bits t => Ratsol.Math.signedValue bits (t.eval env).toNat
@@ -156,6 +172,9 @@ noncomputable def Formula.holds (env : Env) : Formula → Prop
   | .imp p q => p.holds env → q.holds env
   | .iff p q => (p.holds env ↔ q.holds env)
   | .all n body => ∀ x : Nat, x < n → body.holds { env with bound := x :: env.bound }
+  | .apart n p a b => NestedSlotApart n p (a.eval env).toNat (b.eval env).toNat
+  | .distinct p a b q c d => NestedSlotsDistinct p (a.eval env).toNat (b.eval env).toNat
+      q (c.eval env).toNat (d.eval env).toNat
 end
 
 end Ratsol.Spec

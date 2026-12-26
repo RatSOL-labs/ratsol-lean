@@ -66,6 +66,25 @@ def cx : Ratsol.Replay.Counterexample where
 #guard (reportCounterexample f cx .notReverted).requirement ==
   "when reverts_if holds, the call must revert"
 
+/-- A specification of a contract with the owner at slot 0 and an allowance from the owner to the
+    caller, `m[owner][msg.sender]`, at slot 1. -/
+def named : FunSpec :=
+  let byOwner := .apart 2 1 (.field true ⟨0, 0, 20⟩) .sender
+  { f with slots := .and byOwner (.apart 2 1 .sender (.param 0)) }
+
+def checked : Checked := ⟨"C", some 2, [named], [], .tt⟩
+
+-- a key read from storage becomes a witness, once, and the caller and the arguments do not; with it,
+-- the replay knows that the named entries are apart
+#guard (withNamedKeys checked named { cx with storage := [(.slot 0, 13)] }).witnesses == [11, 7, 11, 13]
+#guard
+  let cx := { cx with storage := [(.slot 0, 13)] }
+  let slots := Ratsol.Replay.slotsOf checked
+  let cx' := withNamedKeys checked named cx
+  named.slots.truth? slots cx.candidates cx.env == none &&
+    named.slots.truth? slots cx'.candidates cx'.env == some true
+#guard (withNamedKeys checked f cx).witnesses == cx.witnesses
+
 /-- An UNKNOWN result with two open functions. -/
 def unknown : Result :=
   { status := .unknown, reason := some "2 of 2 functions not proved: f(address,uint256), g()",

@@ -13,8 +13,10 @@ the proposition does not hold.
 `sum(m)` is a sum over every address. It is computed from the slots the storage holds, if each is
 a static slot or the entry of a mapping for one of the `candidates` (`Ratsol.Replay.sumOver?`), and
 its value is right under `MappingSlotsInjective slots`, the collision freedom of keccak256 the
-theorems assume: so are the values and truths that depend on it, and `Term.value?_sound` and
-`Formula.truth?_sound` take that hypothesis. What cannot be computed is a sum over a storage with
+theorems assume, and `NestedSlotsApart slots candidates`, the same for the entries `m[a][b]` with keys
+among the candidates: so are the values and truths that depend on it, and `Term.value?_sound` and
+`Formula.truth?_sound` take these hypotheses. That the slot of such an entry is `apart` from the slots
+of every address is assumed in the same way, and unknown for other keys. What cannot be computed is a sum over a storage with
 another slot, a power too large to write down (`powerFits`), and `forall (T x) body` over a type with many values, such as an address or a
 `uint256`: not every value can be tried. `truth?` tries the values in `candidates` that are values
 of `T` (for a counterexample: the caller, the arguments, a value a solver found). If the body is
@@ -87,6 +89,10 @@ def Term.value? (slots : Nat) (candidates : List Nat) (env : Env) : Term → Opt
   | .entry old p k => match k.value? slots candidates env with
     | some v => some (slotWord (env.storage old) (mappingSlot (.ofNat p) (.ofNat v.toNat)))
     | none => none
+  | .nested old p a b => match a.value? slots candidates env, b.value? slots candidates env with
+    | some x, some y => some (slotWord (env.storage old)
+        (mappingSlot (mappingSlot (.ofNat p) (.ofNat x.toNat)) (.ofNat y.toNat)))
+    | _, _ => none
   | .sum old p => (sumOver? slots candidates (env.storage old) p).map Int.ofNat
   | .ghost i => some (env.ghosts.getD i 0)
   | .signed bits t => match t.value? slots candidates env with
@@ -147,11 +153,25 @@ def Formula.truth? (slots : Nat) (candidates : List Nat) (env : Env) : Formula �
     if rs.any (· == some false) then some false
     else if n ≤ exhaustiveBound ∧ rs.all (· == some true) then some true
     else none
+  | .apart n p a b => match a.value? slots candidates env, b.value? slots candidates env with
+    | some x, some y =>
+      if n = slots ∧ p < slots ∧ x.toNat ∈ candidates ∧ y.toNat ∈ candidates ∧
+        x.toNat < 2 ^ 160 ∧ y.toNat < 2 ^ 160 then some true else none
+    | _, _ => none
+  | .distinct p a b q c d =>
+    match a.value? slots candidates env, b.value? slots candidates env,
+      c.value? slots candidates env, d.value? slots candidates env with
+    | some x, some y, some z, some w => some (decide
+        (mappingSlot (mappingSlot (.ofNat p) (.ofNat x.toNat)) (.ofNat y.toNat)
+            = mappingSlot (mappingSlot (.ofNat q) (.ofNat z.toNat)) (.ofNat w.toNat) →
+          p = q ∧ x.toNat = z.toNat ∧ y.toNat = w.toNat))
+    | _, _, _, _ => none
 end
 
 mutual
 /-- A value `value?` computes is the value of the term. -/
-theorem Term.value?_sound (slots : Nat) (cs : List Nat) (hinj : MappingSlotsInjective slots) :
+theorem Term.value?_sound (slots : Nat) (cs : List Nat) (hinj : MappingSlotsInjective slots)
+    (hnested : NestedSlotsApart slots cs) :
     (t : Term) → ∀ (env : Env) (v : Int), t.value? slots cs env = some v → t.eval env = v
   | .lit _, _, _, h | .sender, _, _, h | .value, _, _, h | .param _, _, _, h | .bound _, _, _, h
   | .result, _, _, h | .word _ _, _, _, h | .field _ _, _, _, h | .ghost _, _, _, h => by
@@ -161,20 +181,28 @@ theorem Term.value?_sound (slots : Nat) (cs : List Nat) (hinj : MappingSlotsInje
   | .sum old p, env, v, h => by
     simp only [Term.value?] at h
     obtain ⟨s, hs, rfl⟩ := Option.map_eq_some_iff.1 h
-    simp [Term.eval, sumOver?_sound hinj hs]
+    simp [Term.eval, sumOver?_sound hinj hnested hs]
   | .entry old p k, env, v, h => by
     simp only [Term.value?] at h
     split at h
     · rename_i x hx
       simp only [Option.some.injEq] at h
-      simp [Term.eval, Term.value?_sound slots cs hinj k env x hx, h]
+      simp [Term.eval, Term.value?_sound slots cs hinj hnested k env x hx, h]
+    · cases h
+  | .nested old p a b, env, v, h => by
+    simp only [Term.value?] at h
+    split at h
+    · rename_i x y hx hy
+      simp only [Option.some.injEq] at h
+      simp [Term.eval, Term.value?_sound slots cs hinj hnested a env x hx,
+        Term.value?_sound slots cs hinj hnested b env y hy, h]
     · cases h
   | .signed bits t, env, v, h => by
     simp only [Term.value?] at h
     split at h
     · rename_i x hx
       simp only [Option.some.injEq] at h
-      simp [Term.eval, Term.value?_sound slots cs hinj t env x hx, h]
+      simp [Term.eval, Term.value?_sound slots cs hinj hnested t env x hx, h]
     · cases h
   | .add a b, env, v, h | .sub a b, env, v, h | .mul a b, env, v, h
   | .div a b, env, v, h | .mod a b, env, v, h => by
@@ -182,7 +210,7 @@ theorem Term.value?_sound (slots : Nat) (cs : List Nat) (hinj : MappingSlotsInje
     split at h
     · rename_i x y hx hy
       simp only [Option.some.injEq] at h
-      simp [Term.eval, Term.value?_sound slots cs hinj a env x hx, Term.value?_sound slots cs hinj b env y hy, h]
+      simp [Term.eval, Term.value?_sound slots cs hinj hnested a env x hx, Term.value?_sound slots cs hinj hnested b env y hy, h]
     · cases h
   | .pow a b, env, v, h => by
     simp only [Term.value?] at h
@@ -190,22 +218,23 @@ theorem Term.value?_sound (slots : Nat) (cs : List Nat) (hinj : MappingSlotsInje
     · rename_i x y hx hy
       split at h
       · simp only [Option.some.injEq] at h
-        simp [Term.eval, Term.value?_sound slots cs hinj a env x hx, Term.value?_sound slots cs hinj b env y hy, h]
+        simp [Term.eval, Term.value?_sound slots cs hinj hnested a env x hx, Term.value?_sound slots cs hinj hnested b env y hy, h]
       · cases h
     · cases h
   | .ite c a b, env, v, h => by
     simp only [Term.value?] at h
     split at h
     · rename_i hc
-      have hc := (Formula.truth?_sound slots cs hinj c env true hc).2 rfl
-      simp [Term.eval, cond_pos hc, Term.value?_sound slots cs hinj a env v h]
+      have hc := (Formula.truth?_sound slots cs hinj hnested c env true hc).2 rfl
+      simp [Term.eval, cond_pos hc, Term.value?_sound slots cs hinj hnested a env v h]
     · rename_i hc
-      have hc : ¬c.holds env := by simpa using Formula.truth?_sound slots cs hinj c env false hc
-      simp [Term.eval, cond_neg hc, Term.value?_sound slots cs hinj b env v h]
+      have hc : ¬c.holds env := by simpa using Formula.truth?_sound slots cs hinj hnested c env false hc
+      simp [Term.eval, cond_neg hc, Term.value?_sound slots cs hinj hnested b env v h]
     · cases h
 
 /-- A truth `truth?` computes is the truth of the formula. -/
-theorem Formula.truth?_sound (slots : Nat) (cs : List Nat) (hinj : MappingSlotsInjective slots) :
+theorem Formula.truth?_sound (slots : Nat) (cs : List Nat) (hinj : MappingSlotsInjective slots)
+    (hnested : NestedSlotsApart slots cs) :
     (p : Formula) → ∀ (env : Env) (b : Bool),
       p.truth? slots cs env = some b → (p.holds env ↔ b = true)
   | .tt, _, _, h | .ff, _, _, h => by
@@ -216,42 +245,42 @@ theorem Formula.truth?_sound (slots : Nat) (cs : List Nat) (hinj : MappingSlotsI
     split at h
     · rename_i x hx
       simp only [Option.some.injEq] at h
-      simp [Formula.holds, Term.value?_sound slots cs hinj t env x hx, ← h]
+      simp [Formula.holds, Term.value?_sound slots cs hinj hnested t env x hx, ← h]
     · cases h
   | .eq a c, env, b, h | .lt a c, env, b, h | .le a c, env, b, h => by
     simp only [Formula.truth?] at h
     split at h
     · rename_i x y hx hy
       simp only [Option.some.injEq] at h
-      simp [Formula.holds, Term.value?_sound slots cs hinj a env x hx, Term.value?_sound slots cs hinj c env y hy, ← h]
+      simp [Formula.holds, Term.value?_sound slots cs hinj hnested a env x hx, Term.value?_sound slots cs hinj hnested c env y hy, ← h]
     · cases h
   | .not p, env, b, h => by
     simp only [Formula.truth?] at h
     split at h
     · rename_i x hx
       simp only [Option.some.injEq] at h
-      simp [Formula.holds, Formula.truth?_sound slots cs hinj p env x hx, ← h]
+      simp [Formula.holds, Formula.truth?_sound slots cs hinj hnested p env x hx, ← h]
     · cases h
   | .and p q, env, b, h => by
     simp only [Formula.truth?] at h
-    have ihp := Formula.truth?_sound slots cs hinj p env
-    have ihq := Formula.truth?_sound slots cs hinj q env
+    have ihp := Formula.truth?_sound slots cs hinj hnested p env
+    have ihq := Formula.truth?_sound slots cs hinj hnested q env
     rcases and3_eq_some h with ⟨rfl, hp | hq⟩ | ⟨rfl, hp, hq⟩
     · simp [Formula.holds, ihp _ hp]
     · simp [Formula.holds, ihq _ hq]
     · simp [Formula.holds, ihp _ hp, ihq _ hq]
   | .or p q, env, b, h => by
     simp only [Formula.truth?] at h
-    have ihp := Formula.truth?_sound slots cs hinj p env
-    have ihq := Formula.truth?_sound slots cs hinj q env
+    have ihp := Formula.truth?_sound slots cs hinj hnested p env
+    have ihq := Formula.truth?_sound slots cs hinj hnested q env
     rcases or3_eq_some h with ⟨rfl, hp | hq⟩ | ⟨rfl, hp, hq⟩
     · simp [Formula.holds, ihp _ hp]
     · simp [Formula.holds, ihq _ hq]
     · simp [Formula.holds, ihp _ hp, ihq _ hq]
   | .imp p q, env, b, h => by
     simp only [Formula.truth?] at h
-    have ihp := Formula.truth?_sound slots cs hinj p env
-    have ihq := Formula.truth?_sound slots cs hinj q env
+    have ihp := Formula.truth?_sound slots cs hinj hnested p env
+    have ihq := Formula.truth?_sound slots cs hinj hnested q env
     rcases or3_eq_some h with ⟨rfl, hp | hq⟩ | ⟨rfl, hp, hq⟩
     · obtain ⟨x, hx, hx'⟩ := Option.map_eq_some_iff.1 hp
       simp only [Bool.not_eq_eq_eq_not, Bool.not_true] at hx'
@@ -265,13 +294,13 @@ theorem Formula.truth?_sound (slots : Nat) (cs : List Nat) (hinj : MappingSlotsI
     split at h
     · rename_i x y hx hy
       simp only [Option.some.injEq] at h
-      rw [Formula.holds, Formula.truth?_sound slots cs hinj p env x hx, Formula.truth?_sound slots cs hinj q env y hy,
+      rw [Formula.holds, Formula.truth?_sound slots cs hinj hnested p env x hx, Formula.truth?_sound slots cs hinj hnested q env y hy,
         ← h]
       cases x <;> cases y <;> simp
     · cases h
   | .all n body, env, b, h => by
     simp only [Formula.truth?] at h
-    have ih := fun x => Formula.truth?_sound slots cs hinj body { env with bound := x :: env.bound }
+    have ih := fun x => Formula.truth?_sound slots cs hinj hnested body { env with bound := x :: env.bound }
     split at h
     · rename_i hf
       simp only [Option.some.injEq] at h
@@ -291,6 +320,30 @@ theorem Formula.truth?_sound (slots : Nat) (cs : List Nat) (hinj : MappingSlotsI
         have := List.all_eq_true.1 ht.2 _ (List.mem_map_of_mem hmem)
         exact (ih x true (beq_iff_eq.1 this)).2 rfl
       · cases h
+  | .apart n p a b, env, r, h => by
+    simp only [Formula.truth?] at h
+    split at h
+    · rename_i x y hx hy
+      split at h
+      · rename_i hc
+        obtain ⟨rfl, hp, hxs, hys, hx', hy'⟩ := hc
+        cases h
+        simp only [Formula.holds, Term.value?_sound _ cs hinj hnested a env x hx,
+          Term.value?_sound _ cs hinj hnested b env y hy, iff_true]
+        exact hnested p hp _ hxs _ hys hx' hy'
+      · cases h
+    · cases h
+  | .distinct p a b q c d, env, r, h => by
+    simp only [Formula.truth?] at h
+    split at h
+    · rename_i x y z w hx hy hz hw
+      simp only [Option.some.injEq] at h
+      rw [Formula.holds, Term.value?_sound slots cs hinj hnested a env x hx,
+        Term.value?_sound slots cs hinj hnested b env y hy,
+        Term.value?_sound slots cs hinj hnested c env z hz,
+        Term.value?_sound slots cs hinj hnested d env w hw, ← h, decide_eq_true_eq]
+      exact Iff.rfl
+    · cases h
 end
 
 end Ratsol.Spec

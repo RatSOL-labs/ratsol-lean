@@ -21,6 +21,8 @@ SOURCES = [
     TEST / "SignedOps" / "SignedOps.sol",
     TEST / "Events" / "Events.sol",
     TEST / "Events" / "EventsBuggy.sol",
+    TEST / "Allowance" / "Allowance.sol",
+    TEST / "Allowance" / "AllowanceBuggy.sol",
 ]
 SOLC_VERSION = "0.8.39"
 

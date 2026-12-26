@@ -1,4 +1,4 @@
-import Ratsol.Layout.Mapping
+import Ratsol.Layout.NestedMapping
 import Ratsol.VC.Omega
 
 /-!
@@ -18,9 +18,17 @@ for mappings at slots `p, q < n` and address keys `x, y < 2 ^ 160` (the side con
 proofs of `vc_loop` rewrite with them whenever the context has such an `hinj` (`mappingArgs`), so the
 branch conditions on slots become conditions on addresses that `vc_omega` can decide.
 
+For the slot of an entry `m[a][b]` of a mapping inside a mapping, about which a statement assumes
+something only when the specification names the entry (`NestedSlotApart`, `NestedSlotsDistinct`):
+
+* `nested_eq_slot`, `nested_eq_static` and the same the other way round: it is not the slot of an entry
+  of a mapping at a static slot, nor a static slot;
+* `nested_eq_nested`, and the same with the hypothesis the other way round: two such slots are equal
+  exactly when the mappings and the keys are.
+
 `vc_mapping_simp` rewrites with them everywhere in the goal and the hypotheses, using the hypotheses
 of implications in the goal for the side conditions (`∀ a < 2 ^ 160, …`, as in a statement about every
-other address). The slots of two different mappings give `2 = 1 ∧ x = y`, which it reduces to `False`:
+other address), and for what the goal assumes of an entry `m[a][b]` inside a `forall`. The slots of two different mappings give `2 = 1 ∧ x = y`, which it reduces to `False`:
 `vc_omega` finds no contradiction in such a condition.
 -/
 
@@ -73,11 +81,62 @@ theorem static_eq_slot {n p j x : Nat} (hinj : MappingSlotsInjective n) (hp : p 
     (hx : x < 2 ^ 160) : (UInt256.ofNat j = mappingSlot (.ofNat p) (.ofNat x)) = False := by
   rw [eq_comm (a := UInt256.ofNat j)]; exact slot_eq_static hinj hp hj hx
 
+section Nested
+
+variable {n p a b q c d x j : Nat}
+
+/-- The slot of a named entry `m[a][b]` is not the slot of an entry of a mapping at a static slot. -/
+theorem nested_eq_slot (hinj : MappingSlotsInjective n) (h : NestedSlotApart n p a b) (hq : q < n)
+    (hx : x < 2 ^ 160) :
+    (mappingSlot (mappingSlot (.ofNat p) (.ofNat a)) (.ofNat b) = mappingSlot (.ofNat q) (.ofNat x))
+      = False := by
+  have hn := slots_lt_size hinj (by omega)
+  exact eq_false (h.2 _ _ (by rw [Ratsol.UInt256.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]; exact hq)
+    (by rw [Ratsol.UInt256.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]; exact hx))
+
+theorem slot_eq_nested (hinj : MappingSlotsInjective n) (h : NestedSlotApart n p a b) (hq : q < n)
+    (hx : x < 2 ^ 160) :
+    (mappingSlot (.ofNat q) (.ofNat x) = mappingSlot (mappingSlot (.ofNat p) (.ofNat a)) (.ofNat b))
+      = False := by
+  rw [eq_comm (a := mappingSlot (.ofNat q) _)]; exact nested_eq_slot hinj h hq hx
+
+/-- The slot of a named entry `m[a][b]` is not a static slot. -/
+theorem nested_eq_static (hinj : MappingSlotsInjective n) (h : NestedSlotApart n p a b) (hj : j < n) :
+    (mappingSlot (mappingSlot (.ofNat p) (.ofNat a)) (.ofNat b) = .ofNat j) = False := by
+  have hn := slots_lt_size hinj (by omega)
+  refine eq_false fun he => ?_
+  have := h.1
+  rw [he, Ratsol.UInt256.toNat_ofNat, Nat.mod_eq_of_lt (by omega)] at this
+  omega
+
+theorem static_eq_nested (hinj : MappingSlotsInjective n) (h : NestedSlotApart n p a b) (hj : j < n) :
+    (UInt256.ofNat j = mappingSlot (mappingSlot (.ofNat p) (.ofNat a)) (.ofNat b)) = False := by
+  rw [eq_comm (a := UInt256.ofNat j)]; exact nested_eq_static hinj h hj
+
+/-- The slots of two named entries are equal exactly when the mappings and the keys are. -/
+theorem nested_eq_nested (h : NestedSlotsDistinct p a b q c d) :
+    (mappingSlot (mappingSlot (.ofNat p) (.ofNat a)) (.ofNat b)
+        = mappingSlot (mappingSlot (.ofNat q) (.ofNat c)) (.ofNat d)) = (p = q ∧ a = c ∧ b = d) :=
+  propext ⟨h, by rintro ⟨rfl, rfl, rfl⟩; rfl⟩
+
+theorem nested_eq_nested' (h : NestedSlotsDistinct q c d p a b) :
+    (mappingSlot (mappingSlot (.ofNat p) (.ofNat a)) (.ofNat b)
+        = mappingSlot (mappingSlot (.ofNat q) (.ofNat c)) (.ofNat d)) = (p = q ∧ a = c ∧ b = d) := by
+  rw [eq_comm (a := mappingSlot (mappingSlot (.ofNat p) _) _), nested_eq_nested h, eq_comm (a := q),
+    eq_comm (a := c), eq_comm (a := d)]
+
+end Nested
+
 /-- Is `ty` a collision freedom hypothesis `MappingSlotsInjective n`? -/
 def isSlotsHyp (ty : Expr) : Bool := ty.isAppOfArity ``Ratsol.Layout.MappingSlotsInjective 1
 
-/-- The rewrite rules `slot_eq_slot h`, `slot_eq_static h` and `static_eq_slot h` for each collision
-    freedom hypothesis `h` in the local context, as `simp` arguments. -/
+/-- Is `ty` what a statement assumes of named entries `m[a][b]`? -/
+def isNestedHyp (ty : Expr) : Bool :=
+  ty.isAppOfArity ``Ratsol.Layout.NestedSlotApart 4 || ty.isAppOfArity ``Ratsol.Layout.NestedSlotsDistinct 6
+
+/-- The rewrite rules for each collision freedom hypothesis `h` in the local context, as `simp`
+    arguments: `slot_eq_slot h`, `slot_eq_static h` and `static_eq_slot h`, and with it, those for each
+    hypothesis about named entries `m[a][b]`. -/
 def mappingArgs : TacticM (Array (TSyntax ``Lean.Parser.Tactic.simpLemma)) := withMainContext do
   let mut out := #[]
   for d in ← getLCtx do
@@ -86,19 +145,65 @@ def mappingArgs : TacticM (Array (TSyntax ``Lean.Parser.Tactic.simpLemma)) := wi
     out := out ++ #[← `(Lean.Parser.Tactic.simpLemma| Ratsol.VC.slot_eq_slot $h),
       ← `(Lean.Parser.Tactic.simpLemma| Ratsol.VC.slot_eq_static $h),
       ← `(Lean.Parser.Tactic.simpLemma| Ratsol.VC.static_eq_slot $h)]
+    for e in ← getLCtx do
+      if e.isImplementationDetail then continue
+      let ty ← instantiateMVars e.type
+      let k := mkIdent e.userName
+      if ty.isAppOfArity ``Ratsol.Layout.NestedSlotApart 4 then
+        out := out ++ #[← `(Lean.Parser.Tactic.simpLemma| Ratsol.VC.nested_eq_slot $h $k),
+          ← `(Lean.Parser.Tactic.simpLemma| Ratsol.VC.slot_eq_nested $h $k),
+          ← `(Lean.Parser.Tactic.simpLemma| Ratsol.VC.nested_eq_static $h $k),
+          ← `(Lean.Parser.Tactic.simpLemma| Ratsol.VC.static_eq_nested $h $k)]
+      else if ty.isAppOfArity ``Ratsol.Layout.NestedSlotsDistinct 6 then
+        out := out ++ #[← `(Lean.Parser.Tactic.simpLemma| Ratsol.VC.nested_eq_nested $k),
+          ← `(Lean.Parser.Tactic.simpLemma| Ratsol.VC.nested_eq_nested' $k)]
   return out
+
+/-- The rewrite rules for the entries `m[a][b]` about which the goal assumes something under a binder,
+    as inside a `forall` of a specification: the hypothesis is then a side condition. None if the goal
+    assumes nothing of the kind. -/
+def boundNestedArgs : TacticM (Array (TSyntax ``Lean.Parser.Tactic.simpLemma)) := withMainContext do
+  let goal ← instantiateMVars (← getMainTarget)
+  unless (goal.find? isNestedHyp).isSome do return #[]
+  let mut out := #[← `(Lean.Parser.Tactic.simpLemma| Ratsol.VC.nested_eq_nested),
+    ← `(Lean.Parser.Tactic.simpLemma| Ratsol.VC.nested_eq_nested')]
+  for d in ← getLCtx do
+    if d.isImplementationDetail || !isSlotsHyp (← instantiateMVars d.type) then continue
+    let h := mkIdent d.userName
+    out := out ++ #[← `(Lean.Parser.Tactic.simpLemma| Ratsol.VC.nested_eq_slot $h),
+      ← `(Lean.Parser.Tactic.simpLemma| Ratsol.VC.slot_eq_nested $h),
+      ← `(Lean.Parser.Tactic.simpLemma| Ratsol.VC.nested_eq_static $h),
+      ← `(Lean.Parser.Tactic.simpLemma| Ratsol.VC.static_eq_nested $h)]
+  return out
+
+/-- The discharger of `vc_mapping_simp`: what is assumed of an entry `m[a][b]` can only be a
+    hypothesis, and everything else is arithmetic on slots and keys. -/
+elab "vc_mapping_disch" : tactic => withMainContext do
+  if isNestedHyp (← instantiateMVars (← getMainTarget)) then evalTactic (← `(tactic| assumption))
+  else evalTactic (← `(tactic| first | decide | vc_omega))
 
 /-- Rewrites the conditions on mapping slots everywhere into conditions on the keys, with the
     collision freedom hypotheses of the context. Does nothing if there is none. -/
 elab "vc_mapping_simp" : tactic => do
   let args ← mappingArgs
   if args.isEmpty then return
+  let args := args ++ (← boundNestedArgs)
   let sep : Syntax.TSepArray [``Lean.Parser.Tactic.simpStar, ``Lean.Parser.Tactic.simpErase,
     ``Lean.Parser.Tactic.simpLemma] "," := Syntax.TSepArray.ofElems (args.map (⟨·.raw⟩))
   evalTactic (← `(tactic|
     simp (config := { contextual := true, implicitDefEqProofs := false, failIfUnchanged := false })
-      (disch := first | decide | vc_omega) only [$sep,*, eq_self_iff_true, ne_eq,
+      (disch := vc_mapping_disch) only [$sep,*, eq_self_iff_true, ne_eq,
         not_false_eq_true, true_and, and_true, Nat.reduceEqDiff, false_and, false_implies,
         implies_true, ite_true, ite_false] at *))
+
+/-- Splits a goal that still assumes something of an entry `m[a][b]` under a binder: the parts of its
+    conjunctions and of its `if`s, each with what it binds and assumes as hypotheses. A condition such as
+    `a ≠ x ∨ b ≠ y`, that one of the keys differs, decides such a part by cases, which is arithmetic for
+    `vc_omega` but not a rewrite for `vc_mapping_simp`. Leaves any other goal as it is. -/
+elab "vc_split_nested" : tactic => do
+  if (← getGoals).isEmpty then return
+  let goal ← withMainContext do instantiateMVars (← getMainTarget)
+  if (goal.find? isNestedHyp).isSome then
+    evalTactic (← `(tactic| repeat' first | apply And.intro | intro _ | split))
 
 end Ratsol.VC

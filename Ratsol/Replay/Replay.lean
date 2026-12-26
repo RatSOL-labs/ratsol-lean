@@ -15,8 +15,8 @@ evaluates the specification on it (`Formula.truth?`). Its verdict:
 - `unknown`: a clause cannot be evaluated on this call (a `forall` none of whose candidates is a
   counterexample, `Ratsol.Replay.Eval`), or the call runs out of fuel;
 - `notACall`: the statement is not about this call: an argument is not a value of its type, the
-  call does not give each ghost variable a value, or the invariant or `requires` does not hold
-  before it.
+  call does not give each ghost variable a value, the slots of the entries `m[a][b]` the specification
+  names collide, or the invariant or `requires` does not hold before it.
 
 A call that runs out of fuel fails the statement, which asks for a call that ends. But the fuel is a
 bound of the semantics, not of the EVM, where the same call may end as the specification says: a long
@@ -43,7 +43,9 @@ For a contract with a mapping, the theorem `ratsol verify` proves assumes `Mappi
 (`Ratsol.Spec.Checked.statement`): collision freedom of keccak256 on the slots of the mappings. A
 counterexample refutes `f.statement` under that hypothesis (`MappingSlotsInjective 0`, which holds,
 for a contract without a mapping), so it refutes the theorem as long as the hypothesis holds, which
-it is believed to.
+it is believed to. The same goes for `NestedSlotsApart n`, about the entries `m[a][b]` whose keys are
+values of the call: with it, the replay knows that the call meets what the statement of a function
+that reads such entries assumes of their slots (`FunSpec.slots`).
 -/
 
 namespace Ratsol.Replay
@@ -202,6 +204,10 @@ def replay (code : Ast.YulContract) (c : Checked) (f : FunSpec) (cx : Counterexa
   else if cx.ghosts.length ≠ c.ghosts.length then
     .notACall "the call does not give each ghost variable a value"
   else
+    match f.slots.truth? slots cx.candidates cx.env with
+    | some false => .notACall "the slots of the mapping entries collide"
+    | none => .unknown "whether the slots of the mapping entries collide is not known"
+    | some true =>
     match c.invariant.truth? slots cx.candidates cx.env with
     | some false => .notACall "the invariant does not hold before the call"
     | none => .unknown "the invariant cannot be evaluated before this call"
@@ -282,7 +288,7 @@ theorem returnedValue?_eq_none {t : SolType} (ht : t.WellFormed) {d : ByteArray}
 
 /-- Values `value?` computes for a list of terms are their values. -/
 theorem map_eval_of_mapM {slots : Nat} {cs : List Nat} {env : Env}
-    (hinj : MappingSlotsInjective slots) :
+    (hinj : MappingSlotsInjective slots) (hnested : NestedSlotsApart slots cs) :
     ∀ (ts : List Term) (vs : List Int), ts.mapM (·.value? slots cs env) = some vs →
       ts.map (·.eval env) = vs
   | [], vs, h => by
@@ -297,9 +303,10 @@ theorem map_eval_of_mapM {slots : Nat} {cs : List Nat} {env : Env}
     simp only [ht, hts, Option.bind_eq_bind, Option.bind_some, Option.pure_def, Option.some.injEq]
       at h
     subst h
-    rw [List.map_cons, Term.value?_sound slots cs hinj t env v ht, map_eval_of_mapM hinj ts ws hts]
+    rw [List.map_cons, Term.value?_sound slots cs hinj hnested t env v ht, map_eval_of_mapM hinj hnested ts ws hts]
 
-theorem ensuresVerdict_violated {slots : Nat} (hinj : MappingSlotsInjective slots) {inv : Formula} {f : FunSpec} {cx : Counterexample} {σ' : Storage}
+theorem ensuresVerdict_violated {slots : Nat} {inv : Formula} {f : FunSpec} {cx : Counterexample}
+    (hinj : MappingSlotsInjective slots) (hnested : NestedSlotsApart slots cx.candidates) {σ' : Storage}
     {res : Nat} {v : Violation} (h : ensuresVerdict slots inv f cx σ' res = .violated v) :
     let env' : Env := { cx.env with post := σ', result := res }
     ¬ andAlso (f.ensures.holds env') inv { env' with ghosts := f.updates.map (·.eval env') } := by
@@ -309,14 +316,14 @@ theorem ensuresVerdict_violated {slots : Nat} (hinj : MappingSlotsInjective slot
   dsimp only at h
   split at h
   · rename_i he'
-    exact absurd he (by simpa using Formula.truth?_sound _ _ hinj _ _ _ he')
+    exact absurd he (by simpa using Formula.truth?_sound _ _ hinj hnested _ _ _ he')
   · split at h
     · cases h
     · rename_i gs hgs
-      rw [map_eval_of_mapM hinj _ _ hgs] at hi
+      rw [map_eval_of_mapM hinj hnested _ _ hgs] at hi
       split at h
       · rename_i hi'
-        exact absurd hi (by simpa using Formula.truth?_sound _ _ hinj _ _ _ hi')
+        exact absurd hi (by simpa using Formula.truth?_sound _ _ hinj hnested _ _ _ hi')
       · split at h <;> cases h
       · cases h
 
@@ -324,7 +331,8 @@ theorem ensuresVerdict_violated {slots : Nat} (hinj : MappingSlotsInjective slot
     keccak256 that `c`'s theorems assume. -/
 theorem replay_violated {code : Ast.YulContract} {c : Checked} {f : FunSpec} {cx : Counterexample}
     {v : Violation} (h : replay code c f cx = .violated v)
-    (hinj : MappingSlotsInjective (slotsOf c)) :
+    (hinj : MappingSlotsInjective (slotsOf c))
+    (hnested : NestedSlotsApart (slotsOf c) cx.candidates) :
     ¬ f.statement code c.invariant c.ghosts.length := by
   intro hs
   unfold replay at h
@@ -339,27 +347,32 @@ theorem replay_violated {code : Ast.YulContract} {c : Checked} {f : FunSpec} {cx
   simp only [hlen, ne_eq, not_true_eq_false, ite_false] at h
   have hs := forallGhosts_apply _ _ _ hlen (hs cx.storageBefore cx.caller cx.value)
   have hs := forallArgs_apply _ _ _ hfit hs
+  rcases hslots : f.slots.truth? (slotsOf c) cx.candidates cx.env with _ | _ | _ <;> simp only [hslots] at h
+  · cases h
+  · cases h
+  have hs := assuming_apply (p := f.slots) (env := cx.env)
+    ((Formula.truth?_sound _ _ hinj hnested _ _ _ hslots).2 rfl) hs
   rcases hinv : c.invariant.truth? (slotsOf c) cx.candidates cx.env with _ | _ | _ <;> simp only [hinv] at h
   · cases h
   · cases h
   have hs := assuming_apply (p := c.invariant) (env := cx.env)
-    ((Formula.truth?_sound _ _ hinj _ _ _ hinv).2 rfl) hs
+    ((Formula.truth?_sound _ _ hinj hnested _ _ _ hinv).2 rfl) hs
   rcases hreq : f.requires.truth? (slotsOf c) cx.candidates cx.env with _ | _ | _ <;> simp only [hreq] at h
   · cases h
   · cases h
   have hs := assuming_apply (p := f.requires) (env := cx.env)
-    ((Formula.truth?_sound _ _ hinj _ _ _ hreq).2 rfl) hs
+    ((Formula.truth?_sound _ _ hinj hnested _ _ _ hreq).2 rfl) hs
   by_cases hfuel : ranOutOfFuel (run code f cx) = true
   · simp [hfuel] at h
   simp only [hfuel, Bool.false_eq_true, ite_false] at h
   rcases hrev : f.revertsIf.truth? (slotsOf c) cx.candidates cx.env with _ | _ | _ <;> simp only [hrev] at h
   · cases h
   · obtain ⟨σ', hσ', hpost⟩ := hs.2 fun hr =>
-      absurd ((Formula.truth?_sound _ _ hinj _ _ _ hrev).1 hr) Bool.false_ne_true
+      absurd ((Formula.truth?_sound _ _ hinj hnested _ _ _ hrev).1 hr) Bool.false_ne_true
     have hσ' : storageAfter (run code f cx) = some σ' := hσ'
     simp only [hσ'] at h
     rcases hret : f.returns with _ | t <;> simp only [hret] at h hpost
-    · exact ensuresVerdict_violated hinj h hpost
+    · exact ensuresVerdict_violated hinj hnested h hpost
     · obtain ⟨res', hres', hdata, hpost⟩ := hpost
       have hdata : returnData (run code f cx) = some (UInt256.ofNat (t.encode res')).toByteArray :=
         hdata
@@ -375,8 +388,8 @@ theorem replay_violated {code : Ast.YulContract} {c : Checked} {f : FunSpec} {cx
         have : res = res' := by
           rw [← decode_encode ht hlt, Ratsol.Yul.toByteArray_inj.1 hbytes, decode_encode ht hres']
         subst this
-        exact ensuresVerdict_violated hinj h hpost
-  · have : callReverted (run code f cx) = true := hs.1 ((Formula.truth?_sound _ _ hinj _ _ _ hrev).2 rfl)
+        exact ensuresVerdict_violated hinj hnested h hpost
+  · have : callReverted (run code f cx) = true := hs.1 ((Formula.truth?_sound _ _ hinj hnested _ _ _ hrev).2 rfl)
     simp [this] at h
 
 end Ratsol.Replay

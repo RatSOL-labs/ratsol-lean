@@ -62,6 +62,13 @@ example : (Term.sum false 0).value? 1 [7] env = some 0 := by decide
 example : (Term.sum false 1).value? 1 [7] env = none := by decide
 example : (Formula.eq (.sum true 0) (.lit 0)).truth? 1 [] env = some true := by decide
 
+-- an entry of a mapping inside a mapping, on an empty storage
+example : (Term.nested true 0 .sender (.param 0)).value? 1 [] env = some 0 := rfl
+-- its slot is taken to be apart from the others for keys among the candidates and the hypothesis' slots
+example : (Formula.apart 1 0 .sender (.param 0)).truth? 1 [7, 3] env = some true := by decide
+example : (Formula.apart 1 0 .sender (.param 0)).truth? 1 [7] env = none := by decide
+example : (Formula.apart 1 1 .sender (.param 0)).truth? 1 [7, 3] env = none := by decide
+
 #assert_proved Ratsol.Replay.sumOver?_sound
 #assert_proved Ratsol.Spec.Term.value?_sound
 #assert_proved Ratsol.Spec.Formula.truth?_sound

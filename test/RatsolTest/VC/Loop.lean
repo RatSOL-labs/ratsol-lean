@@ -265,4 +265,14 @@ example (x : Nat) (hx : x < 2 ^ 256) (h : 2 ^ 128 ≤ x) :
     ((EvmYul.UInt256.ofNat x).gt (.ofNat (2 ^ 128 - 1))).shiftLeft (.ofNat 7) = .ofNat 128 := by
   vc_loop
 
+-- `m[a][b]` and `m[b][a]` are the same entry when `a = b ∧ b = a`, whose parts would rewrite each other
+-- for ever: such a hypothesis rewrites only itself
+set_option linter.unusedTactic false in
+open Lean Elab Tactic in
+example (a b c : Nat) (_h : a = b ∧ b = a) (_h' : a = b ∧ b = c) : True := by
+  run_tac withMainContext do
+    let loops := (← Ratsol.VC.simpHyps).map (·.2)
+    unless loops == #[true, false] do throwError "{loops}"
+  trivial
+
 end RatsolTest.VC
