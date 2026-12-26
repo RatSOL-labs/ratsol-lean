@@ -26,12 +26,13 @@ them twice. `vc_simp` is `yul_exec` (with the mapping lemmas) that stops there i
 `vc_simp` also turns storage reads into `slotWord` and `solc`'s masks into arithmetic (`andMask`), so
 the conditions it leaves are arithmetic that `vc_omega` can decide, and a word returned at `128`, or
 at the free memory pointer read back with `mload(64)`, into the word itself (`return_word_at_128`,
-`Ratsol.VC.Memory`), signed comparisons and sign extensions into the terms a specification has for
+`Ratsol.VC.Memory`), a word read anywhere else in memory into the one written there
+(`Ratsol.Yul.WordAt`), signed comparisons and sign extensions into the terms a specification has for
 them (`Ratsol.VC.Signed`), and the data of `solc`'s `Panic` and `Error` reverts into bytes
 (`Ratsol.VC.Revert`). An event (`log0` to `log4`) appends to a log that nothing reads
-(`Ratsol.VC.Event`). A call of a proved `mulDiv` or `sqrt` becomes its result (`mulDivCall`,
-`sqrtCall`, `Ratsol.VC.Library`), and the words that OpenZeppelin's `log2` computes become the
-logarithm (`Ratsol.VC.Log2`). Its discharger, `vc_simp_disch`, also tries `vc_omega` with the
+(`Ratsol.VC.Event`). A call of a proved
+`mulDiv` or `sqrt` becomes its result (`mulDivCall`, `sqrtCall`, `Ratsol.VC.Library`), and the words
+that OpenZeppelin's `log2` computes become the logarithm (`Ratsol.VC.Log2`). Its discharger, `vc_simp_disch`, also tries `vc_omega` with the
 context, so a rewrite that needs a bound the context gives, such as `mod_addr_of_lt`, applies.
 
 Proofs: `vc_simp` sets `implicitDefEqProofs := false`, so `simp` writes a proof step for every rewrite
@@ -282,10 +283,12 @@ theorem nested_outer_key_mod (p k : EvmYul.UInt256) (x : Nat) :
 
 /-- The discharger of `vc_simp`'s rewrites: `yul_exec`'s, then the active words of memory
     (`vc_mem_disch`), then arithmetic with the context (`vc_omega`), for example the bound of an
-    address key of a mapping slot. -/
+    address key of a mapping slot, then both for the active words an address that is not a literal
+    needs (`vc_mem_omega`). -/
 syntax "vc_simp_disch" : tactic
 macro_rules
-  | `(tactic| vc_simp_disch) => `(tactic| first | decide | vc_mem_disch | (simp; done) | vc_omega)
+  | `(tactic| vc_simp_disch) => `(tactic| first
+    | decide | vc_mem_disch | (simp; done) | vc_omega | vc_mem_omega)
 
 /-- `vc_simp [extra lemmas]`: one step of symbolic execution that stops at the `if`s whose
     condition it cannot decide (see the module docstring). -/
@@ -306,6 +309,13 @@ macro_rules
         Ratsol.Yul.write_past_words, Ratsol.Yul.write_past_words_append,
         Ratsol.VC.lookupAt_words_append_64, Ratsol.Yul.return_word_at_128, Ratsol.Yul.mload_fst,
         Ratsol.Yul.mload_memory, Ratsol.VC.lookupMemory_eq_lookupAt, Ratsol.VC.lookupAt_words_64,
+        Ratsol.VC.lookupAt_eq_wordAt, Ratsol.Yul.wordAt_mk_nil, Ratsol.Yul.wordAt_empty,
+        Ratsol.Yul.wordAt_write_word, Ratsol.Yul.wordAt_toByteArray,
+        Ratsol.Yul.wordAt_write_of_disjoint, Ratsol.Yul.wordAt_write_inside,
+        Ratsol.Yul.wordAt_writeWord, Ratsol.Yul.wordAt_writeWord_of_disjoint,
+        Ratsol.Yul.wordAt_words_0, Ratsol.Yul.wordAt_words_32, Ratsol.Yul.wordAt_words_64,
+        Ratsol.Yul.wordAt_words_append_le, Ratsol.Yul.wordAt_words_append_ge,
+        Ratsol.Yul.wordAt_words_ge, Ratsol.VC.read_two_words, Ratsol.Yul.readWithPadding_word,
         Ratsol.Yul.evmReturn_H_return, Ratsol.Yul.read_writeWord,
         Ratsol.VC.error_revert_H_return, Ratsol.VC.panic_revert_H_return,
         Ratsol.Layout.mappingSlot_fold, Ratsol.VC.nested_key_mod, Ratsol.VC.nested_outer_key_mod,
@@ -318,13 +328,15 @@ macro_rules
         Ratsol.VC.signExtend_mod_word, Ratsol.VC.signedValue_signExtend,
         Ratsol.VC.signedValue_add_signExtend, Ratsol.VC.signedValue_sub_signExtend,
         Ratsol.VC.add_signExtend_mod, Ratsol.VC.sub_signExtend_mod, Ratsol.VC.joinFlags,
-        Ratsol.VC.land_flags, Ratsol.VC.land_flag_not_left, Ratsol.VC.land_flag_not_right,
+        Ratsol.VC.land_flags, Ratsol.VC.land_flag_not_left,
+        Ratsol.VC.land_flag_not_right,
         Ratsol.VC.lor_flag_not_left, Ratsol.VC.lor_flag_not_right,
         Ratsol.VC.eq_ite, Ratsol.VC.add_ite, Ratsol.VC.checked_mul_flag,
         Ratsol.VC.logTop_ge, Ratsol.VC.logTop_mod, Ratsol.VC.log2_6, Ratsol.VC.log2_5,
         Ratsol.VC.log2_4, Ratsol.VC.log2_3, Ratsol.VC.log2_2, Ratsol.VC.log2_table,
         Ratsol.VC.ite_ofNat_eq_ofNat, Ratsol.VC.ite_true_false,
         Ratsol.VC.ite_false_true,
-        Nat.shiftRight_eq_div_pow, Nat.shiftLeft_eq, Nat.div_one, Nat.mul_one, Nat.mod_mod_of_dvd])
+        Nat.shiftRight_eq_div_pow, Nat.shiftLeft_eq, Nat.div_one, Nat.mul_one,
+        Nat.mod_mod_of_dvd])
 
 end Ratsol.VC
