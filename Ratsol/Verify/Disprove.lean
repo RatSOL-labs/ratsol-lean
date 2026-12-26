@@ -97,6 +97,15 @@ def ask (s : Solver) (file : System.FilePath) (script : String) :
     return .ok ((answer out.stdout).toOption.join)
   catch e => return .error s!"cannot run cvc5 ({s.path}) on {file}: {e}"
 
+/-- `cx` with the keys of the entries `m[a][b]` that the specification of `f` names among its
+    witnesses. The replay has to know that the slots of these entries do not collide, and it knows it
+    of keys among the candidates (`Replay.NestedSlotsApart`); one that is read from storage, such as
+    `owner` in `allowance[owner][spender]`, need not be one of them otherwise. -/
+def withNamedKeys (c : Checked) (f : FunSpec) (cx : Replay.Counterexample) : Replay.Counterexample :=
+  let keys := f.slots.apartKeys.filterMap fun k =>
+    (k.value? (Replay.slotsOf c) cx.candidates cx.env).map (·.toNat)
+  { cx with witnesses := cx.witnesses ++ (keys.filter (· ∉ cx.candidates)).eraseDups }
+
 /-- A counterexample to `f` from the queries of its open halves, the first the replay confirms,
     if any. The queries are written into `workDir`, as `<prefix>-<n>.smt2`. -/
 def searchFunction (s : Solver) (workDir : System.FilePath) (filePrefix : String)
@@ -109,7 +118,7 @@ def searchFunction (s : Solver) (workDir : System.FilePath) (filePrefix : String
     | .error e => return .error e
     | .ok none => pure ()
     | .ok (some model) =>
-      let cx := counterexample q model
+      let cx := withNamedKeys c f (counterexample q model)
       if let .violated v := Replay.replay code c f cx then
         return .ok (some (reportCounterexample f cx v c.hasInvariant (c.ghosts.map (·.1))))
   return .ok none

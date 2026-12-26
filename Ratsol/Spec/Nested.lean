@@ -110,4 +110,10 @@ def slotFacts (n : Nat) : List NestedEntry → List NestedEntry → List Formula
       known.map (fun k => .distinct e.slot e.outer e.inner k.slot k.outer k.inner) ++
         slotFacts n (e :: known) es
 
+/-- The keys of the entries that a conjunction of `slotFacts` is about. -/
+def Formula.apartKeys : Formula → List Term
+  | .apart _ _ a b => [a, b]
+  | .and p q => p.apartKeys ++ q.apartKeys
+  | _ => []
+
 end Ratsol.Spec
