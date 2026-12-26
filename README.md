@@ -45,6 +45,7 @@ python3 scripts/check_yul.py ../ratsol-examples  # checks the Yul snapshots agai
 python3 scripts/check_solc_json.py ../ratsol-examples  # checks the solc JSON snapshots (needs Foundry and solc 0.8.39)
 python3 scripts/check_openzeppelin_yul.py <openzeppelin-contracts>  # checks the mulDiv, sqrt and log2 snapshots (needs OpenZeppelin Contracts 5.7.0 and solc 0.8.39)
 python3 scripts/check_test_yul.py     # checks the snapshots of the contracts kept here (needs solc 0.8.39)
+python3 scripts/check_constructs.py   # checks what `ratsol verify` says about each Solidity construct (needs ratsol-cli, solc 0.8.39 and cvc5; about 40 minutes)
 lake exe crossCheck         # compares Lean's storage layout and selectors with the solc JSON snapshots
 lake exe specCheck          # checks each example's specification and prints its SHA-256
 python3 scripts/check_specs.py ../ratsol-examples  # checks the specification snapshots and their hashes
