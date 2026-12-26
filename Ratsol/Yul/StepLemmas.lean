@@ -63,6 +63,8 @@ open EvmYul EvmYul.Operation
     match Yul.binaryMachineStateOp MachineState.evmRevert s lits with
     | .error e => .error e
     | .ok (s, _) => .error (Yul.Exception.Revert s.toSharedState.H_return) := rfl
+@[simp] theorem step_INVALID : step (τ := .Yul) INVALID none = λ _ _ ↦
+    .error Yul.Exception.InvalidInstruction := rfl
 @[simp] theorem step_RETURN : step (τ := .Yul) RETURN none = λ s lits ↦
     match Yul.binaryMachineStateOp MachineState.evmReturn s lits with
     | .error e => .error e

@@ -126,6 +126,12 @@ def cases : List DiffCase := [
       revert(0, 0)
     } >
     tx := { storage := [(0, 9)] } },
+  { name := "invalidDiscardsWrites"
+    code := <yul {
+      sstore(0, 1)
+      invalid()
+    } >
+    tx := { storage := [(0, 9)] } },
   { name := "emptyProgram"
     code := <yul { } > }
 ]
