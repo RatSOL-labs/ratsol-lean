@@ -19,6 +19,7 @@ specifications are proved in their `Constructor.lean`. Here:
 - a creation code that writes four fields of one slot, from arguments and constants;
 - creation codes that write entries of a mapping with the arguments in memory: one entry, two that
   may be the same, and one in each of two mappings;
+- a creation code that emits an event between two of its writes;
 - Owner's constructor, compiled by `solc`, with an invariant about the slot it writes;
 - controls: an invariant that is false after the deployment, by the storage or by a ghost variable's
   initial value, and creation code that does not end, are reported open, by part of the statement;
@@ -226,6 +227,19 @@ theorem mintsBoth_deploys :
   vc_deployment
 
 #assert_proved mintsBoth_deploys
+
+/-- Emits an event with three topics and one word of data, as OpenZeppelin's `_mint` does, between the
+write of the supply and the write of the entry: the event's data follows the arguments in memory. -/
+def mintsWithEvent : String :=
+  withHolder "sstore(1, y) let d := mload(64) mstore(d, y) log3(d, 32, 7, 0, x)
+    mstore(0, x) mstore(32, 0) sstore(keccak256(0, 64), y)"
+
+theorem mintsWithEvent_deploys :
+    DeploymentEstablishes ledgerIface [.address, .uint 256] mintsWithEvent creation runtime
+      "spec C { invariant sum(m) == t; function f() { } }" := by
+  vc_deployment
+
+#assert_proved mintsWithEvent_deploys
 
 def scheduleIface : Interface :=
   ⟨"C", [⟨"start", .uint 64⟩, ⟨"stop", .uint 64⟩, ⟨"fee", .uint 8⟩, ⟨"active", .bool⟩],

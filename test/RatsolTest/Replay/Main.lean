@@ -15,6 +15,8 @@ import RatsolTest.Listing.Code
 import RatsolTest.Listing.Interface
 import RatsolTest.Position.Code
 import RatsolTest.Position.Interface
+import RatsolTest.Events.Code
+import RatsolTest.Events.Interface
 
 /-!
 # `lake exe counterexampleReplays`
@@ -22,17 +24,19 @@ import RatsolTest.Position.Interface
 Replays a counterexample for every mutant in ratsol-examples that has a specification, written by
 hand from what the mutant gets wrong, and checks that `Ratsol.Replay.replay` confirms it: the mutant
 violates its contract's specification on that call, in the expected way. The same call on the
-correct contract must not be a violation. A few more calls check the other verdicts: a call the
+correct contract must not be a violation. The same holds for `EventsBuggy`, the mutant of the
+contract with events in this repository. A few more calls check the other verdicts: a call the
 statement is not about, and one on which a `forall` cannot be decided. Specifications with an
 invariant over a sum (Tally's, Token's and Vault's, Vault's again without the update of `withdrawn`,
 and a smaller one of Vault's withdrawals written here) check that the sum is computed from the
 storage before and after the call, that a storage in which the invariant does not hold is not a call
 the statement is about, and that a storage with a slot the replay cannot name leaves the sum
-unknown. Then, for every mutant but Listing's, the model cvc5 gave for a query of one of its open
-goals (`Ratsol.VC.Smt.query`) is read into a call (`Ratsol.Verify.counterexample`), and the replay
-must confirm it too. Last, a model's entry of a mapping inside a mapping must be read as the entry
-of the inner mapping at the slot keccak256 gives for it, and a model's sum over a mapping larger
-than the entries it reads must be made up with entries for addresses the call does not use.
+unknown. Then, for every mutant but Listing's and `EventsBuggy`, the model cvc5 gave for a query of
+one of its open goals (`Ratsol.VC.Smt.query`) is read into a call (`Ratsol.Verify.counterexample`),
+and the replay must confirm it too. Last, a model's entry of a mapping inside a mapping must be read
+as the entry of the inner mapping at the slot keccak256 gives for it, and a model's sum over a
+mapping larger than the entries it reads must be made up with entries for addresses the call does
+not use.
 
 Each specification is read from its snapshot, `test/RatsolTest/<Contract>/<Contract>.spec`, and
 checked against the contract's interface, so run this from the root of ratsol-lean. Exits non-zero
@@ -43,7 +47,7 @@ namespace RatsolTest.Replay.Main
 
 open EvmYul EvmYul.Yul.Ast Ratsol.Spec Ratsol.Replay
 open RatsolTest.Owner RatsolTest.Vault RatsolTest.Tally RatsolTest.Token RatsolTest.Range
-open RatsolTest.Listing RatsolTest.Position
+open RatsolTest.Listing RatsolTest.Position RatsolTest.Events
 
 def describeViolation : Violation → String
   | .notReverted => "violated: not reverted"
@@ -125,6 +129,7 @@ def main : IO UInt32 := do
   let range ← checked "Range" RatsolTest.Range.handWritten
   let listing ← checked "Listing" RatsolTest.Listing.handWritten
   let position ← checked "Position" RatsolTest.Position.handWritten
+  let events ← checked "Events" RatsolTest.Events.handWritten
   let withdrawals ← checkedText "Vault" (vaultWithGhosts true) RatsolTest.Vault.handWritten
   let withdrawalsNoUpdate ← checkedText "Vault" (vaultWithGhosts false)
     RatsolTest.Vault.handWritten
@@ -177,6 +182,11 @@ def main : IO UInt32 := do
   let settleCx : Counterexample :=
     { caller := addr alice, value := .ofNat 0, args := [2 ^ 256 - 1],
       storage := [(.slot 0, 5), (.slot 1, alice * 2 ^ 48)] }
+  -- EventsBuggy sets the receiver's balance to the value: alice sends 3 of her 10 tokens to bob, who
+  -- holds 5. Their 15 tokens are the whole supply.
+  let eventsCx : Counterexample :=
+    { caller := addr alice, value := .ofNat 0, args := [bob, 3],
+      storage := [(.entry 0 alice, 10), (.entry 0 bob, 5), (.slot 1, 15)] }
   let cases : List Case := [
     ⟨"OwnerBuggy setOwner", ownerBuggyCode, owner, "setOwner(address)", ownerCx,
       "violated: not reverted"⟩,
@@ -218,6 +228,10 @@ def main : IO UInt32 := do
     ⟨"Position shift, underflow", positionCode, position, "shift(int24)",
       { settleCx with args := [2 ^ 24 - 1], storage := [(.slot 1, alice * 2 ^ 48 + 2 ^ 23)] },
       "holds"⟩,
+    ⟨"EventsBuggy transfer", eventsBuggyCode, events, "transfer(address,uint256)", eventsCx,
+      "violated: ensures fails"⟩,
+    ⟨"Events transfer", eventsCode, events, "transfer(address,uint256)", eventsCx, "unknown"⟩,
+    ⟨"Events ping", eventsCode, events, "ping(uint256)", { eventsCx with args := [3] }, "unknown"⟩,
     -- an argument that is not an address
     ⟨"OwnerBuggy setOwner, dirty address", ownerBuggyCode, owner, "setOwner(address)",
       { ownerCx with args := [2 ^ 160] }, "not a call"⟩,

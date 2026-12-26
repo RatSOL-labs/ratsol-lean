@@ -12,40 +12,13 @@ to rewrite with, whatever the size of the bytecode and the number of arguments:
   (`Ratsol.Yul.write_abiWords`);
 - `mload` of each argument from that memory (`lookupAt_abiWords`).
 
-The first three words are used as before the copy: the free memory pointer is read from the third
-(`lookupAt_words_append_64`), and the slot of a mapping entry is computed in the first two
-(`write_words_append_0`, `write_words_append_32`, `read_words_append_64`).
+The first three words are used as before the copy, by the lemmas of `vc_simp` on memory that starts
+with three words (`Ratsol.Yul.Words`).
 -/
 
 namespace Ratsol.VC
 
 open Lean Meta EvmYul Ratsol.Yul
-
-/-- `mload(q)` inside memory and inside the active words reads the 32 bytes from `q`. The bound on
-    the active words says that their size in bytes does not wrap around. -/
-theorem lookupAt_eq {mem : ByteArray} {aw : UInt256} {q : Nat} (hs : q < mem.size)
-    (hw : q / 32 + 1 ≤ aw.toNat) (hw' : aw.toNat ≤ 2 ^ 250) :
-    lookupAt mem aw (.ofNat q) = .ofNat (fromByteArrayBigEndian (mem.readWithPadding q 32)) := by
-  have hq : (UInt256.ofNat q).toNat = q := by
-    rw [Ratsol.UInt256.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
-  have hmul : (aw * ⟨32⟩).toNat = aw.toNat * 32 := by
-    show (aw.toNat * 32) % 2 ^ 256 = _
-    exact Nat.mod_eq_of_lt (by omega)
-  have hle : ¬ UInt256.ofNat q ≥ aw * ⟨32⟩ := by
-    show ¬ (aw * ⟨32⟩).toNat ≤ (UInt256.ofNat q).toNat
-    omega
-  unfold lookupAt
-  rw [hq, ite_eq_right (not_or.mpr ⟨by omega, hle⟩)]
-
-/-- `mload(64)` when memory starts with three words reads the third, whatever follows them. -/
-theorem lookupAt_words_append_64 (a b c aw : UInt256) (rest : ByteArray)
-    (hw : 3 ≤ aw.toNat) (hw' : aw.toNat ≤ 2 ^ 250) :
-    lookupAt (a.toByteArray ++ b.toByteArray ++ c.toByteArray ++ rest) aw (.ofNat 64) = c := by
-  rw [lookupAt_eq (by rw [ByteArray.size_append, size_three_words]; omega) hw hw',
-    readWithPadding_append_le _ _ _ _ (by decide) (by rw [size_three_words]),
-    readWithPadding_append _ _ _ (by simp [ByteArray.size_append, size_toByteArray])
-      (size_toByteArray _),
-    fromByteArrayBigEndian_toByteArray]
 
 /-- `mload(q)` of argument `i`, whose value is `x`, when memory holds three words, `z` zeros, then
     the arguments. -/
@@ -99,7 +72,6 @@ def argFacts (creation args : Expr) (xs : Array Expr) (size : Nat) (hsize : Expr
   for i in [:xs.size] do
     let hx ← mkEqRefl (← mkAppM ``Option.some #[xs[i]!])
     facts := facts.push (← mkAppM ``lookupAt_abiWords #[args, mkNatLit i, xs[i]!, hx])
-  return facts ++ #[``lookupAt_words_append_64, ``write_words_append_0, ``write_words_append_32,
-    ``read_words_append_64].map (mkConst ·)
+  return facts
 
 end Ratsol.VC

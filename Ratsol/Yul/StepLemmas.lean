@@ -68,6 +68,29 @@ open EvmYul EvmYul.Operation
     | .error e => .error e
     | .ok (s, v) => .error (Yul.Exception.YulHalt s (v.getD ⟨1⟩)) := rfl
 
+/-! Events: `log0` to `log4` append to the transaction's log. -/
+
+@[simp] theorem step_LOG0 : step (τ := .Yul) LOG0 none = λ s lits ↦
+    match lits with
+    | [a, b] => .ok (s.setSharedState (s.toSharedState.logOp a b #[]), none)
+    | _ => .ok (s, none) := rfl
+@[simp] theorem step_LOG1 : step (τ := .Yul) LOG1 none = λ s lits ↦
+    match lits with
+    | [a, b, c] => .ok (s.setSharedState (s.toSharedState.logOp a b #[c]), none)
+    | _ => .ok (s, none) := rfl
+@[simp] theorem step_LOG2 : step (τ := .Yul) LOG2 none = λ s lits ↦
+    match lits with
+    | [a, b, c, d] => .ok (s.setSharedState (s.toSharedState.logOp a b #[c, d]), none)
+    | _ => .ok (s, none) := rfl
+@[simp] theorem step_LOG3 : step (τ := .Yul) LOG3 none = λ s lits ↦
+    match lits with
+    | [a, b, c, d, e] => .ok (s.setSharedState (s.toSharedState.logOp a b #[c, d, e]), none)
+    | _ => .ok (s, none) := rfl
+@[simp] theorem step_LOG4 : step (τ := .Yul) LOG4 none = λ s lits ↦
+    match lits with
+    | [a, b, c, d, e, f] => .ok (s.setSharedState (s.toSharedState.logOp a b #[c, d, e, f]), none)
+    | _ => .ok (s, none) := rfl
+
 /-! Creation code: the builtins that read the bytes of the code being run. -/
 
 @[simp] theorem step_CODESIZE : step (τ := .Yul) CODESIZE none =
