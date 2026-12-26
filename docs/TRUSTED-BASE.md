@@ -1,6 +1,6 @@
 # What a result relies on
 
-A `PROVED` result is a theorem the Lean kernel accepted. This page lists what has to be right for that theorem to mean something about the contract on chain: the trusted computing base, and the assumptions of the model. Every result repeats the list in short under `trusted` (`Ratsol/Verify/Result.lean`).
+A `PROVED` result is a theorem the Lean kernel accepted. This page lists what has to be right for that theorem to mean something about the contract on chain: the trusted computing base, and the assumptions of the model. A result of `ratsol-core` repeats the list in short under `trusted` (`Ratsol/Verify/Result.lean`).
 
 ## Summary
 
@@ -19,7 +19,7 @@ A `PROVED` result is a theorem the Lean kernel accepted. This page lists what ha
 
 ## The semantics
 
-The theorems run the contract on [RatSOL-labs/EVMYulLean](https://github.com/RatSOL-labs/EVMYulLean), a fork of Nethermind's formal model of Yul and the EVM. `lakefile.lean` pins it by the tag `ratsol-v0.6`, and `lake-manifest.json` by commit. It starts from upstream commit `047f630`, and what the fork changed can be reviewed as one diff:
+The theorems run the contract on [RatSOL-labs/EVMYulLean](https://github.com/RatSOL-labs/EVMYulLean), a fork of Nethermind's formal model of Yul and the EVM. `lakefile.lean` pins it by the tag `ratsol-v0.6`, and `lake-manifest.json` by commit. It starts from upstream commit `047f630`, and what the fork changed in the semantics can be reviewed as one diff:
 
 ```bash
 git diff upstream-047f630 ratsol-v0.6 -- EvmYul
@@ -42,8 +42,9 @@ These are tests and a review, not a proof that the model is the EVM.
 
 ### What the theorem does not cover
 
-- **Other calldata.** The theorem is about calls whose calldata is exactly the selector of a function and its encoded arguments. It says nothing about calldata that is too short, has bytes after the arguments, or has a value outside its type. A function that looks at `msg.data` may behave differently on it. An invariant is proved to survive the calls the theorem covers.
-- **`receive` and `fallback`.** A specification cannot describe them yet, so a contract that has one is `UNSUPPORTED`.
+- **Other calldata.** The theorem is about calls whose calldata is exactly the selector of a function and its encoded arguments. For any other calldata, what happens is up to the code `solc` writes to select a function and decode its arguments. That code reverts on an unknown selector, on arguments that are too short and on a value outside its type, and ignores bytes after the arguments. For Owner, Vault, Tally, Token and Range, theorems prove the reverts on an unknown selector and on short calldata; for other contracts this is trusted. A contract whose source reads calldata itself, with `msg.data` or in inline assembly, is `UNSUPPORTED`, and so is one compiled with a library or a free function that does, even if it does not call it.
+- **`receive` and `fallback`.** They run on calldata without a known selector, and a specification cannot describe them yet, so a contract that has one is `UNSUPPORTED`.
+- **The type in `returns (T)`.** It is not compared with the contract's. A wrong one changes what the specification says about the returned value.
 - **Events.** A specification cannot say which events a call emits.
 
 ## Reading the Yul and the specification
@@ -53,7 +54,7 @@ The theorem is about two texts, `solc`'s `irOptimized` output and the specificat
 - the parser and its lowering to the semantics' syntax tree (`Ratsol/Yul/`). The tree is printed again and must give back the text ("Reading `solc`'s Yul" in the [README](../README.md));
 - the translation of a specification into statements (`Ratsol/Spec/`). Each mutant in `ratsol-examples` with a specification must fail it.
 
-The theorem also takes the contract's interface: its state variables and selectors. `ratsol-core` reads the declarations from `solc`'s AST, computes slots and selectors by Lean's own rules (`Ratsol/Layout/`, `Ratsol/Abi/`), and stops with `ERROR` if they differ from the ones `solc` reports.
+The theorem also takes the contract's interface: its state variables and selectors. `ratsol-core` reads the declarations from `solc`'s AST, computes slots and selectors by Lean's own rules (`Ratsol/Layout/`, `Ratsol/Abi/`), and stops with `ERROR` if they differ from the ones `solc` reports. For the theorem about the deployment it also takes the bytecode and the types of the constructor's parameters from `solc`'s output; nothing compares those types with the Yul.
 
 ## ratsol-core and ratsol-cli
 
