@@ -6,7 +6,8 @@ No specification that a contract breaks is `PROVED`. Two correct contracts are `
 
 - **Correct** and **Wrong** are the results today, with the solver cvc5 at hand.
 - **Should be** is the result a user should get for a construct in its present state of support: `PROVED / DISPROVED` for the two specifications if a specification can describe what the contract does, and `UNSUPPORTED` with the construct's name if it is not supported. `UNKNOWN` is never wrong, but it does not tell the user what stands in the way.
-- For a contract that is refused, the specification makes no difference: it is refused before its specification is read. A specification cannot name a parameter of a type such as `string`, so those contracts have the closest one that can be written.
+- For a contract that is refused, the specification makes no difference: it is refused before its specification is read. A specification cannot name a parameter of a type such as `string`, so those contracts have the closest one that can be written. Nor can it say that a call reverts because of another account, as in `EtherTransfer`, `InterfaceCall` and `TryCatch`.
+- The storage before a call is one that calls of the contract can leave: `push` reverts on an array longer than any call can make it.
 
 No reason for `UNSUPPORTED` gives a file and a line yet.
 
@@ -152,11 +153,11 @@ The table leaves out what the examples of [`ratsol-examples`](https://github.com
 | `<address>.code.length` | `CodeLength` | UNSUPPORTED | UNSUPPORTED | as now |  |
 | `msg.data` | `MsgData` | UNSUPPORTED | UNSUPPORTED | as now |  |
 | `msg.sig` | `MsgSig` | UNKNOWN | DISPROVED | **PROVED / DISPROVED** | The proof does not evaluate the selector's mask |
-| `transfer` | `EtherTransfer` | UNSUPPORTED | UNSUPPORTED | as now |  |
+| `transfer` | `EtherTransfer` | UNSUPPORTED | UNSUPPORTED | as now | The specification cannot say when the call reverts |
 | `call` | `LowLevelCall` | UNSUPPORTED | UNSUPPORTED | as now |  |
 | `staticcall` | `StaticCall` | UNSUPPORTED | UNSUPPORTED | as now |  |
 | `delegatecall` | `DelegateCall` | UNSUPPORTED | UNSUPPORTED | as now |  |
-| call through an interface | `InterfaceCall` | UNSUPPORTED | UNSUPPORTED | as now | The reason names `gas` and `staticcall`, not the call |
-| `try`/`catch` | `TryCatch` | UNSUPPORTED | UNSUPPORTED | as now | The reason names `gas` and `staticcall`, not `try` |
+| call through an interface | `InterfaceCall` | UNSUPPORTED | UNSUPPORTED | as now | The specification cannot say when the call reverts. The reason names `gas` and `staticcall`, not the call |
+| `try`/`catch` | `TryCatch` | UNSUPPORTED | UNSUPPORTED | as now | The specification cannot say when the call reverts. The reason names `gas` and `staticcall`, not `try` |
 | `new` | `NewContract` | UNSUPPORTED | UNSUPPORTED | as now | The reason names the builtin `datasize`, not `new` |
 | `selfdestruct` | `SelfDestruct` | UNSUPPORTED | UNSUPPORTED | as now |  |
