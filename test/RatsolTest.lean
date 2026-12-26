@@ -5,6 +5,7 @@ import RatsolTest.Abi.Selector
 import RatsolTest.Abi.Calldata
 import RatsolTest.Layout.Storage
 import RatsolTest.Ghost.Sum
+import RatsolTest.Solc.Location
 import RatsolTest.Solc.StandardJson
 import RatsolTest.Solc.CrossCheck
 import RatsolTest.Solc.Artifacts

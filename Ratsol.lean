@@ -38,6 +38,7 @@ import Ratsol.Yul.Lower
 import Ratsol.Yul.Elab
 import Ratsol.Yul.Deploy
 import Ratsol.Yul.DeployExec
+import Ratsol.Solc.Location
 import Ratsol.Solc.StandardJson
 import Ratsol.Solc.CrossCheck
 import Ratsol.Solc.Artifacts
