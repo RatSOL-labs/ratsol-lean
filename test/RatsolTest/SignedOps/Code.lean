@@ -9,7 +9,7 @@ import Ratsol.Yul.Harness
 
 `SignedOps.sol` multiplies, divides and takes remainders of `int256` and `int24` numbers. The kernel
 checks that the function table of the contract `solc` compiles it to, read from a snapshot of
-`irOptimized` (`scripts/check_signed_yul.py` compares it with the compiler), holds the definitions
+`irOptimized` (`scripts/check_test_yul.py` compares it with the compiler), holds the definitions
 `Ratsol.Yul.CheckedSigned` is about, so its theorems apply to calls of them.
 -/
 
