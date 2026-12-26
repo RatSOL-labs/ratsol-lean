@@ -23,6 +23,7 @@ Everything that decides *what is proved* lives in Lean, so that every `PROVED` r
 | `Ratsol/VC/` | Verification condition generation and proof automation, including reconstruction of solver proofs |
 | `Ratsol/Replay/` | Concrete replay of counterexamples on the executable semantics |
 | `schema/` | The data contract between the Rust CLI (`ratsol-cli`) and this core: the inputs it accepts and the JSON schema of the result it returns (see `schema/README.md`) |
+| `docs/` | [`TRUSTED-BASE.md`](docs/TRUSTED-BASE.md): what a result relies on without proof |
 | `test/` | Tests |
 
 ## Building
@@ -59,6 +60,8 @@ The SMT solver that `vc_meets` can close open goals with (see "Closing open goal
 ## Axiom policy
 
 A result counts as `PROVED` only if the theorem depends on Lean's standard axioms (`propext`, `Classical.choice`, `Quot.sound`) and nothing else. `sorryAx` and native evaluation (which trusts the Lean compiler) are rejected: `native_decide` and `bv_decide` record it as an auxiliary axiom added for each use (older Lean versions used `Lean.ofReduceBool`). `Ratsol/Axioms.lean` enforces this with `#assert_proved`, and `test/RatsolTest/AxiomPolicy.lean` checks that it really rejects `sorry`, `native_decide` and `bv_decide`. `#report_axioms` only reports a theorem's axioms, as JSON, for `ratsol-core`, which applies the same policy to the result of `lean --json`.
+
+The axioms are only one part of what a result relies on. [`docs/TRUSTED-BASE.md`](docs/TRUSTED-BASE.md) lists all of it: the semantics, the parser, the kernel, keccak256, and `solc`'s step from Yul to bytecode.
 
 ## What exists today
 
@@ -581,9 +584,11 @@ Limits: as for the proofs they come from (fixed fuel, well-formed calldata, Yul 
 one pinned `solc` version). `frozen == old(frozen)` compares two bools, so it says the stored
 byte is still zero or still non-zero. A statement covers calls with the selector of a specified
 function. Calls with an unknown selector or short calldata are left to separate theorems (in Owner's
-`Dispatcher.lean` and each other example's `Calldata.lean`); `receive` and `fallback` cannot be
-specified yet. The type in `returns (T)` is not compared with the contract's: a wrong one changes
-what the statements say about the return data, so they become unprovable or weaker than intended.
+`Dispatcher.lean` and the `Calldata.lean` of Vault, Tally, Token and Range); `receive` and `fallback`
+cannot be specified yet, so `ratsol-core` refuses a contract that has one, and one whose source reads
+calldata besides its parameters. The type in `returns (T)` is not compared with the contract's: a
+wrong one changes what the statements say about the return data, so they become unprovable or weaker
+than intended.
 
 ## Storage layout and selectors, checked against `solc`
 
@@ -710,7 +715,7 @@ lake exe ratsol-core verify --solc-output out.json --contract Owner --spec Owner
 
 `out.json` is `solc`'s standard JSON output, unchanged. It must hold the AST and, for the contract, `irOptimized`, `storageLayout`, `evm.methodIdentifiers`, `evm.bytecode.object`, `evm.deployedBytecode.object` and `metadata`. `ratsol-core` then:
 
-1. Checks the output and the specification (`Ratsol/Verify/Input.lean`). `solc` must report no errors. The contract must be compiled by `solc` 0.8.39 via IR for Cancun, as its metadata records. Its declarations and its Yul must be in the supported subset, and its Yul must not depend on what the model leaves out (see below). Lean's storage layout and selectors must agree with `solc`'s, and the specification must check against the contract's interface. Otherwise the result is `ERROR` or `UNSUPPORTED`.
+1. Checks the output and the specification (`Ratsol/Verify/Input.lean`). `solc` must report no errors. The contract must be compiled by `solc` 0.8.39 via IR for Cancun, as its metadata records. Its declarations and its Yul must be in the supported subset, it must have neither `receive` nor `fallback`, since a specification cannot say what they do, its source must not read calldata itself (`msg.data`, or `calldatasize`, `calldataload` or `calldatacopy` in inline assembly), since the theorem is about calls with exactly a function's arguments, and its Yul must not depend on what the model leaves out (see below). Lean's storage layout and selectors must agree with `solc`'s, and the specification must check against the contract's interface. Otherwise the result is `ERROR` or `UNSUPPORTED`.
 2. Hashes the specification and the Yul (SHA-256) and the creation and runtime bytecode (keccak256).
 3. Writes the Yul and the specification into `work/`, byte for byte, together with a Lean file. That file reads them with `include_str` and proves `Verified interface yul spec` (`Ratsol/Spec/Verified.lean`): the runtime code the parser reads from the Yul text meets the specification text. It proves it with `contractCode_read` (`kernel_rfl`) and `vc_meets`. If the specification has an invariant, `solc`'s output is written into `work/` too, and the file also proves `DeploymentEstablishes interface params yul creation runtime spec` with `vc_deployment` (see "Creation code and deployment"), with the bytecode read from that output (`solc_bytecode%`) and the types of the constructor's parameters from its AST. Nothing from the input is written into the Lean file except as string literals, so a source unit's name cannot change what the file says.
 4. Runs `lean --json` on that file, with the Lean and the `LEAN_PATH` that `lake exe` provides, and with cvc5's library loaded (`--load-dynlib`): `vc_meets` tries to close the goals symbolic execution leaves open with the SMT solver (`ratsol.vc.solver`). The result is `PROVED` only if Lean exits with 0 and reports no error, every function is reported proved, the theorem depends on the standard axioms only, the same holds of the theorem about the deployment if the specification has an invariant, and `leanchecker` accepts the file's declarations: since the solver's native code runs in the process that checks the proof, `lean` also writes the file's `.olean`, and `leanchecker` replays its declarations through the kernel in a process that does not load that library. Otherwise it is `UNKNOWN`, with the open goals of each function and of the deployment and, in the reason, why the solver did not close a function's goals or why the deployment is not proved. If the files cannot be written, Lean cannot be started, or cvc5's library is not found next to the packages in `LEAN_PATH` (build with `lake build`), the result is `ERROR`.

@@ -153,6 +153,59 @@ def constructorOf (text : String) : Option (List SolType) :=
 #guard constructorOf (include_str "../Token/Token.json") == some [uint 256]
 #guard constructorOf (include_str "../Range/Range.json") == some [uint 128]
 
+/-! ## `receive` and `fallback` -/
+
+def unselected (members : List Json) : Option (List String) :=
+  (readUnselected (ast members) "C").toOption
+
+#guard unselected [var "x" (typeName "uint256"), function "" [] (kind := "receive"),
+  function "f" [], constructor [], function "" [] (kind := "fallback")] == some ["receive", "fallback"]
+#guard unselected [function "" [] (kind := "fallback")] == some ["fallback"]
+-- Only the kind counts, not the name: Solidity warns about `function fallback()`, but accepts it.
+#guard unselected [function "receive" [], function "fallback" [], constructor []] == some []
+#guard unselected [] == some []
+
+/-! ## Calldata read besides the parameters -/
+
+def member (type name : String) : Json :=
+  json% {nodeType: "MemberAccess", memberName: $name,
+    expression: {nodeType: "Identifier", typeDescriptions: {typeIdentifier: $type}}}
+
+def msgData : Json := member "t_magic_message" "data"
+
+def assembly (builtin : String) : Json :=
+  json% {nodeType: "InlineAssembly", AST: {nodeType: "YulBlock", statements: [
+    {nodeType: "YulAssignment", value: {nodeType: "YulFunctionCall", arguments: [],
+      functionName: {nodeType: "YulIdentifier", name: $builtin}}}]}}
+
+def body (statements : List Json) : Json :=
+  let ss := Json.arr statements.toArray
+  json% {nodeType: "FunctionDefinition", body: {nodeType: "Block", statements: $ss}}
+
+def definition (name kind : String) (members : List Json) : Json :=
+  let ms := Json.arr members.toArray
+  json% {nodeType: "ContractDefinition", name: $name, contractKind: $kind, nodes: $ms}
+
+/-- What contract `C` of `a.sol` reads calldata with, for the top-level nodes of `a.sol` and `b.sol`. -/
+def calldataReads (a : List Json) (b : List Json := []) : Option (List String) :=
+  let a := Json.arr a.toArray
+  let b := Json.arr b.toArray
+  (readCalldataReads (json% {sources: {"a.sol": {ast: {nodes: $a}}, "b.sol": {ast: {nodes: $b}}}})
+    "a.sol" "C").toOption
+
+#guard calldataReads [definition "C" "contract" [body [msgData, assembly "calldatasize",
+    assembly "calldataload", assembly "calldatacopy", msgData]]]
+  == some ["msg.data", "calldatasize", "calldataload", "calldatacopy"]
+-- Other members of `msg`, a member called `data` of something else, and other builtins.
+#guard calldataReads [definition "C" "contract" [body [member "t_magic_message" "sender",
+    member "t_struct$_S_$1_storage" "data", assembly "caller"]]] == some []
+-- Free functions and libraries count, in any source; other contracts do not.
+#guard calldataReads [definition "C" "contract" []] [body [msgData]] == some ["msg.data"]
+#guard calldataReads [definition "C" "contract" [], definition "L" "library" [body [msgData]]]
+  == some ["msg.data"]
+#guard calldataReads [definition "C" "contract" [], definition "D" "contract" [body [msgData]]]
+  [definition "C" "contract" [body [msgData]]] == some []
+
 -- `solc`'s output for a contract without state variables.
 #guard match readReported (json% {storageLayout: {storage: [], types: null},
     evm: {methodIdentifiers: {"f()": "26121ff0"}}}) with

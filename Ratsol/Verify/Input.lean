@@ -17,7 +17,9 @@ specification text. In order:
    proofs are about the Yul this compiler produces, on the EVM version the semantics models.
 3. Its Yul, bytecode and metadata are read and hashed for the report.
 4. Its declarations must be in the supported subset (`UNSUPPORTED` otherwise), and Lean's storage
-   layout and selectors must agree with `solc`'s (`ERROR` otherwise).
+   layout and selectors must agree with `solc`'s (`ERROR` otherwise). It must have neither `receive`
+   nor `fallback` (`checkUnselected`), and its source must not read calldata besides its parameters
+   (`checkCalldata`) (`UNSUPPORTED` otherwise).
 5. Its Yul must be in the subset the parser reads, and its runtime and creation code must not use
    what the model has only a default for, such as the block's timestamp, or other contracts
    (`checkEnvironment`) (`UNSUPPORTED` otherwise).
@@ -135,6 +137,25 @@ def readInterface (r : Result) (c : Compiled) : Except Result (Contract × Inter
   return (contract, ⟨c.name, contract.decls.vars,
     contract.decls.functions.map fun f => (f.signature, Ratsol.Abi.selector f.signature)⟩)
 
+/-- Refuses a contract with `receive` or `fallback`. A specification cannot describe them yet, and the
+    theorem is about calls to the functions it describes, so a `PROVED` result would hide that a call
+    that runs one of them may do anything, such as break the invariant. -/
+def checkUnselected (c : Contract) : Except String Unit :=
+  unless c.unselected.isEmpty do
+    throw s!"it has {" and ".intercalate (c.unselected.map (s!"a `{·}` function"))}, which a \
+      specification cannot describe yet"
+
+/-- Refuses a contract whose source reads calldata besides its parameters, with `msg.data` or in inline
+    assembly. The theorem is about calldata that is exactly a selector and its encoded arguments, but
+    a caller may add bytes after them. The code `solc` writes for the parameters does not look at
+    those, and reverts if the arguments are too short or not values of their types; code that reads
+    calldata itself may do anything with them. -/
+def checkCalldata (c : Contract) : Except String Unit :=
+  unless c.calldataReads.isEmpty do
+    throw s!"its source, or a library or free function compiled with it, reads calldata directly \
+      ({", ".intercalate c.calldataReads}), and a specification says nothing about calldata with \
+      more than a function's arguments"
+
 /-- Reads `solc`'s output `outText` for contract `name` and the specification `spec`. -/
 def prepare (outText : String) (name : String) (spec : String) : Except Result Prepared := do
   let (r, c) ← readCompiled (initial spec) outText name
@@ -144,6 +165,8 @@ def prepare (outText : String) (name : String) (spec : String) : Except Result P
     creationBytecode := keccak256Hex artifacts.creation
     runtimeBytecode := keccak256Hex artifacts.runtime } }
   let (contract, iface) ← readInterface r c
+  orStop r .unsupported "the contract is outside the supported subset" (checkUnselected contract)
+  orStop r .unsupported "the contract is outside the supported subset" (checkCalldata contract)
   let _ ← orStop r .unsupported "the Yul is outside the subset the parser reads"
     (Ratsol.Yul.readRuntime artifacts.irOptimized)
   orStop r .unsupported "the contract depends on what ratsol verify does not model"
