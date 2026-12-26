@@ -35,8 +35,8 @@ invariant over a sum (Tally's, Token's and Vault's, Vault's again without the up
 and a smaller one of Vault's withdrawals written here) check that the sum is computed from the
 storage before and after the call, that a storage in which the invariant does not hold is not a call
 the statement is about, and that a storage with a slot the replay cannot name leaves the sum
-unknown. Then, for every mutant but Listing's, ERC20's, `EventsBuggy` and `AllowanceBuggy`, the model cvc5 gave for a query of
-one of its open goals (`Ratsol.VC.Smt.query`) is read into a call (`Ratsol.Verify.counterexample`),
+unknown. Then, for every mutant but Listing's, ERC20's, `EventsBuggy` and `AllowanceBuggy`, the model
+cvc5 gave for a query of one of its open goals (`Ratsol.VC.Smt.query`) is read into a call (`Ratsol.Verify.counterexample`),
 and the replay must confirm it too. Last, a model's entry of a mapping inside a mapping must be read
 as the entry of the inner mapping at the slot keccak256 gives for it, and a model's sum over a
 mapping larger than the entries it reads must be made up with entries for addresses the call does
