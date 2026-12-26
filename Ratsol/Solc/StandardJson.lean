@@ -25,7 +25,8 @@ type that is not in `Ratsol.Abi.SolType`) is an error, not something to skip, so
 contract's storage or interface goes unchecked. Only a constructor parameter outside the subset does
 not stop the reading: `Contract.constructorParams` then holds the reason, for whoever needs the
 constructor. Nor do `receive` and `fallback`, which have no selector: `Contract.unselected` names the
-ones the contract has.
+ones the contract has. `Contract.calldataReads` names what its code reads calldata with besides its
+parameters. Whoever proves something about the contract must look at both.
 -/
 
 namespace Ratsol.Solc
@@ -77,7 +78,10 @@ structure Contract where
   reason is kept instead of failing: the functions' theorems do not need the constructor. -/
   constructorParams : Except String (List SolType)
   /-- `receive` and `fallback`, those the contract has: a call runs them without their selector. -/
-  unselected : List String := []
+  unselected : List String
+  /-- What the source reads calldata with, besides parameters: `msg.data`, or a builtin of inline
+  assembly (`readCalldataReads`). -/
+  calldataReads : List String
   reported : Reported
   deriving Repr
 
@@ -201,7 +205,7 @@ def readConstructorParams (ast : Json) (name : String) : Except String (List Sol
   | _ => throw s!"expected at most one constructor of `{name}` in the AST, found {ctors.length}"
 
 /-- Which of `receive` and `fallback` contract `name` has in the AST of a source, in the order written.
-A call with no calldata, or with a selector that is not in the interface, runs them.
+A call whose calldata has no selector of the interface runs them.
 
 Base contracts are not looked at: `readDeclarations` rejects a contract that has any. -/
 def readUnselected (ast : Json) (name : String) : Except String (List String) := do
@@ -209,6 +213,39 @@ def readUnselected (ast : Json) (name : String) : Except String (List String) :=
     if (← getStr n "nodeType") != "FunctionDefinition" then return none
     let kind ← getStr n "kind"
     return if kind == "receive" || kind == "fallback" then some kind else none
+
+/-- What the AST node `j`, or a node in it, reads calldata with: `msg.data`, or `calldatasize`,
+`calldataload` or `calldatacopy` in inline assembly. In the order found, repeats included. -/
+partial def calldataReadsIn (j : Json) : List String :=
+  match j with
+  | .arr a => a.toList.flatMap calldataReadsIn
+  | .obj members =>
+    let own : Except String (List String) := do
+      match ← getStr j "nodeType" with
+      | "MemberAccess" =>
+        let t ← getStr (← (← j.getObjVal? "expression").getObjVal? "typeDescriptions") "typeIdentifier"
+        let isData := t == "t_magic_message" && (← getStr j "memberName") == "data"
+        return if isData then ["msg.data"] else []
+      | "YulFunctionCall" =>
+        let f ← getStr (← j.getObjVal? "functionName") "name"
+        return if ["calldatasize", "calldataload", "calldatacopy"].contains f then [f] else []
+      | _ => return []
+    own.toOption.getD [] ++ members.toList.flatMap fun (_, v) => calldataReadsIn v
+  | _ => []
+
+/-- What the code of contract `name` of `source` reads calldata with (`calldataReadsIn`), each once.
+It looks at the contract and at the free functions and libraries of every source of the output, since
+the contract may call them. Other contracts are left out: without inheritance, their code does not
+become a part of this one. -/
+def readCalldataReads (out : Json) (source name : String) : Except String (List String) := do
+  let found ← (← getMembers out "sources").flatMapM fun (s, j) => do
+    (← getArr (← j.getObjVal? "ast") "nodes").flatMapM fun n => do
+      if (← getStr n "nodeType") == "ContractDefinition" then
+        let isLibrary := (← getStr n "contractKind") == "library"
+        let isContract := s == source && (← getStr n "name") == name
+        unless isLibrary || isContract do return []
+      return calldataReadsIn n
+  return found.foldl (init := []) fun acc f => if acc.contains f then acc else acc ++ [f]
 
 /-! ## What `solc` reported -/
 
@@ -259,7 +296,8 @@ def readContract (out : Json) (source name : String) : Except String Contract :=
     let c ← (← (← out.getObjVal? "contracts").getObjVal? source).getObjVal? name
     return { source, name, decls := ← readDeclarations ast name,
              constructorParams := readConstructorParams ast name,
-             unselected := ← readUnselected ast name, reported := ← readReported c }
+             unselected := ← readUnselected ast name,
+             calldataReads := ← readCalldataReads out source name, reported := ← readReported c }
 
 /-- Every contract of the output. -/
 def readContracts (text : String) : Except String (List Contract) := do
