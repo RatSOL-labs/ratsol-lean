@@ -61,6 +61,10 @@ def addressBound? (x : Expr) : TacticM (Option Expr) := do
     s.restore
     return none
 
+theorem apart_of_eq {n q a b a' b' : Nat} (ha : a' = a) (hb : b' = b)
+    (h : Ratsol.Layout.NestedSlotApart n q a' b') : Ratsol.Layout.NestedSlotApart n q a b :=
+  ha ▸ hb ▸ h
+
 /-- `q`, `a` and `b` for the slot `mappingSlot (mappingSlot (ofNat q) (ofNat a)) (ofNat b)` of an entry
     of a mapping inside a mapping. -/
 def nestedKeys? (k : Expr) : Option (Expr × Expr × Expr) := do
@@ -92,9 +96,13 @@ def sumFact? (hinj nE : Expr) (n : Nat) (s : Expr) : TacticM (Option Expr) := do
     for d in ← getLCtx do
       if d.isImplementationDetail then continue
       let ty ← instantiateMVars d.type
-      if ty.isAppOfArity ``Ratsol.Layout.NestedSlotApart 4 && ty.getAppArgs == #[nE, qE, aE, bE] then
-        return some (← mkAppOptM ``Ratsol.Ghost.mappingSum_updateStorage_nested
-          #[none, nE, pE, qE, aE, bE, hinj, ← lt pE, d.toExpr, acc, v])
+      let_expr Ratsol.Layout.NestedSlotApart n' q' a' b' := ty | continue
+      unless n' == nE && q' == qE do continue
+      -- the same keys, though the path may have replaced one by an equal one
+      let some ha ← proveByOmega? (← mkEq a' aE) | continue
+      let some hb ← proveByOmega? (← mkEq b' bE) | continue
+      return some (← mkAppOptM ``Ratsol.Ghost.mappingSum_updateStorage_nested
+        #[none, nE, pE, qE, aE, bE, hinj, ← lt pE, ← mkAppM ``apart_of_eq #[ha, hb, d.toExpr], acc, v])
     return none
   else if k.isAppOfArity ``Ratsol.Layout.mappingSlot 2 then
     let qU := k.getArg! 0
