@@ -262,6 +262,16 @@ contract UintKeyMapping {
     }
 }
 
+contract NestedMapping {
+    mapping(address => mapping(address => uint256)) private values;
+    uint256 private total;
+
+    function run(address a, uint256 x) external {
+        values[msg.sender][a] = x;
+        total = x;
+    }
+}
+
 contract BoolMapping {
     mapping(address => bool) private allowed;
     uint256 private total;
