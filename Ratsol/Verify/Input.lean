@@ -142,7 +142,7 @@ def readInterface (r : Result) (c : Compiled) : Except Result (Contract × Inter
     that runs one of them may do anything, such as break the invariant. -/
 def checkUnselected (c : Contract) : Except String Unit :=
   unless c.unselected.isEmpty do
-    throw s!"it has {" and ".intercalate (c.unselected.map (s!"a `{·}` function"))}, which a \
+    throw s!"it has {" and ".intercalate (c.unselected.map fun f => s!"a `{f.name}` function{f.place}")}, which a \
       specification cannot describe yet"
 
 /-- Refuses a contract whose source reads calldata besides its parameters, with `msg.data` or in inline
@@ -153,7 +153,7 @@ def checkUnselected (c : Contract) : Except String Unit :=
 def checkCalldata (c : Contract) : Except String Unit :=
   unless c.calldataReads.isEmpty do
     throw s!"its source, or a library or free function compiled with it, reads calldata directly \
-      ({", ".intercalate c.calldataReads}), and a specification says nothing about calldata with \
+      ({", ".intercalate (c.calldataReads.map (·.render))}), and a specification says nothing about calldata with \
       more than a function's arguments"
 
 /-- Reads `solc`'s output `outText` for contract `name` and the specification `spec`. -/

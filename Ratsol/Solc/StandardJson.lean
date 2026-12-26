@@ -82,10 +82,10 @@ structure Contract where
   reason is kept instead of failing: the functions' theorems do not need the constructor. -/
   constructorParams : Except String (List SolType)
   /-- `receive` and `fallback`, those the contract has: a call runs them without their selector. -/
-  unselected : List String
+  unselected : List Found
   /-- What the source reads calldata with, besides parameters: `msg.data`, or a builtin of inline
   assembly (`readCalldataReads`). -/
-  calldataReads : List String
+  calldataReads : List Found
   reported : Reported
   deriving Repr
 
@@ -219,43 +219,46 @@ def readConstructorParams (ast : Json) (name : String) (sources : Sources := [])
 A call whose calldata has no selector of the interface runs them.
 
 Base contracts are not looked at: `readDeclarations` rejects a contract that has any. -/
-def readUnselected (ast : Json) (name : String) : Except String (List String) := do
+def readUnselected (ast : Json) (name : String) (sources : Sources := []) :
+    Except String (List Found) := do
   (← getArr (← contractDefinition ast name) "nodes").filterMapM fun n => do
     if (← getStr n "nodeType") != "FunctionDefinition" then return none
     let kind ← getStr n "kind"
-    return if kind == "receive" || kind == "fallback" then some kind else none
+    return if kind == "receive" || kind == "fallback" then some ⟨kind, sources.at n⟩ else none
 
 /-- What the AST node `j`, or a node in it, reads calldata with: `msg.data`, or `calldatasize`,
 `calldataload` or `calldatacopy` in inline assembly. In the order found, repeats included. -/
-partial def calldataReadsIn (j : Json) : List String :=
+partial def calldataReadsIn (j : Json) (sources : Sources := []) : List Found :=
   match j with
-  | .arr a => a.toList.flatMap calldataReadsIn
+  | .arr a => a.toList.flatMap (calldataReadsIn · sources)
   | .obj members =>
-    let own : Except String (List String) := do
+    let own : Except String (List Found) := do
       match ← getStr j "nodeType" with
       | "MemberAccess" =>
         let t ← getStr (← (← j.getObjVal? "expression").getObjVal? "typeDescriptions") "typeIdentifier"
         let isData := t == "t_magic_message" && (← getStr j "memberName") == "data"
-        return if isData then ["msg.data"] else []
+        return if isData then [⟨"msg.data", sources.at j⟩] else []
       | "YulFunctionCall" =>
         let f ← getStr (← j.getObjVal? "functionName") "name"
-        return if ["calldatasize", "calldataload", "calldatacopy"].contains f then [f] else []
+        return if ["calldatasize", "calldataload", "calldatacopy"].contains f then [⟨f, sources.at j⟩] else []
       | _ => return []
-    own.toOption.getD [] ++ members.toList.flatMap fun (_, v) => calldataReadsIn v
+    own.toOption.getD [] ++ members.toList.flatMap fun (_, v) => calldataReadsIn v sources
   | _ => []
 
-/-- What the code of contract `name` of `source` reads calldata with (`calldataReadsIn`), each once.
+/-- What the code of contract `name` of `source` reads calldata with (`calldataReadsIn`), each once
+for every place.
 It looks at the contract and at the free functions and libraries of every source of the output, since
 the contract may call them. Other contracts are left out: without inheritance, their code does not
 become a part of this one. -/
-def readCalldataReads (out : Json) (source name : String) : Except String (List String) := do
+def readCalldataReads (out : Json) (source name : String) (sources : Sources := []) :
+    Except String (List Found) := do
   let found ← (← getMembers out "sources").flatMapM fun (s, j) => do
     (← getArr (← j.getObjVal? "ast") "nodes").flatMapM fun n => do
       if (← getStr n "nodeType") == "ContractDefinition" then
         let isLibrary := (← getStr n "contractKind") == "library"
         let isContract := s == source && (← getStr n "name") == name
         unless isLibrary || isContract do return []
-      return calldataReadsIn n
+      return calldataReadsIn n sources
   return found.foldl (init := []) fun acc f => if acc.contains f then acc else acc ++ [f]
 
 /-! ## What `solc` reported -/
@@ -308,8 +311,8 @@ def readContract (out : Json) (source name : String) (sources : Sources := []) :
     let c ← (← (← out.getObjVal? "contracts").getObjVal? source).getObjVal? name
     return { source, name, decls := ← readDeclarations ast name sources,
              constructorParams := readConstructorParams ast name sources,
-             unselected := ← readUnselected ast name,
-             calldataReads := ← readCalldataReads out source name, reported := ← readReported c }
+             unselected := ← readUnselected ast name sources,
+             calldataReads := ← readCalldataReads out source name sources, reported := ← readReported c }
 
 /-- Every contract of the output. -/
 def readContracts (text : String) : Except String (List Contract) := do

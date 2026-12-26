@@ -73,4 +73,13 @@ def Sources.at (s : Sources) (j : Json) : String :=
   | some l => s!" ({l.render})"
   | none => ""
 
+/-- Something in the source, as a reason names it. -/
+structure Found where
+  name : String
+  /-- Its place, as `Sources.at` gives it. -/
+  place : String := ""
+  deriving DecidableEq, Repr
+
+def Found.render (f : Found) : String := f.name ++ f.place
+
 end Ratsol.Solc

@@ -76,14 +76,17 @@ def refusedBy (check : Ratsol.Solc.Contract → Except String Unit) (text : Stri
 #guard refusedBy checkUnselected (include_str "../Receiver/Receiver.json") ==
   some "it has a `receive` function and a `fallback` function, which a specification cannot \
     describe yet"
+#guard refusedBy (fun c => checkUnselected { c with unselected := [⟨"receive", " (a.sol:5)"⟩] })
+    (include_str "../Owner/Owner.json") ==
+  some "it has a `receive` function (a.sol:5), which a specification cannot describe yet"
 #guard refusedBy checkUnselected (include_str "../Owner/Owner.json") == none
 
 -- so is one that reads calldata itself; `solc`'s own reads for the parameters do not count
 #guard refusedBy checkCalldata (include_str "../Owner/Owner.json") == none
-#guard refusedBy (fun c => checkCalldata { c with calldataReads := ["msg.data", "calldatasize"] })
+#guard refusedBy (fun c => checkCalldata { c with calldataReads := [⟨"msg.data", " (a.sol:3)"⟩, ⟨"calldatasize", ""⟩] })
     (include_str "../Owner/Owner.json") ==
   some "its source, or a library or free function compiled with it, reads calldata directly \
-    (msg.data, calldatasize), and a specification says nothing about calldata with more than a \
+    (msg.data (a.sol:3), calldatasize), and a specification says nothing about calldata with more than a \
     function's arguments"
 
 end RatsolTest.Verify.Input

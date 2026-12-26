@@ -190,7 +190,7 @@ def constructorOf (text : String) : Option (List SolType) :=
 /-! ## `receive` and `fallback` -/
 
 def unselected (members : List Json) : Option (List String) :=
-  (readUnselected (ast members) "C").toOption
+  ((readUnselected (ast members) "C").toOption).map (·.map (·.name))
 
 #guard unselected [var "x" (typeName "uint256"), function "" [] (kind := "receive"),
   function "f" [], constructor [], function "" [] (kind := "fallback")] == some ["receive", "fallback"]
@@ -198,6 +198,8 @@ def unselected (members : List Json) : Option (List String) :=
 -- Only the kind counts, not the name: Solidity warns about `function fallback()`, but accepts it.
 #guard unselected [function "receive" [], function "fallback" [], constructor []] == some []
 #guard unselected [] == some []
+#guard (readUnselected (ast [onLine 3 (function "" [] (kind := "receive"))]) "C" nineLines).toOption
+  == some [⟨"receive", " (a.sol:3)"⟩]
 
 /-! ## Calldata read besides the parameters -/
 
@@ -225,11 +227,14 @@ def calldataReads (a : List Json) (b : List Json := []) : Option (List String) :
   let a := Json.arr a.toArray
   let b := Json.arr b.toArray
   (readCalldataReads (json% {sources: {"a.sol": {ast: {nodes: $a}}, "b.sol": {ast: {nodes: $b}}}})
-    "a.sol" "C").toOption
+    "a.sol" "C" nineLines).toOption.map (·.map (·.render))
 
 #guard calldataReads [definition "C" "contract" [body [msgData, assembly "calldatasize",
     assembly "calldataload", assembly "calldatacopy", msgData]]]
   == some ["msg.data", "calldatasize", "calldataload", "calldatacopy"]
+-- Each place counts once.
+#guard calldataReads [definition "C" "contract" [body [onLine 2 msgData, onLine 4 msgData,
+    onLine 4 msgData]]] == some ["msg.data (a.sol:2)", "msg.data (a.sol:4)"]
 -- Other members of `msg`, a member called `data` of something else, and other builtins.
 #guard calldataReads [definition "C" "contract" [body [member "t_magic_message" "sender",
     member "t_struct$_S_$1_storage" "data", assembly "caller"]]] == some []
