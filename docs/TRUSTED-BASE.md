@@ -1,0 +1,94 @@
+# What a result relies on
+
+A `PROVED` result is a theorem the Lean kernel accepted. This page lists what has to be right for that theorem to mean something about the contract on chain: the trusted computing base, and the assumptions of the model. Every result repeats the list in short under `trusted` (`Ratsol/Verify/Result.lean`).
+
+## Summary
+
+| Trusted | What goes wrong if it is wrong | How it is checked |
+|---|---|---|
+| The specification | The theorem says something other than what was meant | A person reviews it; the result has its SHA-256 |
+| [The Yul and EVM semantics](#the-semantics) | The theorem is about a machine that is not the EVM | Ethereum's conformance tests, a differential test against the EVM, a review of the interpreter |
+| [The Yul parser, and the translation of specifications](#reading-the-yul-and-the-specification) | The theorem is about other code, or another property | A round trip for the parser; mutants that must not be proved |
+| The storage layout and ABI rules | The theorem names the wrong slot or selector | Compared with `solc`'s output on every run |
+| [`ratsol-core`](#ratsol-core-and-ratsol-cli) and `ratsol-cli` | The report does not match what Lean checked | Unit tests and end-to-end tests |
+| [The Lean kernel](#the-lean-kernel-and-its-axioms) and three axioms | A false statement is accepted | Lean's own kernel; `leanchecker` replays the proof |
+| [keccak256 has no collision](#keccak256) on the slots a theorem names | A theorem about a mapping says nothing | Cannot be proved; it is a hypothesis in the theorem's statement |
+| [`solc`, from Yul to bytecode](#from-yul-to-bytecode) | The deployed code does not do what its Yul does | Not checked by Ratsol |
+
+**Not trusted:** the proof automation (`vc_meets`, `vc_deployment`, `vc_solver`), the SMT solver cvc5, lean-smt, and whoever wrote the contract. A mistake in one of them leaves a goal open or gives a proof the kernel rejects.
+
+## The semantics
+
+The theorems run the contract on [RatSOL-labs/EVMYulLean](https://github.com/RatSOL-labs/EVMYulLean), a fork of Nethermind's formal model of Yul and the EVM. `lakefile.lean` pins it by the tag `ratsol-v0.6`, and `lake-manifest.json` by commit. It starts from upstream commit `047f630`, and what the fork changed can be reviewed as one diff:
+
+```bash
+git diff upstream-047f630 ratsol-v0.6 -- EvmYul
+```
+
+The changes port it to a newer Lean, fix bugs of the Yul interpreter, keep the data of a `revert`, let creation code read its own bytes, and define zero padding so that the kernel can compute it.
+
+What supports it, in the fork's `docs/` and in this repository:
+
+- `CONFORMANCE.md`: 22,330 of the 22,332 Cancun blockchain tests of Ethereum pass; the other two are about block validation. They ran on the fork at `ratsol-v0.3`. They run EVM bytecode, so they cover the operations Yul shares with the EVM, not Yul's own control flow.
+- `INTERPRETER-REVIEW.md`: a review of the Yul interpreter, with the bugs it found.
+- `difftest/`: Yul programs and deployments run on the semantics and on the EVM, with the same outcome (see "Testing the semantics" in the [README](../README.md)).
+
+These are tests and a review, not a proof that the model is the EVM.
+
+### What the model leaves out
+
+- **Gas.** It is not modelled, so nothing is said about running out of gas.
+- **The environment.** The state holds one account, in a default block and transaction. A contract that reads the rest, or calls another contract, is `UNSUPPORTED` ("What the model leaves out" in the [README](../README.md)).
+
+### What the theorem does not cover
+
+- **Other calldata.** The theorem is about calls whose calldata is exactly the selector of a function and its encoded arguments. It says nothing about calldata that is too short, has bytes after the arguments, or has a value outside its type. A function that looks at `msg.data` may behave differently on it. An invariant is proved to survive the calls the theorem covers.
+- **`receive` and `fallback`.** A specification cannot describe them yet, so a contract that has one is `UNSUPPORTED`.
+- **Events.** A specification cannot say which events a call emits.
+
+## Reading the Yul and the specification
+
+The theorem is about two texts, `solc`'s `irOptimized` output and the specification, read into the Lean file byte for byte. The kernel checks that the parser reads the Yul as the code the proof runs. These definitions give the texts their meaning, and are trusted as definitions:
+
+- the parser and its lowering to the semantics' syntax tree (`Ratsol/Yul/`). The tree is printed again and must give back the text ("Reading `solc`'s Yul" in the [README](../README.md));
+- the translation of a specification into statements (`Ratsol/Spec/`). Each mutant in `ratsol-examples` with a specification must fail it.
+
+The theorem also takes the contract's interface: its state variables and selectors. `ratsol-core` reads the declarations from `solc`'s AST, computes slots and selectors by Lean's own rules (`Ratsol/Layout/`, `Ratsol/Abi/`), and stops with `ERROR` if they differ from the ones `solc` reports.
+
+## ratsol-core and ratsol-cli
+
+`ratsol-core` is compiled Lean code, so the Lean compiler is trusted to run it as written. It writes the file Lean checks, with its statement, and turns Lean's messages into the result. `ratsol-cli` is trusted for one thing: that the Yul and the bytecode in a result come from one run of the pinned `solc`.
+
+## The Lean kernel and its axioms
+
+A result is `PROVED` only if Lean exits with code 0 and no error, and the theorem depends on nothing but Lean's standard axioms, `propext`, `Classical.choice` and `Quot.sound`. An unfinished proof (`sorryAx`) and native evaluation (`native_decide`, `bv_decide`) are refused, so the Lean compiler is not trusted for the proof itself.
+
+cvc5's native code runs inside the Lean process that checks the proof. So `leanchecker` replays the proof's declarations through the kernel in another process, without that code. The list of axioms comes from the first process: `leanchecker` checks the declarations, and does not list the axioms again.
+
+## keccak256
+
+`solc` stores `m[k]` at a keccak256 hash, and the semantics computes that hash with `ffi.KEC`, which calls a C implementation. There are two separate things to trust.
+
+**That there is no collision.** To the kernel, the function behind `ffi.KEC` is `opaque`: a proof knows nothing about its values. A theorem about a contract with a mapping therefore has a hypothesis, `MappingSlotsInjective n` (`Ratsol/Layout/Mapping.lean`): for address keys and mappings at slots below `n`, different entries have different slots, and none of these is below `n`. It is not an axiom, so it shows in the statement of every theorem that uses it. Nobody can prove it of keccak256; finding a counterexample means finding a collision, or a hash that is a very small number. It is stated for address keys only, because for 256-bit keys no function has the property, and a theorem that assumed it would be empty.
+
+**That the C code computes keccak256.** No proof runs it. Compiled code does, in three places:
+
+| Use | If the C code were wrong |
+|---|---|
+| Selectors | They would differ from `solc`'s, and the result would be `ERROR` |
+| The bytecode hashes in the result | They would not match the hash of the code on chain |
+| The replay of a counterexample on a contract with a mapping | The call might break the specification only with the wrong slots |
+
+The differential test compares its `keccak256` with the EVM's. The SHA-256 of the specification and of the Yul is computed by `Ratsol/Spec/Sha256.lean`, not by C code.
+
+## From Yul to bytecode
+
+The theorem is about `solc`'s Yul. That the bytecode does what the Yul does, optimizer included, is trusted. So is, for a deployment, that the creation code returns the runtime bytecode, which is proved only for Owner, Vault, Tally, Token and Range. The result has the keccak256 of both bytecodes: code compiled by another `solc`, or with other settings, has another hash, and the result is not about it.
+
+## What a DISPROVED result relies on
+
+A counterexample is replayed before it is reported: `ratsol-core` runs the call on the semantics and evaluates the specification on it. `Ratsol.Replay.replay_violated` proves that a call found in violation refutes the function's statement, under the same keccak256 hypothesis. So such a result relies on the semantics, the parser, the translation and `solc` as above, and also on compiled code, `ffi.KEC` included, to compute the replay as Lean defines it. The solver that proposed the call is not trusted.
+
+## Repeating a result
+
+The compiler, the semantics, Lean and the solver are pinned, and the result records the compiler's version and settings and the hash of each input. The solver has a time limit in seconds, so on a slower machine a result that needs it can become `UNKNOWN`. It cannot turn from `PROVED` to `DISPROVED`, or back, unless something on this page is wrong.
