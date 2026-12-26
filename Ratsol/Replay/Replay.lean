@@ -13,10 +13,15 @@ evaluates the specification on it (`Formula.truth?`). Its verdict:
 - `violated`: the statement fails on this call, in the way the `Violation` says;
 - `holds`: the statement holds on this call;
 - `unknown`: a clause cannot be evaluated on this call (a `forall` none of whose candidates is a
-  counterexample, `Ratsol.Replay.Eval`);
+  counterexample, `Ratsol.Replay.Eval`), or the call runs out of fuel;
 - `notACall`: the statement is not about this call: an argument is not a value of its type, the
   call does not give each ghost variable a value, or the invariant or `requires` does not hold
   before it.
+
+A call that runs out of fuel fails the statement, which asks for a call that ends. But the fuel is a
+bound of the semantics, not of the EVM, where the same call may end as the specification says: a long
+loop or a deep recursion is enough. So such a call is no counterexample to report, whether or not
+`reverts_if` holds.
 
 For a specification with an invariant, a call that does not revert must also keep it: the
 invariant is evaluated after the call, with the ghost variables updated, like `ensures`. A sum over
@@ -118,8 +123,8 @@ inductive Violation where
   | notReverted
   /-- `reverts_if` does not hold, but the call reverted, with this revert data. -/
   | reverted (data : ByteArray)
-  /-- `reverts_if` does not hold, and the call failed in another way (an exception other than
-      `revert`, or it ran out of fuel). -/
+  /-- `reverts_if` does not hold, and the call failed with an exception other than `revert`. A call
+      that runs out of fuel is not a violation (`ranOutOfFuel`). -/
   | failed
   /-- `reverts_if` does not hold, and the call did not return a value of the function's type. -/
   | badReturn
@@ -158,6 +163,12 @@ def run (code : Ast.YulContract) (f : FunSpec) (cx : Counterexample) :
     Except Yul.Exception (Yul.State × List Literal) :=
   call code cx.storageBefore cx.caller cx.value f.selector
     (encodeArgs (f.params.map (·.type)) cx.args)
+
+/-- `true` iff the call stopped because the fuel it runs with was used up. The semantics passes this
+    exception on from wherever it is raised, so no other outcome hides it. -/
+def ranOutOfFuel : Except Yul.Exception (Yul.State × List Literal) → Bool
+  | .error .OutOfFuel => true
+  | _ => false
 
 /-- The call of `cx` as a specification's expressions see it, before the call. -/
 def Counterexample.env (cx : Counterexample) : Env :=
@@ -199,6 +210,8 @@ def replay (code : Ast.YulContract) (c : Checked) (f : FunSpec) (cx : Counterexa
     | some false => .notACall "requires does not hold"
     | none => .unknown "requires cannot be evaluated on this call"
     | some true =>
+      if ranOutOfFuel (run code f cx) then .unknown "the call runs out of fuel"
+      else
       match f.revertsIf.truth? slots cx.candidates cx.env with
       | none => .unknown "reverts_if cannot be evaluated on this call"
       | some true => if callReverted (run code f cx) then .holds else .violated .notReverted
@@ -336,6 +349,9 @@ theorem replay_violated {code : Ast.YulContract} {c : Checked} {f : FunSpec} {cx
   · cases h
   have hs := assuming_apply (p := f.requires) (env := cx.env)
     ((Formula.truth?_sound _ _ hinj _ _ _ hreq).2 rfl) hs
+  by_cases hfuel : ranOutOfFuel (run code f cx) = true
+  · simp [hfuel] at h
+  simp only [hfuel, Bool.false_eq_true, ite_false] at h
   rcases hrev : f.revertsIf.truth? (slotsOf c) cx.candidates cx.env with _ | _ | _ <;> simp only [hrev] at h
   · cases h
   · obtain ⟨σ', hσ', hpost⟩ := hs.2 fun hr =>

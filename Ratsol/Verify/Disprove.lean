@@ -44,7 +44,7 @@ def describeViolation (f : FunSpec) : Replay.Violation → String
   | .notReverted => "reverts_if holds, but the call did not revert"
   | .reverted _ => "reverts_if does not hold, but the call reverted"
   | .failed => "reverts_if does not hold, but the call failed without reverting (an exception \
-      other than revert, or it ran out of fuel)"
+      other than revert)"
   | .badReturn =>
     let t := match f.returns with
       | some t => t.name
