@@ -317,7 +317,7 @@ contract DeleteVariable {
     }
 }
 
-// `solc` copies the array to the returned data with a loop, which the source does not have.
+// `solc` copies the array to the returned data with a loop that the source does not have.
 contract ArrayReturn {
     uint256 private total;
 

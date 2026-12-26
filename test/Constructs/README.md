@@ -79,7 +79,7 @@ The table leaves out what the examples of [`ratsol-examples`](https://github.com
 | `bytes` in storage | `BytesStorage` | UNSUPPORTED | UNSUPPORTED | as now |  |
 | `string` parameter | `StringParameter` | UNSUPPORTED | UNSUPPORTED | as now |  |
 | returned `string` | `StringReturn` | UNKNOWN | DISPROVED | **PROVED / DISPROVED** | The proof stops at `mcopy`, with which `solc` copies the string |
-| returned array | `ArrayReturn` | UNSUPPORTED | UNSUPPORTED | as now | `solc` copies the array with a loop, so the reason has no line |
+| returned array | `ArrayReturn` | UNKNOWN | DISPROVED | **PROVED / DISPROVED** | The proof stops at the loop with which `solc` copies the array |
 | `enum` in storage | `EnumStorage` | UNSUPPORTED | UNSUPPORTED | as now |  |
 | `enum` parameter | `EnumParameter` | UNSUPPORTED | UNSUPPORTED | as now |  |
 | `enum` local variable | `EnumLocal` | PROVED | DISPROVED | as now |  |
@@ -183,7 +183,6 @@ The reason of an `UNSUPPORTED` result names the construct, with its file and lin
 | `StringStorage` | `` state variable `name`: type `string` is outside the supported subset (DataTypes.sol:121) `` |
 | `BytesStorage` | `` state variable `data`: type `bytes` is outside the supported subset (DataTypes.sol:131) `` |
 | `StringParameter` | `` function `run`: type `string` is outside the supported subset (DataTypes.sol:143) `` |
-| `ArrayReturn` | `` the runtime code uses a loop, such as one that copies an array `` |
 | `EnumStorage` | `` state variable `phase`: type `enum EnumStorage.Phase` is outside the supported subset (DataTypes.sol:163) `` |
 | `EnumParameter` | `` function `run`: type `enum EnumParameter.Phase` is outside the supported subset (DataTypes.sol:180) `` |
 | `UserDefinedType` | `` state variable `price`: type `UserDefinedType.Price` is outside the supported subset (DataTypes.sol:202) `` |
