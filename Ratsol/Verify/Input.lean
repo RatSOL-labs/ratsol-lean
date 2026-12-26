@@ -20,13 +20,17 @@ specification text. In order:
    layout and selectors must agree with `solc`'s (`ERROR` otherwise). It must have neither `receive`
    nor `fallback` (`checkUnselected`), and its source must not read calldata besides its parameters
    (`checkCalldata`) (`UNSUPPORTED` otherwise).
-5. Its Yul must be in the subset the parser reads, and its runtime and creation code must not use
-   what the model has only a default for, such as the block's timestamp, or other contracts
-   (`checkEnvironment`) (`UNSUPPORTED` otherwise).
-6. The specification must check against the contract's interface (`ERROR` otherwise).
+5. Its runtime and creation code must not use what the model has only a default for, such as the
+   block's timestamp, other contracts, loops or recursion (`checkCode`), and its Yul must be in the
+   subset the parser reads (`UNSUPPORTED` otherwise).
+6. The specification must check against the contract's interface (`ERROR` otherwise). If it has an
+   invariant, the creation code must not have loops or recursion either (`UNSUPPORTED` otherwise).
 
 The interface passed on is the declarations from the AST with the selectors Lean computes, which
 step 4 checked against `solc`'s.
+
+The reason of an `UNSUPPORTED` result names the construct with its file and, if the texts of the
+sources are given, its line.
 -/
 
 namespace Ratsol.Verify
@@ -109,11 +113,15 @@ structure Compiled where
   /-- The contract's entry in the output. -/
   entry : Json
   compiler : Compiler
+  /-- The source files, for the places in reasons. -/
+  sources : Sources
 
 /-- Steps 1 and 2: finds contract `name` in `solc`'s output `outText` and checks its compiler.
-    Returns it with `r` and what it learned. -/
-def readCompiled (r : Result) (outText name : String) : Except Result (Result × Compiled) := do
+    Returns it with `r` and what it learned. `texts` are the texts of the source files, by name. -/
+def readCompiled (r : Result) (outText name : String) (texts : List (String × ByteArray) := []) :
+    Except Result (Result × Compiled) := do
   let out ← orStop r .error "solc's output is not JSON" (Json.parse outText)
+  let sources := Sources.read out texts
   let errors := compileErrors out
   unless errors.isEmpty do stop r .error s!"solc reported errors:\n{"\n".intercalate errors}"
   let source ← findContract r out name
@@ -123,13 +131,16 @@ def readCompiled (r : Result) (outText name : String) : Except Result (Result ×
   let r := { r with compiler := some compiler }
   checkPinned r compiler
   if refersToLibrary entry then
-    stop r .unsupported "the contract uses a library, which is outside the supported subset"
-  return (r, { out, source, name, entry, compiler })
+    let calls := (constructs out source name sources).filter (·.yul.contains "delegatecall")
+    let places := calls.map fun c => c.found.render
+    let which := if places.isEmpty then "" else s!": {", ".intercalate places}"
+    stop r .unsupported s!"the contract uses a library, which is outside the supported subset{which}"
+  return (r, { out, source, name, entry, compiler, sources })
 
 /-- Step 4: the contract, and its interface from its declarations. -/
 def readInterface (r : Result) (c : Compiled) : Except Result (Contract × Interface) := do
   let contract ← orStop r .unsupported "the contract is outside the supported subset"
-    (readContract c.out c.source c.name)
+    (readContract c.out c.source c.name c.sources)
   let diffs := (check contract).filter (!·.ok)
   unless diffs.isEmpty do
     stop r .error s!"solc's storage layout or selectors differ from Lean's:\n\
@@ -156,9 +167,11 @@ def checkCalldata (c : Contract) : Except String Unit :=
       ({", ".intercalate (c.calldataReads.map (·.render))}), and a specification says nothing about calldata with \
       more than a function's arguments"
 
-/-- Reads `solc`'s output `outText` for contract `name` and the specification `spec`. -/
-def prepare (outText : String) (name : String) (spec : String) : Except Result Prepared := do
-  let (r, c) ← readCompiled (initial spec) outText name
+/-- Reads `solc`'s output `outText` for contract `name` and the specification `spec`. `texts` are the
+    texts of the source files, by name, for the lines in reasons. -/
+def prepare (outText : String) (name : String) (spec : String)
+    (texts : List (String × ByteArray) := []) : Except Result Prepared := do
+  let (r, c) ← readCompiled (initial spec) outText name texts
   let artifacts ← orStop r .error "solc's output" (readArtifacts c.entry)
   let r := { r with hashes := { r.hashes with
     yul := Ratsol.Spec.Sha256.hashHex artifacts.irOptimized.toUTF8
@@ -167,11 +180,18 @@ def prepare (outText : String) (name : String) (spec : String) : Except Result P
   let (contract, iface) ← readInterface r c
   orStop r .unsupported "the contract is outside the supported subset" (checkUnselected contract)
   orStop r .unsupported "the contract is outside the supported subset" (checkCalldata contract)
-  let _ ← orStop r .unsupported "the Yul is outside the subset the parser reads"
-    (Ratsol.Yul.readRuntime artifacts.irOptimized)
-  orStop r .unsupported "the contract depends on what ratsol verify does not model"
-    (checkEnvironment artifacts.irOptimized)
+  let outside := "the Yul is outside the subset the parser reads"
+  let creation ← orStop r .unsupported outside (Ratsol.Yul.readObject artifacts.irOptimized)
+  let runtime ← orStop r .unsupported outside creation.deployed
+  -- before the parser refuses a builtin, since this reason names what the source has
+  let constructs := constructs c.out c.source name c.sources
+  let checkCode (deployment : Bool) :=
+    orStop r .unsupported "the contract uses what ratsol verify does not support"
+      (checkCode constructs creation.code runtime.code deployment)
+  checkCode (deployment := false)
+  let _ ← orStop r .unsupported outside (Ratsol.Yul.readRuntime artifacts.irOptimized)
   let checked ← orStop r .error "the specification does not check" (checkText iface spec)
+  if checked.hasInvariant then checkCode (deployment := true)
   return { source := c.source, name, compiler := c.compiler, hashes := r.hashes,
            yul := artifacts.irOptimized, spec, iface,
            functions := checked.functions.map FunSpec.signature,
