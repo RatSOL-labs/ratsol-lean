@@ -1,6 +1,7 @@
 import Ratsol.Yul.Exec
 import Ratsol.Spec.Lemmas
 import Ratsol.VC.Bitwise
+import Ratsol.VC.Event
 import Ratsol.VC.Memory
 import Ratsol.VC.MulDiv
 import Ratsol.VC.Sqrt
@@ -27,7 +28,8 @@ the conditions it leaves are arithmetic that `vc_omega` can decide, and a word r
 at the free memory pointer read back with `mload(64)`, into the word itself (`return_word_at_128`,
 `Ratsol.VC.Memory`), signed comparisons and sign extensions into the terms a specification has for
 them (`Ratsol.VC.Signed`), and the data of `solc`'s `Panic` and `Error` reverts into bytes
-(`Ratsol.VC.Revert`). A call of a proved `mulDiv` or `sqrt` becomes its result (`mulDivCall`,
+(`Ratsol.VC.Revert`). An event (`log0` to `log4`) appends to a log that nothing reads
+(`Ratsol.VC.Event`). A call of a proved `mulDiv` or `sqrt` becomes its result (`mulDivCall`,
 `sqrtCall`, `Ratsol.VC.Library`), and the words that OpenZeppelin's `log2` computes become the
 logarithm (`Ratsol.VC.Log2`). Its discharger, `vc_simp_disch`, also tries `vc_omega` with the
 context, so a rewrite that needs a bound the context gives, such as `mod_addr_of_lt`, applies.
@@ -280,7 +282,7 @@ macro_rules
         (disch := vc_simp_disch)
         [$extra,*, ↓Ratsol.VC.stopIte, ↓Ratsol.VC.pushMatch, ↓Ratsol.VC.matchEqn,
         ↓Ratsol.VC.mulDivCall, ↓Ratsol.VC.sqrtCall, ↓Ratsol.VC.sstore_eq, ↓Ratsol.VC.keepRefund,
-        ↓Ratsol.VC.sload_eq,
+        ↓Ratsol.VC.sload_eq, Ratsol.VC.logOp_eq, ↓Ratsol.VC.keepLog,
         Ratsol.Yul.mstore_memory_eq, Ratsol.Yul.keccak256_fst, Ratsol.Yul.keccak256_memory,
         Ratsol.Yul.write_empty_64, Ratsol.Yul.write_words_0, Ratsol.Yul.write_words_32,
         Ratsol.Yul.read_words_64, Ratsol.Yul.write_words_append_0,

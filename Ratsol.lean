@@ -67,6 +67,7 @@ import Ratsol.VC.Division
 import Ratsol.VC.Log2
 import Ratsol.VC.Signed
 import Ratsol.VC.Code
+import Ratsol.VC.Event
 import Ratsol.VC.Step
 import Ratsol.VC.Loop
 import Ratsol.Ghost.Storage
