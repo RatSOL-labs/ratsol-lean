@@ -326,3 +326,14 @@ contract ArrayReturn {
         return new uint256[](2);
     }
 }
+
+contract PublicConstant {
+    uint256 public constant LIMIT = 100;
+    string public constant NAME = "Limited";
+    uint256 private total;
+
+    function run(uint256 x) external {
+        require(x <= LIMIT);
+        total = x;
+    }
+}

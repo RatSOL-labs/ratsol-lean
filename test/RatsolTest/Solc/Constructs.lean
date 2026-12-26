@@ -137,6 +137,15 @@ def loop (line : Nat) (file : Nat := 0) : Json :=
   (found [constant 2 2, constant 5 5, definition "L" "library" [constant 3 3],
     definition "C" "contract" [function 1 [ref 2, ref 3] "external"]]).map (·.found.render)
       == ["`sha256` (a.sol:2)", "`sha256` (a.sol:3)"]
+-- the value of a constant of the contract runs where the constant is used, and in its getter
+#guard
+  let constant (id : Nat) (visibility : String) : Json := json% {nodeType: "VariableDeclaration",
+    id: $id, mutability: "constant", visibility: $visibility, value: $(call "sha256" id)}
+  (found [definition "C" "contract" [constant 2 "private", constant 3 "private", constant 4 "private",
+    constant 5 "public", function 1 [ref 2] "external",
+    (function 6 [ref 3] "public").setObjVal! "kind" "constructor"]]).map
+      (fun c => (c.found.place, c.creation, c.runtime))
+  == [(" (a.sol:2)", false, true), (" (a.sol:3)", true, false), (" (a.sol:5)", false, true)]
 -- what the constructor and what the other functions run is told apart
 #guard (found [definition "C" "contract" [function 1 [loop 1, ref 3] "external",
     (function 2 [loop 2, ref 3] "public").setObjVal! "kind" "constructor", function 3 [loop 3]]]).map
