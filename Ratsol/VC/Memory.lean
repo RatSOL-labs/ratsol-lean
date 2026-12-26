@@ -1,3 +1,4 @@
+import EvmYul.SharedStateOps
 import Ratsol.VC.Omega
 import Ratsol.Yul.WordAt
 
@@ -19,7 +20,9 @@ without a lemma for each sequence of operations:
 * `return(p, 32)` right after `mstore(p, v)` past the three words returns `v` (`read_writeWord`);
 * any other `mload(p)` is `wordAt mem p` (`lookupAt_eq_wordAt`), which the lemmas of
   `Ratsol.Yul.WordAt` read through the writes, in whatever order they were made: the elements of an
-  array, the fields of a `struct`, the words of `abi.encode`. `p` need not be a literal.
+  array, the fields of a `struct`, the words of `abi.encode`. `p` need not be a literal;
+* `mcopy` and `calldatacopy` write bytes that the same lemmas read past or read back
+  (`mcopy_memory`, `copyCalldata_memory`).
 -/
 
 namespace Ratsol.VC
@@ -88,6 +91,35 @@ theorem read_two_words (m : ByteArray) :
     show 64 = 32 + 32 from rfl, List.range_add, List.map_append, List.map_map]
   simp only [Function.comp_def, Nat.zero_add]
 
+/-! ## Copies -/
+
+/-- `mcopy(q, p, n)` copies `n` bytes of memory from `p` to `q`. -/
+theorem mcopy_memory (ms : MachineState) (q p n : UInt256) :
+    (ms.mcopy q p n).memory = ms.memory.write p.toNat ms.memory q.toNat n.toNat := rfl
+
+/-- `mcopy` makes the active memory cover both ranges. -/
+theorem mcopy_activeWords (ms : MachineState) (q p n : UInt256) :
+    (ms.mcopy q p n).activeWords
+      = .ofNat (MachineState.M ms.activeWords.toNat (max q.toNat p.toNat) n.toNat) := rfl
+
+/-- The machine state after `calldatacopy(q, p, n)` with the calldata `cd`. -/
+def copyCalldata (ms : MachineState) (cd : ByteArray) (q p n : UInt256) : MachineState :=
+  { ms with
+    memory := cd.write p.toNat ms.memory q.toNat n.toNat
+    activeWords := .ofNat (MachineState.M ms.activeWords.toNat q.toNat n.toNat) }
+
+/-- `calldatacopy` changes only the machine state. -/
+theorem calldatacopy_eq (s : SharedState .Yul) (q p n : UInt256) :
+    s.calldatacopy q p n = { s with
+      toMachineState := copyCalldata s.toMachineState s.executionEnv.calldata q p n } := rfl
+
+theorem copyCalldata_memory (ms : MachineState) (cd : ByteArray) (q p n : UInt256) :
+    (copyCalldata ms cd q p n).memory = cd.write p.toNat ms.memory q.toNat n.toNat := rfl
+
+theorem copyCalldata_activeWords (ms : MachineState) (cd : ByteArray) (q p n : UInt256) :
+    (copyCalldata ms cd q p n).activeWords
+      = .ofNat (MachineState.M ms.activeWords.toNat q.toNat n.toNat) := rfl
+
 /-- `mload` makes the active memory cover the word read. -/
 theorem mload_activeWords (ms : MachineState) (p : UInt256) :
     (ms.mload p).2.activeWords = .ofNat (MachineState.M ms.activeWords.toNat p.toNat 32) := rfl
@@ -96,7 +128,7 @@ theorem mload_activeWords (ms : MachineState) (p : UInt256) :
 syntax "vc_active_words" : tactic
 macro_rules | `(tactic| vc_active_words) => `(tactic|
   simp (config := { implicitDefEqProofs := false }) only [mstore_activeWords, keccak256_activeWords,
-    Ratsol.VC.mload_activeWords,
+    Ratsol.VC.mload_activeWords, Ratsol.VC.mcopy_activeWords, Ratsol.VC.copyCalldata_activeWords,
     MachineState.M, Ratsol.UInt256.toNat_ofNat, Nat.reduceMod, Nat.reducePow, Nat.reduceAdd,
     Nat.reduceMul, Nat.reduceDiv, Nat.max_def, Nat.reduceLeDiff, Nat.reduceLT, and_self,
     and_true, ↓reduceIte])

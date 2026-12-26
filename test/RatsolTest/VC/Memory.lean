@@ -10,8 +10,9 @@ plain variable (Tally's `total`) and of the end of Token's `transfer`. The next 
 event, whose data is written past the first three words and stays there, and the last two read the
 free memory pointer after `log0` with data and without.
 
-The rest is memory with several words past the first three, as an array or `abi.encode`
-leaves it: words read back at any of their addresses, one of them symbolic.
+The rest is memory with several words past the first three, as an array, `abi.encode` or a `string`
+leaves it: words read back at any of their addresses, one of them symbolic, and what `calldatacopy`
+and `mcopy` do to them.
 -/
 
 namespace RatsolTest.VC
@@ -118,5 +119,36 @@ example (v : UInt256) :
 example (v : UInt256) :
     ((ms0.mstore (.ofNat 0) v).evmReturn (.ofNat 0) (.ofNat 32)).H_return = v.toByteArray := by
   vc_simp [ms0]
+
+/-! ## Copies -/
+
+/-- `new uint256[](2)`: the length, then two words cleared by copying from past the calldata. -/
+def afterNew (cd : ByteArray) : MachineState :=
+  Ratsol.VC.copyCalldata
+    ((ms0.mstore (.ofNat 64) (.ofNat 224)).mstore (.ofNat 128) (.ofNat 2)) cd (.ofNat 160)
+    (.ofNat 36) (.ofNat 64)
+
+-- the length and the free memory pointer, which the copy leaves
+example (cd : ByteArray) : ((afterNew cd).mload (.ofNat 128)).1 = .ofNat 2 := by
+  vc_simp [afterNew, ms0]
+example (cd : ByteArray) : ((afterNew cd).mload (.ofNat 64)).1 = .ofNat 224 := by
+  vc_simp [afterNew, ms0]
+
+-- a word written over what was copied
+example (cd : ByteArray) (v : UInt256) :
+    (((afterNew cd).mstore (.ofNat 192) v).mload (.ofNat 192)).1 = v := by
+  vc_simp [afterNew, ms0]
+
+-- the bytes hashed for the slot of a mapping entry, after a copy
+example (cd : ByteArray) (k p : UInt256) :
+    (((afterNew cd).mstore (.ofNat 0) k).mstore (.ofNat 32) p).memory.readWithPadding 0 64
+      = k.toByteArray ++ p.toByteArray := by
+  vc_simp [afterNew, ms0]
+
+-- `mcopy` of a word, which leaves its source
+example (v w : UInt256) :
+    let ms := (afterArray v w).mcopy (.ofNat 192) (.ofNat 160) (.ofNat 32)
+    (ms.mload (.ofNat 192)).1 = w ∧ (ms.mload (.ofNat 160)).1 = w := by
+  vc_simp [afterArray, ms0]
 
 end RatsolTest.VC

@@ -316,6 +316,8 @@ macro_rules
         Ratsol.Yul.wordAt_words_0, Ratsol.Yul.wordAt_words_32, Ratsol.Yul.wordAt_words_64,
         Ratsol.Yul.wordAt_words_append_le, Ratsol.Yul.wordAt_words_append_ge,
         Ratsol.Yul.wordAt_words_ge, Ratsol.VC.read_two_words, Ratsol.Yul.readWithPadding_word,
+        EvmYul.Yul.ternaryMachineStateOp, EvmYul.Yul.ternaryCopyOp, Ratsol.VC.mcopy_memory,
+        Ratsol.VC.calldatacopy_eq, Ratsol.VC.copyCalldata_memory,
         Ratsol.Yul.evmReturn_H_return, Ratsol.Yul.read_writeWord,
         Ratsol.VC.error_revert_H_return, Ratsol.VC.panic_revert_H_return,
         Ratsol.Layout.mappingSlot_fold, Ratsol.VC.nested_key_mod, Ratsol.VC.nested_outer_key_mod,
