@@ -355,7 +355,7 @@ Limits: a specification cannot say which events a call emits, so a contract that
 
 `src/ERC20.sol` in `ratsol-examples` is an ERC-20 token with `transfer`, `approve`, `transferFrom` and the `Transfer` and `Approval` events. An allowance of `type(uint256).max` is unlimited: `transferFrom` does not lower it. `erc20_meets` (`test/RatsolTest/ERC20/VC.lean`) is `by vc_meets`: `approve` sets one allowance, `transfer` and `transferFrom` move the amount and revert exactly when they should, and no other balance or allowance changes. The specification has no invariant, so it says nothing about the constructor.
 
-`transferFrom` branches on the allowance and on whether `from` is `to`, and writes both mappings, so its proof needs more than the default heartbeat limit: `erc20_meets` sets `maxHeartbeats` to 10000000, and `ratsol verify` needs `--max-heartbeats 10000000`.
+`transferFrom` branches on the allowance and on whether `from` is `to`, and writes both mappings, so its proof needs more heartbeats than those of the other examples: `erc20_meets` sets `maxHeartbeats` to 10000000, which is also the default limit of `ratsol verify`.
 
 Control: `ERC20KeepsAllowance`, whose `transferFrom` does not lower the allowance, and `ERC20UncheckedAllowance`, whose `transferFrom` does not check the allowance, so that lowering it wraps around, do not meet the specification: the replay of a call confirms each bug.
 
@@ -809,7 +809,7 @@ lean-smt imports much of Mathlib, whose simp lemmas change what `simp` does in t
 
 `test/RatsolTest/VC/Solver.lean` tests it on `Square`, a contract written by hand whose function returns its `uint128` argument, with a specification asking `result * result <= type(uint256).max`: `vc_meets` alone leaves the goal open, and with the solver it proves the specification with the standard axioms only. It also tests goals in the form `vc_meets` leaves them (a product of storage words, entries of a mapping under collision freedom), a false goal (the solver finds a model), two goals whose proof lean-smt rebuilds wrongly (`x ≤ y → x * x ≤ y * y`, and `solc`'s check `y ≤ (2^256 - 1) / x` before a multiplication), which the kernel rejects, so they stay open, and `Square` with the solver's heartbeats used up, whose goal stays open with that reason. Token and Range are proved with the solver imported and asked for, as in the file `ratsol-core` writes. `test/RatsolTest/VC/Meets.lean` checks that without `Ratsol/VC/Solver.lean` imported, the option leaves the goals open with a reason that says so.
 
-On the examples in `ratsol-examples`, with the default heartbeat limit, Owner, Listing, Position, Vault, Tally, Token and Range are `PROVED`, the last four with their invariants: every function keeps the invariant, and the deployment establishes it. ERC20 is `PROVED` with `--max-heartbeats 10000000`. With `--cvc5`, and that limit for ERC20's two, each of the eleven mutants that has a specification is `DISPROVED`.
+On the examples in `ratsol-examples`, with the default heartbeat limit, Owner, Listing, Position, ERC20, Vault, Tally, Token and Range are `PROVED`, the last four with their invariants: every function keeps the invariant, and the deployment establishes it. With `--cvc5`, each of the eleven mutants that has a specification is `DISPROVED`.
 
 ## Counterexamples
 
