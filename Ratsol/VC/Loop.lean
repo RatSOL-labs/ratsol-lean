@@ -277,12 +277,25 @@ macro_rules | `(tactic| vc_leaf) => `(tactic| first
          <;> vc_mapping_simp <;> vc_split_nested <;> vc_split_hyp_ifs <;> vc_omega)
      | (vc_mapping_simp; vc_split_nested <;> vc_split_hyp_ifs <;> vc_omega)))
 
+/-- The sides of the equations among the parts of the conjunction `p`. -/
+partial def conjEqs (p : Expr) : List (Expr × Expr) :=
+  match p.and? with
+  | some (p, q) => conjEqs p ++ conjEqs q
+  | none => match p.eq? with
+    | some (_, l, r) => [(l, r)]
+    | none => []
+
+/-- Is one of the equations there in the other direction too? -/
+def bothWays (eqs : List (Expr × Expr)) : Bool := eqs.any fun (l, r) => eqs.contains (r, l)
+
 /-- The propositions of the local context to rewrite with, by name (a hypothesis shadowed by a later
     one of the same name is not used). An equation whose right side contains its left side would
     loop as a rewrite from left to right; it is marked (`true`) and used as `eq_true h` instead, which
     rewrites the equation itself to `True`, as when a branch condition such as `x = x % 2 ^ 160` was
     decided. So is an implication, such as the condition of a checked signed sum: `simp` would use it to
-    rewrite its conclusion, not itself, and the branch it decides would stay undecided. -/
+    rewrite its conclusion, not itself, and the branch it decides would stay undecided. So is a
+    conjunction with an equation in both directions, such as `a = b ∧ b = a`, which says that the entries
+    `m[a][b]` and `m[b][a]` are the same: its parts would rewrite each other for ever. -/
 def simpHyps : MetaM (Array (Expr × Bool)) := do
   let mut out := #[]
   for d in ← getLCtx do
@@ -291,7 +304,7 @@ def simpHyps : MetaM (Array (Expr × Bool)) := do
     let ty ← instantiateMVars d.type
     let loops := match ty.eq? with
       | some (_, l, r) => (r.find? (· == l)).isSome
-      | none => ty.isArrow
+      | none => ty.isArrow || bothWays (conjEqs ty)
     out := out.push (d.toExpr, loops)
   return out
 
