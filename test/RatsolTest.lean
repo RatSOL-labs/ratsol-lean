@@ -4,6 +4,7 @@ import RatsolTest.Abi.Types
 import RatsolTest.Abi.Selector
 import RatsolTest.Abi.Calldata
 import RatsolTest.Layout.Storage
+import RatsolTest.Layout.NestedMapping
 import RatsolTest.Ghost.Sum
 import RatsolTest.Solc.Location
 import RatsolTest.Solc.StandardJson
