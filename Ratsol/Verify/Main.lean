@@ -12,6 +12,7 @@ and runs, from ratsol-lean, one of two commands.
 ```
 lake exe ratsol-core verify --solc-output <out.json> --contract <Name> --spec <file.spec>
   --work-dir <dir> --output <result.json> [--max-heartbeats <n>] [--cvc5 <path>]
+  [--source-dir <dir>]
 ```
 
 `<out.json>` is `solc`'s standard JSON output, as `solc` wrote it, with the AST and, for the
@@ -29,10 +30,15 @@ queries are written to `<dir>` too. Without it, no counterexample is looked for.
 checks the solver's version; `ratsol-core` does not need to, since a counterexample is replayed
 before it is reported.
 
+`--source-dir` is the directory `solc` ran in. The names of the source files in `<out.json>` are
+paths from there. The files are read only to give the lines of what an `UNSUPPORTED` contract uses;
+without the option, or if a file cannot be read, the reason names the file alone.
+
 ## `spec-new`
 
 ```
 lake exe ratsol-core spec-new --solc-output <out.json> --contract <Name> --output <result.json>
+  [--source-dir <dir>]
 ```
 
 Writes a skeleton specification for the contract (`Ratsol.Spec.Skeleton`), from the same output of
@@ -48,8 +54,10 @@ open Ratsol.Verify
 
 def usage : String :=
   "usage: ratsol-core verify --solc-output <out.json> --contract <Name> --spec <file.spec> \
-    --work-dir <dir> --output <result.json> [--max-heartbeats <n>] [--cvc5 <path>]\n       \
-    ratsol-core spec-new --solc-output <out.json> --contract <Name> --output <result.json>"
+    --work-dir <dir> --output <result.json> [--max-heartbeats <n>] [--cvc5 <path>] \
+    [--source-dir <dir>]\n       \
+    ratsol-core spec-new --solc-output <out.json> --contract <Name> --output <result.json> \
+    [--source-dir <dir>]"
 
 /-- The value of each `--flag value` pair in `args`. -/
 def flags : List String → Except String (List (String × String))
@@ -68,6 +76,18 @@ def readText (path what : String) : IO (Except String String) := do
     | none => return .error s!"{what} {path} is not UTF-8"
   catch e => return .error s!"cannot read {what} {path}: {e}"
 
+/-- The texts of the source files that `solc`'s output `out` names, by name, from the directory `solc`
+    ran in. A file that cannot be read is left out. -/
+def readSources (out : String) : Option String → IO (List (String × ByteArray))
+  | none => return []
+  | some dir => do
+    let names : List String := ((Lean.Json.parse out).toOption.map Ratsol.Solc.sourceNames).getD []
+    names.filterMapM fun (name : String) => do
+      try
+        let text ← IO.FS.readBinFile (System.FilePath.mk dir / (name : System.FilePath))
+        return some (name, text)
+      catch _ => return none
+
 def runVerify (get : String → Option String) : IO UInt32 := do
   let (some outPath, some name, some specPath, some workDir, some resultPath) :=
       (get "solc-output", get "contract", get "spec", get "work-dir", get "output")
@@ -82,23 +102,24 @@ def runVerify (get : String → Option String) : IO UInt32 := do
     | .ok spec, .error e => pure { initial spec with reason := some e }
     | .ok spec, .ok out =>
       verify out name spec { workDir, maxHeartbeats, solver := (get "cvc5").map ({ path := · }) }
+        (← readSources out (get "source-dir"))
   IO.FS.writeFile resultPath (result.toJson.pretty ++ "\n")
   return 0
 
 def runSpecNew (get : String → Option String) : IO UInt32 := do
   let (some outPath, some name, some resultPath) := (get "solc-output", get "contract", get "output")
     | IO.eprintln usage; return 2
-  let result := match ← readText outPath "solc's output" with
-    | .error e => .error { status := .error, reason := some e }
-    | .ok out => skeletonOf out name
+  let result ← match ← readText outPath "solc's output" with
+    | .error e => pure (.error { status := .error, reason := some e })
+    | .ok out => pure (skeletonOf out name (← readSources out (get "source-dir")))
   IO.FS.writeFile resultPath ((skeletonJson result).pretty ++ "\n")
   return 0
 
 /-- The commands, with the options each one knows. -/
 def commands : List (String × List String × ((String → Option String) → IO UInt32)) := [
-  ("verify", ["solc-output", "contract", "spec", "work-dir", "output", "max-heartbeats", "cvc5"],
-    runVerify),
-  ("spec-new", ["solc-output", "contract", "output"], runSpecNew)]
+  ("verify", ["solc-output", "contract", "spec", "work-dir", "output", "max-heartbeats", "cvc5",
+    "source-dir"], runVerify),
+  ("spec-new", ["solc-output", "contract", "output", "source-dir"], runSpecNew)]
 
 def run (args : List String) : IO UInt32 := do
   let command :: rest := args | IO.eprintln usage; return 2

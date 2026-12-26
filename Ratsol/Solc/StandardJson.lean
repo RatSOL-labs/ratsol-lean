@@ -1,6 +1,7 @@
 import Lean.Data.Json
 import Ratsol.Layout.Storage
 import Ratsol.Abi.Selector
+import Ratsol.Solc.Location
 
 /-!
 # Reading `solc`'s standard JSON output
@@ -27,6 +28,9 @@ not stop the reading: `Contract.constructorParams` then holds the reason, for wh
 constructor. Nor do `receive` and `fallback`, which have no selector: `Contract.unselected` names the
 ones the contract has. `Contract.calldataReads` names what its code reads calldata with besides its
 parameters. Whoever proves something about the contract must look at both.
+
+An error about a declaration ends with its place, ` (<file>:<line>)`, as far as the `Sources` given
+to the reader tell it.
 -/
 
 namespace Ratsol.Solc
@@ -78,10 +82,10 @@ structure Contract where
   reason is kept instead of failing: the functions' theorems do not need the constructor. -/
   constructorParams : Except String (List SolType)
   /-- `receive` and `fallback`, those the contract has: a call runs them without their selector. -/
-  unselected : List String
+  unselected : List Found
   /-- What the source reads calldata with, besides parameters: `msg.data`, or a builtin of inline
   assembly (`readCalldataReads`). -/
-  calldataReads : List String
+  calldataReads : List Found
   reported : Reported
   deriving Repr
 
@@ -120,38 +124,41 @@ private def getDecimal (j : Json) (k : String) : Except String Nat := do
 /-! ## Declarations, from the AST -/
 
 /-- The type an AST type name node stands for. -/
-partial def typeOfTypeName (j : Json) : Except String SolType := do
+partial def typeOfTypeName (j : Json) (sources : Sources := []) : Except String SolType := do
   let typeString ← getStr (← j.getObjVal? "typeDescriptions") "typeString"
-  let outside := s!"type `{typeString}` is outside the supported subset"
+  let outside := s!"type `{typeString}` is outside the supported subset{sources.at j}"
   let t ← match ← getStr j "nodeType" with
     | "ElementaryTypeName" =>
       match SolType.ofElementaryName? typeString with
       | some t => pure t
       | none => throw outside
     | "Mapping" =>
-      pure (.mapping (← typeOfTypeName (← j.getObjVal? "keyType"))
-        (← typeOfTypeName (← j.getObjVal? "valueType")))
+      pure (.mapping (← typeOfTypeName (← j.getObjVal? "keyType") sources)
+        (← typeOfTypeName (← j.getObjVal? "valueType") sources))
     | _ => throw outside
   if t.WellFormed then pure t else throw outside
 
 /-- The parameters' types of a function or constructor definition; they must be value types. -/
-def readParams (n : Json) : Except String (List SolType) := do
-  let params ← (← getArr (← n.getObjVal? "parameters") "parameters").mapM fun p => do
-    typeOfTypeName (← p.getObjVal? "typeName")
-  unless params.all (decide ·.IsValue) do
-    throw "only value-type parameters are in the supported subset"
-  return params
+def readParams (n : Json) (sources : Sources := []) : Except String (List SolType) := do
+  (← getArr (← n.getObjVal? "parameters") "parameters").mapM fun p => do
+    let t ← typeOfTypeName (← p.getObjVal? "typeName") sources
+    unless t.IsValue do
+      throw s!"only value-type parameters are in the supported subset{sources.at p}"
+    return t
 
 /-- What one member of a contract adds to its declarations. -/
-def readMember (decls : Declarations) (n : Json) : Except String Declarations := do
+def readMember (decls : Declarations) (n : Json) (sources : Sources := []) : Except String Declarations := do
   match ← getStr n "nodeType" with
   | "VariableDeclaration" =>
     let name ← getStr n "name"
     withContext s!"state variable `{name}`" do
       let mutability ← getStr n "mutability"
       unless mutability == "mutable" do
-        throw s!"{mutability} state variables are outside the supported subset"
-      let t ← typeOfTypeName (← n.getObjVal? "typeName")
+        throw s!"{mutability} state variables are outside the supported subset{sources.at n}"
+      -- `solc` calls a transient variable mutable; where it is stored tells it apart
+      if (getStr n "storageLocation").toOption == some "transient" then
+        throw s!"transient state variables are outside the supported subset{sources.at n}"
+      let t ← typeOfTypeName (← n.getObjVal? "typeName") sources
       let getter := if (← getStr n "visibility") == "public" then [⟨name, getterParams t⟩] else []
       return { vars := decls.vars ++ [⟨name, t⟩], functions := decls.functions ++ getter }
   | "FunctionDefinition" =>
@@ -160,7 +167,7 @@ def readMember (decls : Declarations) (n : Json) : Except String Declarations :=
     if kind == "function" && (visibility == "external" || visibility == "public") then
       let name ← getStr n "name"
       withContext s!"function `{name}`" do
-        return { decls with functions := decls.functions ++ [⟨name, ← readParams n⟩] }
+        return { decls with functions := decls.functions ++ [⟨name, ← readParams n sources⟩] }
     else
       -- Constructors, `receive`, `fallback`, internal and private functions have no selector.
       return decls
@@ -179,72 +186,79 @@ def contractDefinition (ast : Json) (name : String) : Except String Json := do
   | _ => throw s!"expected one contract `{name}` in the AST, found {defs.length}"
 
 /-- The declarations of contract `name` in the AST of a source. -/
-def readDeclarations (ast : Json) (name : String) : Except String Declarations := do
+def readDeclarations (ast : Json) (name : String) (sources : Sources := []) :
+    Except String Declarations := do
   let c ← contractDefinition ast name
   let kind ← getStr c "contractKind"
-  unless kind == "contract" do throw s!"`{name}` is a {kind}, not a contract"
-  unless (← getArr c "baseContracts").isEmpty do
-    throw s!"`{name}` inherits from other contracts, which is outside the supported subset"
+  unless kind == "contract" do throw s!"`{name}` is a {kind}, not a contract{sources.at c}"
+  if let base :: _ := ← getArr c "baseContracts" then
+    throw s!"`{name}` inherits from other contracts, which is outside the supported \
+      subset{sources.at base}"
   -- `contract C layout at <slot>` moves every state variable; the AST then has `storageLayout`.
   if let .ok spec := c.getObjVal? "storageLayout" then
     unless spec.isNull do
-      throw s!"`{name}` sets its storage base slot (`layout at`), which is outside the supported subset"
-  (← getArr c "nodes").foldlM readMember ⟨[], []⟩
+      throw s!"`{name}` sets its storage base slot (`layout at`), which is outside the supported \
+        subset{sources.at spec}"
+  (← getArr c "nodes").foldlM (readMember · · sources) ⟨[], []⟩
 
 /-- The types of the constructor's parameters, in order, for contract `name` in the AST of a source:
 none if the contract declares no constructor. An error if one is outside the supported subset.
 
 Base contracts are not looked at: `readDeclarations` rejects a contract that has any. -/
-def readConstructorParams (ast : Json) (name : String) : Except String (List SolType) := do
+def readConstructorParams (ast : Json) (name : String) (sources : Sources := []) :
+    Except String (List SolType) := do
   let ctors ← (← getArr (← contractDefinition ast name) "nodes").filterM fun n => do
     if (← getStr n "nodeType") != "FunctionDefinition" then return false
     return (← getStr n "kind") == "constructor"
   match ctors with
   | [] => return []
-  | [c] => withContext "constructor" (readParams c)
+  | [c] => withContext "constructor" (readParams c sources)
   | _ => throw s!"expected at most one constructor of `{name}` in the AST, found {ctors.length}"
 
 /-- Which of `receive` and `fallback` contract `name` has in the AST of a source, in the order written.
 A call whose calldata has no selector of the interface runs them.
 
 Base contracts are not looked at: `readDeclarations` rejects a contract that has any. -/
-def readUnselected (ast : Json) (name : String) : Except String (List String) := do
+def readUnselected (ast : Json) (name : String) (sources : Sources := []) :
+    Except String (List Found) := do
   (← getArr (← contractDefinition ast name) "nodes").filterMapM fun n => do
     if (← getStr n "nodeType") != "FunctionDefinition" then return none
     let kind ← getStr n "kind"
-    return if kind == "receive" || kind == "fallback" then some kind else none
+    return if kind == "receive" || kind == "fallback" then some ⟨kind, sources.at n⟩ else none
 
 /-- What the AST node `j`, or a node in it, reads calldata with: `msg.data`, or `calldatasize`,
 `calldataload` or `calldatacopy` in inline assembly. In the order found, repeats included. -/
-partial def calldataReadsIn (j : Json) : List String :=
+partial def calldataReadsIn (j : Json) (sources : Sources := []) : List Found :=
   match j with
-  | .arr a => a.toList.flatMap calldataReadsIn
+  | .arr a => a.toList.flatMap (calldataReadsIn · sources)
   | .obj members =>
-    let own : Except String (List String) := do
+    let own : Except String (List Found) := do
       match ← getStr j "nodeType" with
       | "MemberAccess" =>
         let t ← getStr (← (← j.getObjVal? "expression").getObjVal? "typeDescriptions") "typeIdentifier"
         let isData := t == "t_magic_message" && (← getStr j "memberName") == "data"
-        return if isData then ["msg.data"] else []
+        return if isData then [⟨"msg.data", sources.at j⟩] else []
       | "YulFunctionCall" =>
         let f ← getStr (← j.getObjVal? "functionName") "name"
-        return if ["calldatasize", "calldataload", "calldatacopy"].contains f then [f] else []
+        return if ["calldatasize", "calldataload", "calldatacopy"].contains f then [⟨f, sources.at j⟩] else []
       | _ => return []
-    own.toOption.getD [] ++ members.toList.flatMap fun (_, v) => calldataReadsIn v
+    own.toOption.getD [] ++ members.toList.flatMap fun (_, v) => calldataReadsIn v sources
   | _ => []
 
-/-- What the code of contract `name` of `source` reads calldata with (`calldataReadsIn`), each once.
+/-- What the code of contract `name` of `source` reads calldata with (`calldataReadsIn`), each once
+for every place.
 It looks at the contract and at the free functions and libraries of every source of the output, since
 the contract may call them. Other contracts are left out: without inheritance, their code does not
 become a part of this one. -/
-def readCalldataReads (out : Json) (source name : String) : Except String (List String) := do
+def readCalldataReads (out : Json) (source name : String) (sources : Sources := []) :
+    Except String (List Found) := do
   let found ← (← getMembers out "sources").flatMapM fun (s, j) => do
     (← getArr (← j.getObjVal? "ast") "nodes").flatMapM fun n => do
       if (← getStr n "nodeType") == "ContractDefinition" then
         let isLibrary := (← getStr n "contractKind") == "library"
         let isContract := s == source && (← getStr n "name") == name
         unless isLibrary || isContract do return []
-      return calldataReadsIn n
+      return calldataReadsIn n sources
   return found.foldl (init := []) fun acc f => if acc.contains f then acc else acc ++ [f]
 
 /-! ## What `solc` reported -/
@@ -288,16 +302,17 @@ def contractNames (out : Json) : Except String (List (String × String)) := do
     return (← cs.getObj?).toList.map fun (name, _) => (source, name)
 
 /-- Contract `name` of `source`, read from `out`. -/
-def readContract (out : Json) (source name : String) : Except String Contract :=
+def readContract (out : Json) (source name : String) (sources : Sources := []) :
+    Except String Contract :=
   withContext s!"{source}:{name}" do
     let errors := compileErrors out
     unless errors.isEmpty do throw s!"solc reported errors:\n{"\n".intercalate errors}"
     let ast ← (← (← out.getObjVal? "sources").getObjVal? source).getObjVal? "ast"
     let c ← (← (← out.getObjVal? "contracts").getObjVal? source).getObjVal? name
-    return { source, name, decls := ← readDeclarations ast name,
-             constructorParams := readConstructorParams ast name,
-             unselected := ← readUnselected ast name,
-             calldataReads := ← readCalldataReads out source name, reported := ← readReported c }
+    return { source, name, decls := ← readDeclarations ast name sources,
+             constructorParams := readConstructorParams ast name sources,
+             unselected := ← readUnselected ast name sources,
+             calldataReads := ← readCalldataReads out source name sources, reported := ← readReported c }
 
 /-- Every contract of the output. -/
 def readContracts (text : String) : Except String (List Contract) := do

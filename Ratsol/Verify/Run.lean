@@ -205,9 +205,11 @@ structure Options where
   solver : Option Solver := none
 
 /-- Verifies contract `name` of `solc`'s output `outText` against the specification `spec`. A
-    failure to write the files or to run Lean is an `ERROR` result, with what was learned before. -/
-def verify (outText name spec : String) (o : Options) : IO Result := do
-  match prepare outText name spec with
+    failure to write the files or to run Lean is an `ERROR` result, with what was learned before.
+    `texts` are the texts of the source files, by name, for the lines in reasons. -/
+def verify (outText name spec : String) (o : Options) (texts : List (String × ByteArray) := []) :
+    IO Result := do
+  match prepare outText name spec texts with
   | .error r => return r
   | .ok p =>
     let failed (reason : String) : Result :=

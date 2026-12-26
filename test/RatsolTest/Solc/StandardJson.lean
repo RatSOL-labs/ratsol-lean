@@ -92,6 +92,10 @@ def balances : Json := mappingName (typeName "address") (typeName "uint256") "ma
 #guard mentions (error? [var "x" (typeName "uint256") (mutability := "immutable")]) "immutable"
 #guard mentions (error? [var "x" (typeName "uint256") (mutability := "transient")]) "transient"
 #guard mentions (error? [] [json% {baseName: {name: "B"}}]) "inherits"
+-- The mutability `solc` 0.8.39 gives a transient variable is `mutable`.
+#guard error? [json% {nodeType: "VariableDeclaration", name: "x", visibility: "private",
+    mutability: "mutable", storageLocation: "transient", typeName: $(typeName "uint256")}]
+  == some "state variable `x`: transient state variables are outside the supported subset"
 -- `contract C layout at 10 { ... }`.
 #guard match readDeclarations (json% {nodes: [{nodeType: "ContractDefinition", name: "C",
     contractKind: "contract", baseContracts: [], nodes: [],
@@ -101,6 +105,36 @@ def balances : Json := mappingName (typeName "address") (typeName "uint256") "ma
 
 -- Rejected: a contract that is not there.
 #guard (readDeclarations (ast []) "D").toOption.isNone
+
+/-! ## The place of what is rejected -/
+
+/-- `j` with a place at the start of the given line of `a.sol`. -/
+def onLine (line : Nat) (j : Json) : Json :=
+  let src := s!"{line - 1}:1:0"
+  j.setObjVal! "src" src
+
+/-- A file `a.sol` of nine empty lines. -/
+def nineLines : Sources := [⟨0, "a.sol", some (String.ofList (List.replicate 9 '\n')).toUTF8⟩]
+
+/-- The error message with its place, if reading fails. -/
+def errorAt? (members : List Json) (bases : List Json := []) : Option String :=
+  match readDeclarations (ast members bases) "C" nineLines with
+  | .ok _ => none
+  | .error e => some e
+
+#guard errorAt? [onLine 2 (var "x" (onLine 3 (typeName "string")))]
+  == some "state variable `x`: type `string` is outside the supported subset (a.sol:3)"
+#guard errorAt? [var "m" (mappingName (typeName "address") (onLine 4 (typeName "string")) "")]
+  == some "state variable `m`: type `string` is outside the supported subset (a.sol:4)"
+#guard ["constant", "immutable"].all fun m =>
+  errorAt? [onLine 5 (var "x" (typeName "uint256") (mutability := m))]
+    == some s!"state variable `x`: {m} state variables are outside the supported subset (a.sol:5)"
+#guard errorAt? [(onLine 5 (var "x" (typeName "uint256"))).setObjVal! "storageLocation" "transient"]
+  == some "state variable `x`: transient state variables are outside the supported subset (a.sol:5)"
+#guard errorAt? [function "f" [typeName "bool", onLine 6 (typeName "bytes")]]
+  == some "function `f`: type `bytes` is outside the supported subset (a.sol:6)"
+#guard errorAt? [] [onLine 7 (json% {baseName: {name: "B"}})]
+  == some "`C` inherits from other contracts, which is outside the supported subset (a.sol:7)"
 
 /-! ## The constructor's parameters -/
 
@@ -156,7 +190,7 @@ def constructorOf (text : String) : Option (List SolType) :=
 /-! ## `receive` and `fallback` -/
 
 def unselected (members : List Json) : Option (List String) :=
-  (readUnselected (ast members) "C").toOption
+  ((readUnselected (ast members) "C").toOption).map (·.map (·.name))
 
 #guard unselected [var "x" (typeName "uint256"), function "" [] (kind := "receive"),
   function "f" [], constructor [], function "" [] (kind := "fallback")] == some ["receive", "fallback"]
@@ -164,6 +198,8 @@ def unselected (members : List Json) : Option (List String) :=
 -- Only the kind counts, not the name: Solidity warns about `function fallback()`, but accepts it.
 #guard unselected [function "receive" [], function "fallback" [], constructor []] == some []
 #guard unselected [] == some []
+#guard (readUnselected (ast [onLine 3 (function "" [] (kind := "receive"))]) "C" nineLines).toOption
+  == some [⟨"receive", " (a.sol:3)"⟩]
 
 /-! ## Calldata read besides the parameters -/
 
@@ -191,11 +227,14 @@ def calldataReads (a : List Json) (b : List Json := []) : Option (List String) :
   let a := Json.arr a.toArray
   let b := Json.arr b.toArray
   (readCalldataReads (json% {sources: {"a.sol": {ast: {nodes: $a}}, "b.sol": {ast: {nodes: $b}}}})
-    "a.sol" "C").toOption
+    "a.sol" "C" nineLines).toOption.map (·.map (·.render))
 
 #guard calldataReads [definition "C" "contract" [body [msgData, assembly "calldatasize",
     assembly "calldataload", assembly "calldatacopy", msgData]]]
   == some ["msg.data", "calldatasize", "calldataload", "calldatacopy"]
+-- Each place counts once.
+#guard calldataReads [definition "C" "contract" [body [onLine 2 msgData, onLine 4 msgData,
+    onLine 4 msgData]]] == some ["msg.data (a.sol:2)", "msg.data (a.sol:4)"]
 -- Other members of `msg`, a member called `data` of something else, and other builtins.
 #guard calldataReads [definition "C" "contract" [body [member "t_magic_message" "sender",
     member "t_struct$_S_$1_storage" "data", assembly "caller"]]] == some []
