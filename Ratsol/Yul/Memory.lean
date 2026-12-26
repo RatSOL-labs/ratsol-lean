@@ -26,7 +26,8 @@ big-endian bytes. `solc`'s panic, `mstore(4, code)`, writes across a word bounda
 `mstore_toList_prefix` and `mstore_toList_split` follow several writes from one offset, as in the
 revert data of `require` with a message (`Ratsol.Abi.Error`).
 
-Not covered: writes of other lengths (`mstore8`, `calldatacopy`, ...).
+Writes of other lengths (`calldatacopy`, `mcopy`), and words read back after several writes, are in
+`Ratsol.Yul.WordAt`.
 
 EVMYulLean keeps the byte conversion `toBytes'` and its round-trip lemma private, so they are opened
 here with `open private`.
