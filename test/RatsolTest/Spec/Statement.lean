@@ -71,6 +71,20 @@ theorem translate_mapping (code : Ast.YulContract) :
           (False → callReverted r = true) ∧ (¬False → ∃ σ', storageAfter r = some σ' ∧ True))] := by
   kernel_rfl
 
+-- An entry of a mapping inside a mapping: before what the call does, the statement assumes of keccak256
+-- what `slots` says about that entry.
+theorem translate_nested (code : Ast.YulContract) :
+    translate ⟨"C", [⟨"m", .mapping .address (.mapping .address (.uint 256))⟩], [("f(address)", 7)]⟩ code
+      "spec C { function f(address a) { ensures m[msg.sender][a] == 1; } }"
+      = .ok [("f(address)", MappingSlotsInjective 1 →
+          ∀ (σ : Storage) (caller : AccountAddress) (value : UInt256), ∀ a : Nat, a < 2 ^ 160 →
+          NestedSlotApart 1 0 (caller.val : Int).toNat (a : Int).toNat →
+          let r := call code σ caller value 7 [a]
+          (False → callReverted r = true) ∧ (¬False → ∃ σ', storageAfter r = some σ' ∧
+            (slotWord σ' (mappingSlot (mappingSlot (.ofNat 0) (.ofNat (caller.val : Int).toNat))
+              (.ofNat (a : Int).toNat)) : Int) = (1 : Nat)))] := by
+  kernel_rfl
+
 -- A `bytesN` is at the high end of its word, as an argument and as a return value, and is the number
 -- its field holds in storage.
 theorem translate_bytes (code : Ast.YulContract) :
