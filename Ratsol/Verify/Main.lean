@@ -23,7 +23,7 @@ reads are written there. The result is written to `<result.json>` as JSON, in th
 
 `--max-heartbeats` is the limit for the proof by `vc_meets` and, if the specification has an
 invariant, for the one by `vc_deployment` (Lean's `maxHeartbeats`, in thousands; 0 means no limit),
-4000000 by default.
+10000000 by default.
 
 `--cvc5` is the `cvc5` executable to ask for counterexamples when the proof leaves goals open; the
 queries are written to `<dir>` too. Without it, no counterexample is looked for. `ratsol-cli`
@@ -93,7 +93,7 @@ def runVerify (get : String → Option String) : IO UInt32 := do
       (get "solc-output", get "contract", get "spec", get "work-dir", get "output")
     | IO.eprintln usage; return 2
   let maxHeartbeats ← match get "max-heartbeats" with
-    | none => pure 4000000
+    | none => pure defaultMaxHeartbeats
     | some n => match n.toNat? with
       | some n => pure n
       | none => IO.eprintln s!"--max-heartbeats: not a number: {n}"; return 2
