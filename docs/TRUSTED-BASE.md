@@ -38,7 +38,7 @@ These are tests and a review, not a proof that the model is the EVM.
 ### What the model leaves out
 
 - **Gas.** It is not modelled, so nothing is said about running out of gas.
-- **The environment.** The state holds one account, in a default block and transaction. A contract that reads the rest, or calls another contract, is `UNSUPPORTED` ("What the model leaves out" in the [README](../README.md)).
+- **The environment.** The state holds one account, in a default block and transaction. A contract that reads the rest, or calls another contract, is `UNSUPPORTED`, and so is one with loops or recursion, which the proofs do not go through ("What the model leaves out" in the [README](../README.md)).
 
 ### What the theorem does not cover
 
