@@ -9,8 +9,9 @@ one can be written (see the README there). A line
     <clause> // wrong: <other clause>
 
 makes a second specification, with the other clause in place of the first, which the contract does not
-meet. `ratsol verify` runs on both, and the two statuses are compared with the table in
-test/Constructs/README.md. Exits non-zero on any difference. Without arguments it checks every
+meet. `ratsol verify` runs on both, and the two statuses are compared with the tables in
+test/Constructs/README.md. For an UNSUPPORTED contract, both reasons must hold what the last table
+there says: the construct's name, file and line. Exits non-zero on any difference. Without arguments it checks every
 contract, which takes about 40 minutes.
 
 `--results` also writes what each run gave, with the reason, to a JSON file.
@@ -54,6 +55,12 @@ def expected() -> dict[str, tuple[str, str]]:
     return {name: (good, bad) for name, good, bad in row.findall((CONSTRUCTS / "README.md").read_text())}
 
 
+def expected_reasons() -> dict[str, str]:
+    """What the reason holds for each contract in the README's last table."""
+    row = re.compile(r"^\| `(\w+)` \| `` (.+) `` \|$", re.MULTILINE)
+    return dict(row.findall((CONSTRUCTS / "README.md").read_text()))
+
+
 def verify(source: str, contract: str, spec: str) -> dict:
     """What `ratsol verify` gives for `contract` against the text `spec`."""
     with tempfile.TemporaryDirectory() as work:
@@ -83,11 +90,15 @@ def main() -> int:
     parser.add_argument("contracts", nargs="*")
     args = parser.parse_args()
     source, table, results, failed = sources(), expected(), {}, False
+    reasons = expected_reasons()
     names = sorted(p.stem for p in CONSTRUCTS.glob("*.spec"))
     if unknown := [n for n in args.contracts if n not in names]:
         raise SystemExit(f"no specification in test/Constructs for {', '.join(unknown)}")
     if unused := sorted(set(table) - set(names)):
         raise SystemExit(f"the table has contracts without a specification: {', '.join(unused)}")
+    refused = {n for n, statuses in table.items() if "UNSUPPORTED" in statuses}
+    if differ := sorted(refused ^ set(reasons)):
+        raise SystemExit(f"UNSUPPORTED or with a reason, but not both: {', '.join(differ)}")
     if shutil.which(RATSOL) is None:
         raise SystemExit(f"{RATSOL} not found: set RATSOL to the ratsol command")
     for name in args.contracts or names:
@@ -98,9 +109,12 @@ def main() -> int:
         runs = [verify(source[name], name, text) for text in (spec, wrong)]
         statuses = tuple(r["status"] for r in runs)
         ok = table.get(name) == statuses
-        failed = failed or not ok
+        named = name not in reasons or all(reasons[name] in (r["reason"] or "") for r in runs)
+        failed = failed or not ok or not named
         note = "" if ok else f" (the table has {' / '.join(table.get(name, ('nothing',)))})"
         print(f"{'OK  ' if ok else 'DIFF'} {name}: {' / '.join(statuses)}{note}", flush=True)
+        if not named:
+            print(f"DIFF {name}: the reason does not have: {reasons[name]}\n     {runs[0]['reason']}")
         results[name] = {"correct": runs[0], "wrong": runs[1]}
         if args.results:
             args.results.write_text(json.dumps(results, indent=1) + "\n")

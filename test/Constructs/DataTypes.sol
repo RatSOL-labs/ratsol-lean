@@ -316,3 +316,13 @@ contract DeleteVariable {
         delete total;
     }
 }
+
+// `solc` copies the array to the returned data with a loop, which the source does not have.
+contract ArrayReturn {
+    uint256 private total;
+
+    function run(uint256 x) external returns (uint256[] memory) {
+        total = x;
+        return new uint256[](2);
+    }
+}
