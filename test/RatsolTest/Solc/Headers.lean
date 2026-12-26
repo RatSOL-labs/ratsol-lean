@@ -58,12 +58,20 @@ def mapping (keyName : String) (key value : Json) : Json :=
 
 /-- A nested mapping's getter takes each key in turn, with its name if it has one. -/
 def allowance : Json := json% {nodeType: "VariableDeclaration", name: "allowance",
-  visibility: "public",
+  visibility: "public", mutability: "mutable",
   typeName: $(mapping "owner" (elementary "address")
     (mapping "" (elementary "address") (elementary "uint256")))}
 
 #guard (Headers.getter? allowance).toOption ==
   some (some ⟨"allowance", [(.address, "owner"), (.address, "")], .one (.uint 256)⟩)
+
+/-- A public constant, as in the AST. -/
+def constant (type : String) : Json := json% {nodeType: "VariableDeclaration", name: "X",
+  visibility: "public", mutability: "constant", typeName: $(elementary type),
+  typeDescriptions: {typeString: $type}}
+
+#guard (Headers.getter? (constant "uint256")).toOption == some (some ⟨"X", [], .one (.uint 256)⟩)
+#guard (Headers.getter? (constant "string")).toOption == some (some ⟨"X", [], .other ["string"]⟩)
 
 def returnParameter (t : String) : Json := json% {typeDescriptions: {typeString: $t}}
 

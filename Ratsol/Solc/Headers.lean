@@ -54,10 +54,13 @@ def function? (n : Json) : Except String (Option Header) := do
   let returned ← returned (← getArr (← n.getObjVal? "returnParameters") "parameters")
   return some { name := ← getStr n "name", params, returned }
 
-/-- The header of the getter of a `public` state variable, if `n` is one. -/
+/-- The header of the getter of a `public` state variable, if `n` is one. A constant may have a type
+    no variable in storage can have here, such as `string`. -/
 def getter? (n : Json) : Except String (Option Header) := do
   unless (← getStr n "nodeType") == "VariableDeclaration" do return none
   unless (← getStr n "visibility") == "public" do return none
+  if (← getStr n "mutability") == "constant" then
+    return some { name := ← getStr n "name", params := [], returned := ← returned [n] }
   let (params, value) ← getter (← n.getObjVal? "typeName")
   return some { name := ← getStr n "name", params, returned := .one value }
 
