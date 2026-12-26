@@ -9,6 +9,7 @@ import RatsolTest.Token.Interface
 import RatsolTest.Position.Interface
 import RatsolTest.Range.Interface
 import RatsolTest.Listing.Interface
+import RatsolTest.ERC20.Interface
 
 /-!
 # `lake exe crossCheck`
@@ -51,7 +52,12 @@ def cases : List (String × String × Expected) := [
     RatsolTest.Listing.handWritten),
   ("test/RatsolTest/Listing/ListingWrongTag.json", "ListingWrongTag", RatsolTest.Listing.handWritten),
   ("test/RatsolTest/Position/Position.json", "Position", RatsolTest.Position.handWritten),
-  ("test/RatsolTest/Position/PositionBuggy.json", "PositionBuggy", RatsolTest.Position.handWritten)]
+  ("test/RatsolTest/Position/PositionBuggy.json", "PositionBuggy", RatsolTest.Position.handWritten),
+  ("test/RatsolTest/ERC20/ERC20.json", "ERC20", RatsolTest.ERC20.handWritten),
+  ("test/RatsolTest/ERC20/ERC20KeepsAllowance.json", "ERC20KeepsAllowance",
+    RatsolTest.ERC20.handWritten),
+  ("test/RatsolTest/ERC20/ERC20UncheckedAllowance.json", "ERC20UncheckedAllowance",
+    RatsolTest.ERC20.handWritten)]
 
 /-- The findings for one snapshot, which must hold exactly the contract `name`. -/
 def checkSnapshot (path name : String) (e : Expected) : IO (List Finding) := do
