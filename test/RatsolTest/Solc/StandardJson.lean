@@ -92,6 +92,10 @@ def balances : Json := mappingName (typeName "address") (typeName "uint256") "ma
 #guard mentions (error? [var "x" (typeName "uint256") (mutability := "immutable")]) "immutable"
 #guard mentions (error? [var "x" (typeName "uint256") (mutability := "transient")]) "transient"
 #guard mentions (error? [] [json% {baseName: {name: "B"}}]) "inherits"
+-- The mutability `solc` 0.8.39 gives a transient variable is `mutable`.
+#guard error? [json% {nodeType: "VariableDeclaration", name: "x", visibility: "private",
+    mutability: "mutable", storageLocation: "transient", typeName: $(typeName "uint256")}]
+  == some "state variable `x`: transient state variables are outside the supported subset"
 -- `contract C layout at 10 { ... }`.
 #guard match readDeclarations (json% {nodes: [{nodeType: "ContractDefinition", name: "C",
     contractKind: "contract", baseContracts: [], nodes: [],
@@ -125,6 +129,8 @@ def errorAt? (members : List Json) (bases : List Json := []) : Option String :=
 #guard ["constant", "immutable"].all fun m =>
   errorAt? [onLine 5 (var "x" (typeName "uint256") (mutability := m))]
     == some s!"state variable `x`: {m} state variables are outside the supported subset (a.sol:5)"
+#guard errorAt? [(onLine 5 (var "x" (typeName "uint256"))).setObjVal! "storageLocation" "transient"]
+  == some "state variable `x`: transient state variables are outside the supported subset (a.sol:5)"
 #guard errorAt? [function "f" [typeName "bool", onLine 6 (typeName "bytes")]]
   == some "function `f`: type `bytes` is outside the supported subset (a.sol:6)"
 #guard errorAt? [] [onLine 7 (json% {baseName: {name: "B"}})]

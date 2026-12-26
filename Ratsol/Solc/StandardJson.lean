@@ -155,6 +155,9 @@ def readMember (decls : Declarations) (n : Json) (sources : Sources := []) : Exc
       let mutability ← getStr n "mutability"
       unless mutability == "mutable" do
         throw s!"{mutability} state variables are outside the supported subset{sources.at n}"
+      -- `solc` calls a transient variable mutable; where it is stored tells it apart
+      if (getStr n "storageLocation").toOption == some "transient" then
+        throw s!"transient state variables are outside the supported subset{sources.at n}"
       let t ← typeOfTypeName (← n.getObjVal? "typeName") sources
       let getter := if (← getStr n "visibility") == "public" then [⟨name, getterParams t⟩] else []
       return { vars := decls.vars ++ [⟨name, t⟩], functions := decls.functions ++ getter }
