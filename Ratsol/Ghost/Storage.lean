@@ -13,7 +13,9 @@ address keys:
 - `mappingSum_updateStorage_entry`: writing `v` to `m[x]` adds `v - m[x]` to the sum of `m` (as an
   integer, so that the old value may be larger);
 - `mappingSum_updateStorage_other`: writing to an entry of another mapping leaves it unchanged;
-- `mappingSum_updateStorage_static`: so does writing to a static slot.
+- `mappingSum_updateStorage_static`: so does writing to a static slot;
+- `mappingSum_updateStorage_nested`: and so does writing to an entry `m'[a][b]` of a mapping inside a
+  mapping that is known to be apart from the entries of `m` (`NestedSlotApart`).
 
 A write to any other slot is not covered: the slot of a mapping with keys that are not addresses,
 or a slot that the hypothesis says nothing about, could be an entry of `m`.
@@ -58,5 +60,14 @@ theorem mappingSum_updateStorage_static {τ} {n p j : Nat} (hinj : MappingSlotsI
       = mappingSum (slotWord acc.storage) p :=
   mappingSum_congr fun a ha => by
     simp only [entry, slotWord_updateStorage, slot_eq_static hinj hp hj ha, ite_false]
+
+/-- Writing to a named entry `m'[a][b]` leaves the sum of `m` unchanged. -/
+theorem mappingSum_updateStorage_nested {τ} {n p q a b : Nat} (hinj : MappingSlotsInjective n)
+    (hp : p < n) (h : NestedSlotApart n q a b) (acc : Account τ) (v : UInt256) :
+    mappingSum (slotWord (acc.updateStorage
+        (mappingSlot (mappingSlot (.ofNat q) (.ofNat a)) (.ofNat b)) v).storage) p
+      = mappingSum (slotWord acc.storage) p :=
+  mappingSum_congr fun x hx => by
+    simp only [entry, slotWord_updateStorage, slot_eq_nested hinj h hp hx, ite_false]
 
 end Ratsol.Ghost
