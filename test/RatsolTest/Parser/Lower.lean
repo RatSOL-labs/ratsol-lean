@@ -136,4 +136,29 @@ example : errorOf (readContract "{ datacopy(0, 0, 32) }") =
     some "builtin 'datacopy' reads the bytes of the code being run, which only creation code has" := by
   decide +kernel
 
+/-- Creation code of the contract `CappedCounterWithLimit` that evaluates `e`. -/
+def longNameText (e : String) : String :=
+  "object \"CappedCounterWithLimit_35\" { code { { pop(" ++ e ++ ") } } \
+    object \"CappedCounterWithLimit_35_deployed\" { code { { stop() } } } }"
+
+-- The name of an object can have more than 32 bytes: it stands for the word of the last 32.
+example : (·.dispatcher) <$> readCreation
+      (longNameText "dataoffset(\"CappedCounterWithLimit_35_deployed\")") =
+    .ok <s { pop(dataoffset(0x70706564436f756e746572576974684c696d69745f33355f6465706c6f796564)) } > := by
+  kernel_rfl
+
+-- A name that ends like an object's names no object, and neither does a value.
+example : errorOf (readCreation
+      (longNameText "datasize(\"UncappedCounterWithLimit_35_deployed\")")) =
+    some "datasize(\"UncappedCounterWithLimit_35_deployed\") names no object of the code" := by
+  decide +kernel
+example : errorOf (readCreation (longNameText "datasize(0)")) =
+    some "datasize needs exactly one argument, the name of an object" := by decide +kernel
+
+-- Anywhere else a string literal has at most 32 bytes, an object's name too.
+example : errorOf (readCreation (longNameText "\"CappedCounterWithLimit_35_deployed\"")) =
+    some "a string literal used as a value has more than 32 bytes" := by decide +kernel
+example : errorOf (readCreation (longNameText "mload(\"CappedCounterWithLimit_35_deployed\")")) =
+    some "a string literal used as a value has more than 32 bytes" := by decide +kernel
+
 end RatsolTest.Parser.Lower
