@@ -27,6 +27,8 @@ What lowering does, and nothing more:
   returns its argument.
 - Literals become words: numbers by value (at most 2^256 - 1), `true` and `false` as 1 and 0,
   string and hex string literals as their bytes (at most 32), left-aligned.
+- The argument of `datasize` and `dataoffset` must be the name of the object being read or of one
+  nested in it, of any length; it becomes the word of that name (`objectWord`).
 - The cases of a `switch` must have distinct values.
 - A `for` loop must have an empty initializer (the AST has no place for one; `solc`'s optimizer
   moves initializers out of loops).
@@ -94,10 +96,23 @@ def unescape : List UInt8 → Except String (List UInt8)
     | none => .error "unknown escape sequence in a string literal"
   | b :: rest => (b :: ·) <$> unescape rest
 
-/-- At most 32 bytes as a word, left-aligned (the first byte is the most significant). -/
+/-- The word of at most 32 bytes, left-aligned (the first byte is the most significant). -/
+def alignedWord (bs : List UInt8) : Nat :=
+  (bs ++ List.replicate (32 - bs.length) 0).foldl (fun n (b : UInt8) => 256 * n + b.toNat) 0
+
+/-- At most 32 bytes as a word, left-aligned. -/
 def leftAligned (bs : List UInt8) : Except String Nat :=
-  if bs.length ≤ 32 then .ok ((bs ++ List.replicate (32 - bs.length) 0).foldl (fun n (b : UInt8) => 256 * n + b.toNat) 0)
+  if bs.length ≤ 32 then .ok (alignedWord bs)
   else .error "a string literal used as a value has more than 32 bytes"
+
+/-- The word that stands for the object `name` in `datasize` and `dataoffset`: the bytes of the name,
+    left-aligned as in any string literal, or the last 32 of them if there are more. `solc` ends the
+    names of a contract's objects with a number, and that of the runtime object with `_deployed` too,
+    so the end tells the two apart. Other names can share a word: `Ratsol.Yul.creationObjects`
+    refuses two objects that do. -/
+def objectWord (name : String) : Nat :=
+  let bs := name.toUTF8.data.toList
+  alignedWord (bs.drop (bs.length - 32))
 
 /-- The word a literal stands for. -/
 def literalValue : Cst.Literal → Except String Nat
@@ -131,8 +146,9 @@ def firstDuplicate {α : Type} [DecidableEq α] : List α → Option α
   | x :: xs => if x ∈ xs then some x else firstDuplicate xs
 
 section
--- Whether the code is creation code, which may use `codeBuiltins`.
-variable (creation : Bool)
+-- For creation code, which may use `codeBuiltins`, the names of the objects it can refer to; `none`
+-- for runtime code.
+variable (objects : Option (List String))
 
 mutual
 def expr : Cst.Expr → Except String Expr
@@ -145,8 +161,15 @@ def expr : Cst.Expr → Except String Expr
       | _ => .error "memoryguard needs exactly one literal argument"
     else if f ∈ unsupportedBuiltins || f.startsWith "verbatim" then
       .error s!"builtin '{f}' is not supported by the semantics"
-    else if !creation && f ∈ codeBuiltins then
+    else if objects.isNone && f ∈ codeBuiltins then
       .error s!"builtin '{f}' reads the bytes of the code being run, which only creation code has"
+    else if f = "datasize" || f = "dataoffset" then
+      match args with
+      | [.lit (.string name)] =>
+        if name ∈ objects.getD [] then
+          .ok (.Call (Notation.parseFunction f) [.Lit (.ofNat (objectWord name))])
+        else .error s!"{f}(\"{name}\") names no object of the code"
+      | _ => .error s!"{f} needs exactly one argument, the name of an object"
     else (.Call (Notation.parseFunction f) ·) <$> exprs args
 
 def exprs : List Cst.Expr → Except String (List Expr)
@@ -155,7 +178,7 @@ def exprs : List Cst.Expr → Except String (List Expr)
 end
 
 def exprStmt : Cst.Expr → Except String Stmt
-  | e@(.call _ _) => .ExprStmtCall <$> expr creation e
+  | e@(.call _ _) => .ExprStmtCall <$> expr objects e
   | _ => .error "an expression statement must be a call"
 
 mutual
@@ -169,21 +192,21 @@ def stmt : Cst.Stmt → Except String (List Stmt × Fns)
     let (b, fs) ← stmts b
     return ([], (f, .Def ps rs b) :: fs)
   | .letDecl xs none => .ok ([.Let xs none], [])
-  | .letDecl xs (some e) => do return ([.Let xs (some (← expr creation e))], [])
-  | .assign xs e => do return ([.Let xs (some (← expr creation e))], [])
+  | .letDecl xs (some e) => do return ([.Let xs (some (← expr objects e))], [])
+  | .assign xs e => do return ([.Let xs (some (← expr objects e))], [])
   | .ifStmt c b => do
-    let c ← expr creation c
+    let c ← expr objects c
     let (b, fs) ← stmts b
     return ([.If c b], fs)
   | .switchStmt e cs d => do
-    let e ← expr creation e
+    let e ← expr objects e
     let (cs, fs) ← cases cs
     if let some v := firstDuplicate (cs.map (·.1.toNat)) then
       .error s!"switch with two cases for the value {v}"
     let (d, gs) ← dflt d
     return ([.Switch e cs d], fs ++ gs)
   | .forLoop [] c p b => do
-    let c ← expr creation c
+    let c ← expr objects c
     let (p, fs) ← stmts p
     let (b, gs) ← stmts b
     return ([.For c p b], fs ++ gs)
@@ -191,7 +214,7 @@ def stmt : Cst.Stmt → Except String (List Stmt × Fns)
   | .breakStmt => .ok ([.Break], [])
   | .continueStmt => .ok ([.Continue], [])
   | .leaveStmt => .ok ([.Leave], [])
-  | .exprStmt e => do return ([← exprStmt creation e], [])
+  | .exprStmt e => do return ([← exprStmt objects e], [])
 
 def stmts : List Cst.Stmt → Except String (List Stmt × Fns)
   | [] => .ok ([], [])
@@ -261,9 +284,9 @@ def check (body : List Stmt) (fns : Fns) : Except String Unit := do
   if let some f := calls.find? (· ∉ names) then .error s!"call of undefined function '{f}'"
 
 /-- The dispatcher and the function definitions of a code block, in the order they are written;
-    `creation` tells whether it is creation code. -/
-def code (creation : Bool) (c : List Cst.Stmt) : Except String (Stmt × Fns) := do
-  let (body, fns) ← stmts creation c
+    `objects` are the names creation code can refer to, and `none` for runtime code. -/
+def code (objects : Option (List String)) (c : List Cst.Stmt) : Except String (Stmt × Fns) := do
+  let (body, fns) ← stmts objects c
   check body fns
   let dispatcher := match body with
     | [s@(.Block _)] => s
@@ -276,8 +299,8 @@ def functionTable (fns : Fns) : Finmap (fun (_ : YulFunctionName) => FunctionDef
 
 /-- The contract for a code block: function definitions go to the function table, the rest is the
     dispatcher. -/
-def contract (creation : Bool) (c : List Cst.Stmt) : Except String YulContract := do
-  let (dispatcher, fns) ← code creation c
+def contract (objects : Option (List String)) (c : List Cst.Stmt) : Except String YulContract := do
+  let (dispatcher, fns) ← code objects c
   return { dispatcher, functions := functionTable fns }
 
 end Lower
@@ -288,27 +311,32 @@ def Cst.Object.deployed (o : Cst.Object) : Except String Cst.Object :=
   | [r] => .ok r
   | rs => .error s!"expected one nested (runtime) object in object \"{o.name}\", found {rs.length}"
 
+/-- The names the code of `o` can refer to: its own and those of the objects directly in it. -/
+def Cst.Object.objectNames (o : Cst.Object) : List String := o.name :: o.children.map (·.name)
+
 /-- A Yul code block as a contract (see `Lower.contract`), as runtime code. -/
 def readContract (text : String) : Except String EvmYul.Yul.Ast.YulContract := do
-  Lower.contract false (← readBlock text)
+  Lower.contract none (← readBlock text)
 
 /-- The dispatcher and the function definitions of the runtime code in `solc`'s `irOptimized`
     output (see `Lower.code`). -/
 def readRuntimeCode (text : String) : Except String (EvmYul.Yul.Ast.Stmt × Lower.Fns) := do
-  Lower.code false (← (← readObject text).deployed).code
+  Lower.code none (← (← readObject text).deployed).code
 
 /-- The runtime code of a contract, from `solc`'s `irOptimized` output. -/
 def readRuntime (text : String) : Except String EvmYul.Yul.Ast.YulContract := do
-  Lower.contract false (← (← readObject text).deployed).code
+  Lower.contract none (← (← readObject text).deployed).code
 
 /-- The dispatcher and the function definitions of the creation code in `solc`'s `irOptimized`
     output: the code of the outer object (see `Lower.code`). -/
 def readCreationCode (text : String) : Except String (EvmYul.Yul.Ast.Stmt × Lower.Fns) := do
-  Lower.code true (← readObject text).code
+  let o ← readObject text
+  Lower.code (some o.objectNames) o.code
 
 /-- The creation code of a contract, from `solc`'s `irOptimized` output: the code of the outer
     object, which runs the constructor and returns the runtime code. -/
 def readCreation (text : String) : Except String EvmYul.Yul.Ast.YulContract := do
-  Lower.contract true (← readObject text).code
+  let o ← readObject text
+  Lower.contract (some o.objectNames) o.code
 
 end Ratsol.Yul

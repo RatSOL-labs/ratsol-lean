@@ -55,13 +55,11 @@ private theorem rangeObject_names :
 private theorem rangeCreationObjects :
     creationObjects "Range_84" "Range_84_deployed" rangeCreationBytes rangeRuntimeBytes
       = .ok rangeObjects := by
-  have hc : nameWord "Range_84" = .ok (.ofNat (0x52616e67655f3834 * 2 ^ 192)) := by kernel_rfl
+  have hc : nameWord "Range_84" = .ofNat (0x52616e67655f3834 * 2 ^ 192) := by kernel_rfl
   have hr : nameWord "Range_84_deployed"
-      = .ok (.ofNat (0x52616e67655f38345f6465706c6f796564 * 2 ^ 120)) := by kernel_rfl
-  unfold creationObjects
-  simp only [rangeCreationBytes_size, rangeRuntimeBytes_size, show 804 - 653 = 151 from rfl,
-    rangeRuntimeBytes_extract, beq_self_eq_true, hc, hr]
-  rfl
+      = .ofNat (0x52616e67655f38345f6465706c6f796564 * 2 ^ 120) := by kernel_rfl
+  exact creationObjects_eq hc hr (by decide) rangeCreationBytes_size rangeRuntimeBytes_size rfl
+    rangeRuntimeBytes_extract
 
 /-- Checked in two parts: one `kernel_rfl` over all of `solcObjects` compares the 653 bytes of
     the runtime object inside `creationObjects` and needs more than 10 GB, where

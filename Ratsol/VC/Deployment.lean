@@ -134,7 +134,7 @@ private def solcObjectsTheorem (yul creation runtime : Expr) : MetaM (Expr × Na
   let (cName, rName) ← evalOk (String × String) (← mkAppM ``Prod #[str, str]) names
   let hnames ← evalTheorem names (← mkOk (← mkAppM ``Prod.mk #[toExpr cName, toExpr rName]))
   let word (name : String) (d : DataObject) : MetaM Expr := do
-    evalTheorem (mkApp (mkConst ``nameWord) (toExpr name)) (← mkOk (mkWord d.name.toNat))
+    evalTheorem (mkApp (mkConst ``nameWord) (toExpr name)) (mkWord d.name.toNat)
   let sizeOf (bytes : Expr) (n : Nat) : MetaM Expr := do
     evalTheorem (← mkAppM ``ByteArray.size #[bytes]) (mkNatLit n)
   let size := c.size.toNat
@@ -145,7 +145,8 @@ private def solcObjectsTheorem (yul creation runtime : Expr) : MetaM (Expr × Na
   let hextract ← evalTheorem
     (← mkAppM ``ByteArray.extract #[creation, mkNatLit offset, mkNatLit size]) runtime
   let hsize ← sizeOf creation size
-  let hcreation ← mkAppM ``creationObjects_eq #[← word cName c, ← word rName r,
+  let hne ← mkDecideProof (← mkAppM ``Ne #[mkWord c.name.toNat, mkWord r.name.toNat])
+  let hcreation ← mkAppM ``creationObjects_eq #[← word cName c, ← word rName r, hne,
     hsize, ← sizeOf runtime runtimeSize, hoffset, hextract]
   return (← mkAppM ``solcObjects_eq #[hnames, hcreation], size, hsize)
 
