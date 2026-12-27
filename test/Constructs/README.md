@@ -132,6 +132,7 @@ The table leaves out what the examples of [`ratsol-examples`](https://github.com
 | `fallback` | `Fallback` | UNSUPPORTED | UNSUPPORTED | as now |  |
 | initial value of a variable | `InitialValue` | PROVED | UNKNOWN | as now | No counterexample is looked for in a deployment |
 | `payable` constructor | `PayableConstructor` | PROVED | UNKNOWN | as now | As above |
+| contract with a long name | `CappedCounterWithLimit` | PROVED | UNKNOWN | as now | `solc` names the deployed object after the contract, in more than 32 bytes. The constructor breaks the wrong invariant: as above |
 | loop in the constructor | `LoopInConstructor` | UNSUPPORTED | UNSUPPORTED | as now |  |
 | `layout at` | `StorageBaseSlot` | UNSUPPORTED | UNSUPPORTED | as now |  |
 | library with `internal` functions | `InternalLibrary` | PROVED | DISPROVED | as now |  |

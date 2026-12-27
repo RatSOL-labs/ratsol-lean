@@ -88,3 +88,18 @@ contract StorageBaseSlot layout at 100 {
         total = x;
     }
 }
+
+// `solc` names the deployed object after the contract, here in more than 32 bytes.
+contract CappedCounterWithLimit {
+    uint256 private count;
+    uint256 private limit;
+
+    function run() external {
+        require(count < limit);
+        count += 1;
+    }
+
+    constructor(uint256 limit_) {
+        limit = limit_;
+    }
+}
