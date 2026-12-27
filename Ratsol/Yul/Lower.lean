@@ -94,10 +94,23 @@ def unescape : List UInt8 → Except String (List UInt8)
     | none => .error "unknown escape sequence in a string literal"
   | b :: rest => (b :: ·) <$> unescape rest
 
-/-- At most 32 bytes as a word, left-aligned (the first byte is the most significant). -/
+/-- The word of at most 32 bytes, left-aligned (the first byte is the most significant). -/
+def alignedWord (bs : List UInt8) : Nat :=
+  (bs ++ List.replicate (32 - bs.length) 0).foldl (fun n (b : UInt8) => 256 * n + b.toNat) 0
+
+/-- At most 32 bytes as a word, left-aligned. -/
 def leftAligned (bs : List UInt8) : Except String Nat :=
-  if bs.length ≤ 32 then .ok ((bs ++ List.replicate (32 - bs.length) 0).foldl (fun n (b : UInt8) => 256 * n + b.toNat) 0)
+  if bs.length ≤ 32 then .ok (alignedWord bs)
   else .error "a string literal used as a value has more than 32 bytes"
+
+/-- The word that stands for the object `name` in `datasize` and `dataoffset`: the bytes of the name,
+    left-aligned as in any string literal, or the last 32 of them if there are more. `solc` ends the
+    names of a contract's objects with a number, and that of the runtime object with `_deployed` too,
+    so the end tells the two apart. Other names can share a word: `Ratsol.Yul.creationObjects`
+    refuses two objects that do. -/
+def objectWord (name : String) : Nat :=
+  let bs := name.toUTF8.data.toList
+  alignedWord (bs.drop (bs.length - 32))
 
 /-- The word a literal stands for. -/
 def literalValue : Cst.Literal → Except String Nat

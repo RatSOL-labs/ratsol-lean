@@ -17,8 +17,9 @@ both from the execution environment (`ExecutionEnv.codeBytes` and `ExecutionEnv.
 The numbers come from `solc`, not from Lean: `creationObjects` derives them from the creation and
 runtime bytecode of the same compilation. `solc` places the runtime object at the end of the creation
 bytecode, so the creation object spans the whole creation bytecode and the runtime object is its
-suffix; this is checked, and anything else is an error. `solcObjects` takes the two names from
-`solc`'s `irOptimized` output.
+suffix; this is checked, and anything else is an error. An object's name is a word there, whatever
+its length (`nameWord`), and two objects with the same word are an error too. `solcObjects` takes
+the two names from `solc`'s `irOptimized` output.
 
 After a deployment, the account holds the runtime bytecode the creation code returned. The calls
 that follow run the runtime contract `readRuntime` reads from the same `irOptimized` output
@@ -31,23 +32,22 @@ namespace Ratsol.Yul
 
 open EvmYul EvmYul.Yul EvmYul.Yul.Ast
 
-/-- The word a Yul string literal with the text `name` denotes: its UTF-8 bytes, left-aligned
-    (at most 32 bytes), which is how `datasize` and `dataoffset` receive an object's name. -/
-def nameWord (name : String) : Except String UInt256 :=
-  match Lower.leftAligned name.toUTF8.toList with
-  | .ok n => .ok (.ofNat n)
-  | .error _ => .error s!"object name \"{name}\" has more than 32 bytes"
+/-- The word `datasize` and `dataoffset` receive for the object `name` (see `Lower.objectWord`). -/
+def nameWord (name : String) : UInt256 := .ofNat (Lower.objectWord name)
 
 /-- The data objects of creation code compiled with one runtime object: the creation object
     `creationName` is the whole creation bytecode `creation`, and the runtime object `runtimeName`
-    is `runtime`, which must be a suffix of `creation`. -/
+    is `runtime`, which must be a suffix of `creation`. The two names must have different words, so
+    that a lookup cannot find the wrong object. -/
 def creationObjects (creationName runtimeName : String) (creation runtime : ByteArray) :
     Except String (List DataObject) := do
   let offset := creation.size - runtime.size
   unless runtime.size ≤ creation.size && creation.extract offset creation.size == runtime do
     .error "the runtime bytecode is not at the end of the creation bytecode"
-  return [ ⟨← nameWord creationName, ⟨0⟩, .ofNat creation.size⟩
-         , ⟨← nameWord runtimeName, .ofNat offset, .ofNat runtime.size⟩ ]
+  if nameWord creationName = nameWord runtimeName then
+    .error s!"the object names \"{creationName}\" and \"{runtimeName}\" have the same word"
+  return [ ⟨nameWord creationName, ⟨0⟩, .ofNat creation.size⟩
+         , ⟨nameWord runtimeName, .ofNat offset, .ofNat runtime.size⟩ ]
 
 /-- The data objects of a contract `solc` compiled: `yul` is its `irOptimized` output, which names
     the creation object and the runtime object nested in it, and `creation` and `runtime` are the
@@ -65,8 +65,8 @@ def objectNames (yul : String) : Except String (String × String) := do
     the runtime bytecode as the bytes of the creation bytecode from `offset` on. -/
 theorem creationObjects_eq {creationName runtimeName : String} {creation runtime : ByteArray}
     {creationWord runtimeWord : UInt256} {size offset runtimeSize : Nat}
-    (hcreation : nameWord creationName = .ok creationWord)
-    (hruntime : nameWord runtimeName = .ok runtimeWord)
+    (hcreation : nameWord creationName = creationWord)
+    (hruntime : nameWord runtimeName = runtimeWord) (hne : creationWord ≠ runtimeWord)
     (hsize : creation.size = size) (hruntimeSize : runtime.size = runtimeSize)
     (hoffset : offset + runtimeSize = size) (hextract : creation.extract offset size = runtime) :
     creationObjects creationName runtimeName creation runtime
@@ -76,7 +76,7 @@ theorem creationObjects_eq {creationName runtimeName : String} {creation runtime
   have hle : runtimeSize ≤ size := by omega
   unfold creationObjects
   simp only [hsize, hruntimeSize, hsub, hextract, hle, decide_true, beq_self_eq_true, hcreation,
-    hruntime]
+    hruntime, hne]
   rfl
 
 /-- `solcObjects` from its parts, each of which the kernel can check on its own: evaluating
