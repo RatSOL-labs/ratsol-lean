@@ -17,7 +17,7 @@ require smt from git "https://github.com/ufmg-smite/lean-smt" @ "412049cbdcb2c2c
 -- + port to Lean and Mathlib v4.37.1 + a block stops at break, continue and leave + a switch without
 -- default gets an empty default + more builtins in the Yul notation + revert keeps its revert data
 -- + Yul codesize, codecopy, datasize, dataoffset and datacopy read the code's bytes and data objects.
-require evmyul from git "https://github.com/RatSOL-labs/EVMYulLean" @ "ratsol-v0.6"
+require evmyul from git "https://github.com/RatSOL-labs/EVMYulLean" @ "e888a5a3c3ad171292961719590821fcd01251c4"
 
 @[default_target]
 lean_lib Ratsol
