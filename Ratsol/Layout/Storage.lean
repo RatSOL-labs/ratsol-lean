@@ -32,6 +32,14 @@ structure Decl where
   type : SolType
   deriving DecidableEq, Repr
 
+/-- An immutable's declaration. It has no place in storage: its value is a part of the runtime code. -/
+structure Immutable where
+  name : String
+  type : SolType
+  /-- The number of its declaration in `solc`'s AST, by which the Yul names it. -/
+  id : Nat
+  deriving DecidableEq, Repr
+
 /-- A state variable and its place in storage: its slot, and the byte offset within the slot's word
 where it starts. -/
 structure Placed where

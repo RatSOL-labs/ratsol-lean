@@ -11,7 +11,8 @@ import Ratsol.Math.Signed
 `Formula` (a proposition), in which every name has been replaced by what it denotes: a parameter, a
 bound variable, or a place in storage given by the storage layout. This module gives their meaning:
 `Term.eval` is an integer and `Formula.holds` a proposition, about one call (`Env`): the storage
-before and after it, the caller, `msg.value`, the arguments and the return values.
+before and after it, the caller, `msg.value`, the arguments and the return values, the contract's
+address and the values of its immutables.
 
 Numbers are mathematical integers (`Int`): `+`, `-` and `*` never wrap around, and a negative result
 is just negative. `/` rounds toward zero and `%` has the sign of the dividend, as in Solidity, except
@@ -26,6 +27,11 @@ Storage is read as the semantics stores it: the word in slot `k` is `σ.find? k`
 absent (`slotWord`). A state variable that fills its slot is that word; a packed one is its bytes of
 the word (`Ratsol.Layout.Field.get`); `m[k]` is the word at `mappingSlot p k`, and `m[a][b]` the word
 at `mappingSlot (mappingSlot p a) b`.
+
+An immutable is read from the word its name has in the contract's code, which the constructor sets once
+(`Env.immutables`). `solc` keeps a value there as on the stack: an `address`, `uintN` or `intN` in the
+low bits of the word, a `bytesN` in the high ones. The specification reads the bits of the type and
+ignores the others, as the code does, so it says the same thing whatever they are.
 
 Two formulas are not written in a specification: `apart` and `distinct`, what a theorem assumes of
 keccak256 for the entries `m[a][b]` it names (`Ratsol.Layout.NestedMapping`). `Ratsol.Spec.Resolve`
@@ -77,6 +83,12 @@ inductive Term where
   | sum (old : Bool) (slot : Nat)
   /-- The `i`-th ghost variable, before the call. -/
   | ghost (i : Nat)
+  /-- `address(this)`. -/
+  | self
+  /-- The immutable named by the word `name`, whose value fills its word. -/
+  | immutable (name : Nat)
+  /-- An immutable in the bytes `f` of its word; `f.slot` is the word that names it. -/
+  | immutableField (f : Field)
   /-- The integer that `t`, a number of `bits` bits, stands for in two's complement. -/
   | signed (bits : Nat) (t : Term)
   | add (a b : Term)
@@ -130,6 +142,10 @@ structure Env where
   results : List Nat
   /-- The values of the ghost variables before the call, in the order they are declared. -/
   ghosts : List Int
+  /-- The contract's address. -/
+  self : AccountAddress
+  /-- The values of the contract's immutables, by name. -/
+  immutables : Storage
 
 /-- The storage a state read uses. -/
 def Env.storage (env : Env) : Bool → Storage
@@ -151,6 +167,9 @@ noncomputable def Term.eval (env : Env) : Term → Int
       (mappingSlot (mappingSlot (.ofNat p) (.ofNat (a.eval env).toNat)) (.ofNat (b.eval env).toNat))
   | .sum old p => Ratsol.Ghost.mappingSum (slotWord (env.storage old)) p
   | .ghost i => env.ghosts.getD i 0
+  | .self => env.self.val
+  | .immutable n => slotWord env.immutables (.ofNat n)
+  | .immutableField f => f.get (slotWord env.immutables (.ofNat f.slot))
   | .signed bits t => Ratsol.Math.signedValue bits (t.eval env).toNat
   | .add a b => a.eval env + b.eval env
   | .sub a b => a.eval env - b.eval env

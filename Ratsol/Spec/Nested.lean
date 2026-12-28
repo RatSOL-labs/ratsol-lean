@@ -29,7 +29,7 @@ structure NestedEntry where
 
 /-- The terms that can be a key of `m[a][b]`. -/
 def Term.isNestedKey : Term → Bool
-  | .sender | .param _ | .bound _ | .field _ _ => true
+  | .sender | .param _ | .bound _ | .field _ _ | .self | .immutableField _ => true
   | _ => false
 
 /-- Whether a key is the variable of a `forall`. -/
@@ -44,9 +44,10 @@ def Term.keyBefore : Term → Term
 
 /-- Whether two keys are written alike. -/
 def Term.sameKey : Term → Term → Bool
-  | .sender, .sender => true
+  | .sender, .sender | .self, .self => true
   | .param i, .param j | .bound i, .bound j => i == j
   | .field o f, .field o' f' => o == o' && decide (f = f')
+  | .immutableField f, .immutableField f' => decide (f = f')
   | _, _ => false
 
 namespace NestedEntry
