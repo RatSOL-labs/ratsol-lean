@@ -33,6 +33,14 @@ def err (text : String) : String :=
   | .ok _ => "ok"
   | .error e => e
 
+-- Two private variables of the same name, of a contract and of its base contract: the name says neither,
+-- and the other variables can still be read.
+example : (checkText ⟨"C", [⟨"x", .bool⟩, ⟨"y", .uint 256⟩, ⟨"x", .uint 256⟩], [("f()", 1)]⟩
+    "spec C { function f() { ensures x == 0; } }").toOption.isNone = true := rfl
+example : (checkText ⟨"C", [⟨"x", .bool⟩, ⟨"y", .uint 256⟩, ⟨"x", .uint 256⟩], [("f()", 1)]⟩
+    "spec C { function f() { ensures y == 0; } }").map (·.functions.map (·.ensures)) =
+      .ok [.eq (.word false 1) (.lit 0)] := rfl
+
 -- A mapping entry, after and before the call (`old`), and a parameter.
 example : ensuresOf "balances[msg.sender] == old(balances[msg.sender]) - x" =
     .ok (.eq (.entry false 2 .sender) (.sub (.entry true 2 .sender) (.param 0))) := rfl

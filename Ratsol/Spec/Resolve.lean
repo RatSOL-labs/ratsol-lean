@@ -201,11 +201,20 @@ def Scope.declares (s : Scope) (x : String) : Bool :=
   (lookup x s.bound).isSome || (lookup x s.params).isSome || (findPlaced? s.vars x).isSome ||
     s.ghosts.contains x
 
+/-- The state variable `x`, if there is one. A contract and its base contracts may each have a private
+    variable of the same name, and the name alone does not say which one is meant. -/
+def Scope.variable (s : Scope) (x : String) : Except String (Option Placed) :=
+  match s.vars.filter (·.name == x) with
+  | [] => .ok none
+  | [p] => .ok (some p)
+  | _ => .error s!"'{x}' is the name of several state variables, of the contract and of the contracts \
+      it inherits from"
+
 /-- The mapping state variable `x`, for `m[k]` and `sum(m)`. -/
 def Scope.mapping (s : Scope) (x : String) : Except String Placed :=
   if (lookup x s.bound).isSome || (lookup x s.params).isSome || s.ghosts.contains x then
     .error s!"'{x}' is not a mapping"
-  else match findPlaced? s.vars x with
+  else do match ← s.variable x with
     | some p =>
       match p.type with
       | .mapping .address (.uint 256) => .ok p
@@ -219,7 +228,7 @@ def Scope.mapping (s : Scope) (x : String) : Except String Placed :=
 def Scope.nestedMapping (s : Scope) (x : String) : Except String Placed :=
   if (lookup x s.bound).isSome || (lookup x s.params).isSome || s.ghosts.contains x then
     .error s!"'{x}' is not a mapping"
-  else match findPlaced? s.vars x with
+  else do match ← s.variable x with
     | some p =>
       match p.type with
       | .mapping .address (.mapping .address (.uint 256)) =>
@@ -272,8 +281,8 @@ def resolve (s : Scope) : Expr → Except String Typed
     | none =>
       match lookup x s.params with
       | some (i, t) => .ok (typed t (.param i))
-      | none =>
-        match findPlaced? s.vars x with
+      | none => do
+        match ← s.variable x with
         | some p => stateVar s.old p
         | none =>
           match indexOf? x s.ghosts with
