@@ -192,6 +192,26 @@ def memberRef (type : String) (id : Nat) : Json :=
     definition "C" "contract" [f 2 [memberRef "t_type$_t_contract$_A_$1000_$" 1] "public"] ["A"]]).map
       (·.found.render) == ["a `for` loop (a.sol:1)"]
 
+-- the constructor, `receive` and `fallback` have no name, and none of them overrides another
+#guard
+  let unnamed (id : Nat) (kind : String) :=
+    ((function id [loop id] "external").setObjVal! "name" "").setObjVal! "kind" kind
+  (found [definition "C" "contract" [unnamed 1 "constructor", unnamed 2 "receive",
+    unnamed 3 "fallback"]]).map (fun c => (c.found.place, c.creation, c.runtime))
+  == [(" (a.sol:1)", true, false), (" (a.sol:2)", false, true), (" (a.sol:3)", false, true)]
+-- `receive` overrides that of a base contract
+#guard
+  let receive (id : Nat) :=
+    ((function id [loop id] "external").setObjVal! "name" "").setObjVal! "kind" "receive"
+  (found [definition "B" "contract" [receive 1], definition "C" "contract" [receive 2] ["B"]]).map
+    (·.found.render) == ["a `for` loop (a.sol:2)"]
+-- the creation code computes what a contract gives the constructor of a base contract
+#guard
+  let base := json% {nodeType: "InheritanceSpecifier", arguments: [$(ref 2)]}
+  (found [definition "B" "contract" [], (definition "C" "contract" [function 2 [loop 2]] ["B"]).setObjVal!
+    "baseContracts" (Json.arr #[base])]).map (fun c => (c.found.place, c.creation, c.runtime))
+  == [(" (a.sol:2)", true, false)]
+
 -- recursion, direct and through another function; `f4` only calls a recursive function
 #guard names [ref 1] == ["the recursive function `f1` (a.sol:1)"]
 #guard (found [definition "C" "contract" [function 4 [ref 2] "external", function 2 [ref 3],

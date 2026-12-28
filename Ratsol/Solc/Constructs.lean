@@ -175,14 +175,15 @@ partial def inNode (j : Json) : List (Json × String × List String) :=
     its id. -/
 abbrev Dispatch := List (Nat × List Json)
 
-/-- What a function or modifier has in common with those it overrides: its kind, its name and its
-    parameters' types, without their data location, which an override may change. -/
-def overrideKey (n : Json) : Option String × Option String × List String :=
+/-- What a function or modifier has in common with those it overrides: what it is, its name and its
+    parameters' types, without their data location, which an override may change. The constructor,
+    `receive` and `fallback` all have the name `""`, so only `kind` tells them apart. -/
+def overrideKey (n : Json) : Option String × Option String × Option String × List String :=
   let params := ((n.getObjVal? "parameters").toOption.map (arr · "parameters")).getD []
   let type (p : Json) : String :=
     let t := ((p.getObjVal? "typeDescriptions").toOption.bind (str? · "typeString")).getD ""
     ((t.splitOn " memory").head!.splitOn " calldata").head!
-  (str? n "nodeType", str? n "name", params.map type)
+  (str? n "nodeType", str? n "kind", str? n "name", params.map type)
 
 /-- The `Dispatch` of a contract with the given lineage. Private functions neither override nor are
     overridden. -/
@@ -227,8 +228,8 @@ def isConstant (n : Json) : Bool :=
   str? n "nodeType" == some "VariableDeclaration" && str? n "mutability" == some "constant"
 
 /-- The functions, modifiers and constants that the code of a contract with the lineage `chain` may
-    use, by id: those of the contract and of those it inherits from, of libraries, and outside contracts. The contract's other variables are not
-    here: their initial values run in the creation code, whoever refers to them. -/
+    use, by id: those of the contract and of those it inherits from, of libraries, and outside
+    contracts. The contract's other variables are not here: their initial values run in the creation code, whoever refers to them. -/
 def definitions (out : Json) (chain : List Json) : List (Nat × Json) :=
   let sources := match out.getObjVal? "sources" with
     | .ok (.obj members) => members.toList
@@ -286,14 +287,16 @@ def constructs (out : Json) (source name : String) (sources : Sources := []) : L
   let members := chain.flatMap fun c => (arr c "nodes").filter fun n =>
     str? n "kind" == some "constructor" || (nat? n "id").all fun i => overriding d n i == i
   let defs := definitions out chain
-  let part (starts : Json → Bool) (creation : Bool) : List ((Nat × Nat) × Construct) :=
-    (reachedFrom d defs (members.filter starts)).map fun (j, name, yul) =>
+  -- `contract C is B(f())`: the creation code computes the arguments of `B`'s constructor
+  let baseArguments := chain.flatMap fun c => (arr c "baseContracts").flatMap (arr · "arguments")
+  let part (roots : List Json) (creation : Bool) : List ((Nat × Nat) × Construct) :=
+    (reachedFrom d defs roots).map fun (j, name, yul) =>
       let position := ((sources.locate j).map fun l => (l.file.id, l.offset)).getD (0, 0)
       let construct : Construct := ⟨⟨name, sources.at j⟩, yul, creation, !creation⟩
       (position, construct)
   let before (a b : Nat × Nat) : Bool := a.1 < b.1 || (a.1 == b.1 && a.2 ≤ b.2)
-  let sorted := (part startsCreation true ++ part startsRuntime false).mergeSort fun a b =>
-    before a.1 b.1
+  let sorted := (part (members.filter startsCreation ++ baseArguments) true ++
+    part (members.filter startsRuntime) false).mergeSort fun a b => before a.1 b.1
   sorted.foldl (init := []) fun acc (_, c) =>
     if acc.any (·.found == c.found) then
       acc.map fun d => if d.found == c.found then
