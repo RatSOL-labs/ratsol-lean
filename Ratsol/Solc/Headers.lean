@@ -27,13 +27,13 @@ private def getArr (j : Json) (k : String) : Except String (List Json) := do
     `address`: the ABI does not tell them apart. -/
 def returned (ps : List Json) : Except String Returned := do
   let types ← ps.mapM fun p => do getStr (← p.getObjVal? "typeDescriptions") "typeString"
-  match types with
-  | [] => return .nothing
-  | ["address payable"] => return .one .address
-  | [t] => return match SolType.ofElementaryName? t with
-    | some t => .one t
-    | none => .other [t]
-  | ts => return .other ts
+  let type? (t : String) : Option SolType :=
+    if t == "address payable" then some .address else SolType.ofElementaryName? t
+  match types.mapM type? with
+  | none => return .other types
+  | some [] => return .nothing
+  | some [t] => return .one t
+  | some ts => return .several (ts.zip (← ps.mapM (getStr · "name")))
 
 /-- The parameters of the getter of a state variable whose type name is `j`, one for each key of a
     mapping, with the key's name if it has one, and the type of the value it returns. -/

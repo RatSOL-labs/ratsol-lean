@@ -13,9 +13,10 @@ is sent ether, so it does not meet its block until the block is completed.
 
 A parameter keeps its Solidity name unless a specification cannot use it: it has none, it is a
 keyword or has a `$`, or it is the name of a state variable, which Solidity lets a parameter shadow.
-It is then called `arg0`, `arg1`, ... by its position. A specification can describe one return value
-of type `uintN`, `intN`, `bytesN`, `address` or `bool`; for a function that returns anything else, a
-comment gives the types instead.
+It is then called `arg0`, `arg1`, ... by its position. Several return values keep their names in the
+same way, or are called `ret0`, `ret1`, ...; a single one is `result`. A specification can describe
+return values of type `uintN`, `intN`, `bytesN`, `address` or `bool`; for a function that returns
+anything else, a comment gives the types instead.
 -/
 
 namespace Ratsol.Spec
@@ -26,6 +27,8 @@ open Ratsol.Abi
 inductive Returned where
   | nothing
   | one (type : SolType)
+  /-- Two values or more, each with its type and its name, empty if it has none. -/
+  | several (values : List (SolType × String))
   /-- Values a specification cannot describe, with the names Solidity gives their types. -/
   | other (types : List String)
   deriving DecidableEq, Repr
@@ -50,18 +53,26 @@ def usable (x : String) : Bool :=
 def fresh (taken : List String) (x : String) : String :=
   (List.range taken.length).foldl (init := x) fun x _ => if taken.contains x then x ++ "_" else x
 
+/-- The names for declarations called `xs` in Solidity, where the names `taken` are taken: the same, or
+    `other` and the position for one that cannot be used. -/
+def namesFor (other : String) (taken : List String) (xs : List String) : List String :=
+  let kept := xs.filter fun x => usable x && !taken.contains x
+  xs.zipIdx.map fun (x, i) => if kept.contains x then x else fresh (taken ++ kept) s!"{other}{i}"
+
 /-- The names of the parameters, for a contract with the state variables `vars`. -/
-def paramNames (vars : List String) (params : List String) : List String :=
-  let kept := params.filter fun x => usable x && !vars.contains x
-  params.zipIdx.map fun (x, i) => if kept.contains x then x else fresh (vars ++ kept) s!"arg{i}"
+def paramNames (vars : List String) (params : List String) : List String := namesFor "arg" vars params
 
 /-- The block of one function. -/
 def block (vars : List String) (h : Header) : String :=
   let names := paramNames vars (h.params.map (·.2))
-  let params := ", ".intercalate ((h.params.zip names).map fun ((t, _), x) => s!"{t.name} {x}")
+  let declare (ds : List (SolType × String)) (names : List String) : String :=
+    ", ".intercalate ((ds.zip names).map fun ((t, _), x) => s!"{t.name} {x}")
+  let params := declare h.params names
   let (returns, note) := match h.returned with
     | .nothing => ("", "")
     | .one t => (s!" returns ({t.name})", "")
+    | .several rs =>
+      (s!" returns ({declare rs (namesFor "ret" (vars ++ names) (rs.map Prod.snd))})", "")
     | .other types => ("", s!"    // Returns ({", ".intercalate types}), which a specification \
         cannot describe yet.\n")
   s!"  function {h.name}({params}){returns} \{\n{note}    // TODO: reverts_if ...;\n    \

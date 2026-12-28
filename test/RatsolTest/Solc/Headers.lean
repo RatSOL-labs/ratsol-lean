@@ -96,7 +96,10 @@ def returnParameter (t : String) : Json := json% {typeDescriptions: {typeString:
 #guard (Headers.returned [returnParameter "address payable"]).toOption == some (.one .address)
 #guard (Headers.returned [returnParameter "string memory"]).toOption ==
   some (.other ["string memory"])
-#guard (Headers.returned [returnParameter "uint256", returnParameter "bool"]).toOption ==
-  some (.other ["uint256", "bool"])
+#guard (Headers.returned [returnParameter "uint256", returnParameter "string memory"]).toOption ==
+  some (.other ["uint256", "string memory"])
+#guard (Headers.returned [(returnParameter "uint256").setObjVal! "name" "a",
+    (returnParameter "address payable").setObjVal! "name" ""]).toOption ==
+  some (.several [(.uint 256, "a"), (.address, "")])
 
 end RatsolTest.Solc.Headers

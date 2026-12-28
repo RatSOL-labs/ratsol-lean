@@ -56,14 +56,25 @@ def error? (hs : List Header) (source := "a.sol") : Option String :=
 #guard Skeleton.paramNames ["arg0", "arg0_"] ["", "arg2", ""] == ["arg0__", "arg2", "arg2_"]
 
 -- return values a specification cannot describe become a comment
-#guard Skeleton.block [] ⟨"f", [], .other ["uint256", "bool"]⟩ ==
+#guard Skeleton.block [] ⟨"f", [], .other ["uint256", "string memory"]⟩ ==
 "  function f() {
-    // Returns (uint256, bool), which a specification cannot describe yet.
+    // Returns (uint256, string memory), which a specification cannot describe yet.
     // TODO: reverts_if ...;
     // TODO: ensures ...;
   }
 "
-#guard error? [⟨"f", [], .other ["uint256", "bool"]⟩] == none
+#guard error? [⟨"f", [], .other ["uint256", "string memory"]⟩] == none
+
+-- several return values keep the names a specification can use, and get names otherwise
+#guard Skeleton.block ["total"] ⟨"f", [(.bool, "x")],
+    .several [(.uint 256, "a"), (.bool, ""), (.address, "total"), (.uint 8, "x")]⟩ ==
+"  function f(bool x) returns (uint256 a, bool ret1, address ret2, uint8 ret3) {
+    // TODO: reverts_if ...;
+    // TODO: ensures ...;
+  }
+"
+#guard error? [⟨"f", [(.bool, "x")],
+  .several [(.uint 256, "a"), (.bool, ""), (.address, "total"), (.uint 8, "x")]⟩] == none
 
 -- a function a specification cannot name
 #guard (error? [⟨"$f", [], .nothing⟩]).isSome
