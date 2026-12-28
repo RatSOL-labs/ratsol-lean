@@ -302,6 +302,11 @@
             }
           }
         },
+        "calldata": {
+          "description": "The calldata of a call that runs receive or fallback, in hexadecimal with 0x; null for a function, whose calldata is its selector and args. Added later: absent in a result written before.",
+          "type": ["string", "null"],
+          "pattern": "^0x([0-9a-f]{2})*$"
+        },
         "storage": {
           "description": "The words of the contract's storage before the call, by slot or by mapping entry; every other slot holds 0.",
           "type": "array",
