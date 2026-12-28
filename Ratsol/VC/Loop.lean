@@ -299,7 +299,14 @@ inductive HypUse where
   | asIs
   /-- As `eq_true h`, which rewrites only the proposition itself, to `True`. -/
   | itself
+  /-- As `h.symm`: an equation from right to left. -/
+  | reversed
   deriving BEq, Repr
+
+/-- Is `e` a number written out, or the word of one? -/
+def isLiteral (e : Expr) : Bool :=
+  let e := if e.isAppOfArity ``EvmYul.UInt256.ofNat 1 then e.appArg! else e
+  e.isRawNatLit || e.nat?.isSome || e.int?.isSome
 
 /-- The propositions of the local context to rewrite with, by name (a hypothesis shadowed by a later
     one of the same name is not used), and how.
@@ -309,7 +316,11 @@ inductive HypUse where
     implication, such as the condition of a checked signed sum: `simp` would use it to rewrite its
     conclusion, not itself, and the branch it decides would stay undecided. So does a conjunction with
     an equation in both directions, such as `a = b ∧ b = a`, which says that the entries `m[a][b]` and
-    `m[b][a]` are the same: its parts would rewrite each other for ever. -/
+    `m[b][a]` are the same: its parts would rewrite each other for ever.
+
+    An equation with a literal on the left only, such as the `0 = w % 256` of a `switch` on a stored
+    `bool`, is used from right to left: from left to right it would replace every `0` of the goal, slot
+    numbers included, by `w % 256`. -/
 def simpHyps : MetaM (Array (Expr × HypUse)) := do
   let mut out := #[]
   for d in ← getLCtx do
@@ -317,7 +328,10 @@ def simpHyps : MetaM (Array (Expr × HypUse)) := do
     unless ← isProp d.type do continue
     let ty ← instantiateMVars d.type
     let use : HypUse := match ty.eq? with
-      | some (_, l, r) => if (r.find? (· == l)).isSome then .itself else .asIs
+      | some (_, l, r) =>
+        if isLiteral l && !isLiteral r then .reversed
+        else if (r.find? (· == l)).isSome then .itself
+        else .asIs
       | none => if ty.isArrow || bothWays (conjEqs ty) then .itself else .asIs
     out := out.push (d.toExpr, use)
   return out
@@ -331,6 +345,7 @@ def runVcSimp : TacticM Unit := withMainContext do
     let t : Term ← match use with
       | .asIs => pure h
       | .itself => `(eq_true $h)
+      | .reversed => `(Eq.symm $h)
     args := args.push (← `(Lean.Parser.Tactic.simpLemma| $t:term)).raw
   args := args ++ (← mappingArgs).map (·.raw)
   let sep : Syntax.TSepArray [``Lean.Parser.Tactic.simpStar, ``Lean.Parser.Tactic.simpErase,

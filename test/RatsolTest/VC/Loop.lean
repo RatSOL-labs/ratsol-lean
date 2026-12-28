@@ -295,4 +295,19 @@ example (a b c : Nat) (_h : a = b ∧ b = a) (_h' : a = b ∧ b = c) : True := b
     unless uses == #[.itself, .asIs] do throwError "{repr uses}"
   trivial
 
+-- an equation with a literal on the left only is used from right to left, on numbers, words and
+-- integers, and one between two literals or with the literal on the right as it is
+set_option linter.unusedTactic false in
+open Lean Elab Tactic in
+example (c : Nat) (i : Int) (w : EvmYul.UInt256) (_h₁ : 0 = c % 256) (_h₂ : .ofNat 0 = w)
+    (_h₃ : -1 = i) (_h₄ : c % 256 = 0) (_h₅ : 0 = 1) : True := by
+  run_tac withMainContext do
+    let uses := (← Ratsol.VC.simpHyps).map (·.2)
+    unless uses == #[.reversed, .reversed, .reversed, .asIs, .asIs] do throwError "{repr uses}"
+  trivial
+
+-- such an equation replaces the term, not the literals of the goal
+example (c : Nat) (P : Nat → Nat → Prop) (_h : 0 = c % 256) (_h0 : P 0 0) : P 0 (c % 256) := by
+  run_tac Ratsol.VC.runVcSimp
+
 end RatsolTest.VC
