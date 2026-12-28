@@ -67,8 +67,10 @@ def ternary : EvmYul.Yul.Ast.YulContract := yul_runtime% "object \"T\" {
 }"
 
 def iface : Interface :=
-  ⟨"T", [⟨"tag", .uint 32⟩, ⟨"b", .fixedBytes 1⟩, ⟨"total", .uint 256⟩, ⟨"flag", .bool⟩],
-    [("pick(bool,uint32)", 0x01020304), ("choose(uint32,uint32)", 0x05060708)], []⟩
+  { contract := "T"
+    vars := [⟨"tag", .uint 32⟩, ⟨"b", .fixedBytes 1⟩, ⟨"total", .uint 256⟩, ⟨"flag", .bool⟩]
+    selectors := [("pick(bool,uint32)", 0x01020304), ("choose(uint32,uint32)", 0x05060708)]
+    unselected := [] }
 
 theorem ternary_meets : Meets iface ternary "spec T {
     function pick(bool c, uint32 x) {

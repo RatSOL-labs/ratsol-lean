@@ -72,13 +72,13 @@ def describe : Verdict → String
     `selectors`. -/
 def checked (name : String) (e : Ratsol.Solc.Expected) : IO Checked := do
   let text ← IO.FS.readFile s!"test/RatsolTest/{name}/{name}.spec"
-  match checkText ⟨name, e.vars, e.selectors, []⟩ text with
+  match checkText { contract := name, vars := e.vars, selectors := e.selectors, unselected := [] } text with
   | .ok c => return c
   | .error msg => throw (IO.userError s!"{name}.spec: {msg}")
 
 /-- The specification `text` of contract `name`, checked against `vars` and `selectors`. -/
 def checkedText (name text : String) (e : Ratsol.Solc.Expected) : IO Checked :=
-  match checkText ⟨name, e.vars, e.selectors, []⟩ text with
+  match checkText { contract := name, vars := e.vars, selectors := e.selectors, unselected := [] } text with
   | .ok c => return c
   | .error msg => throw (IO.userError s!"{name}: {msg}")
 

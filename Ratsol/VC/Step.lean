@@ -2,6 +2,7 @@ import Ratsol.Yul.Exec
 import Ratsol.Spec.Lemmas
 import Ratsol.VC.Bitwise
 import Ratsol.VC.Event
+import Ratsol.VC.Immutable
 import Ratsol.VC.Memory
 import Ratsol.VC.MulDiv
 import Ratsol.VC.Sqrt
@@ -33,7 +34,7 @@ at the free memory pointer read back with `mload(64)`, into the word itself (`re
 signed comparisons and sign extensions into the terms a specification has for
 them (`Ratsol.VC.Signed`), and the data of `solc`'s `Panic` and `Error` reverts into bytes
 (`Ratsol.VC.Revert`). An event (`log0` to `log4`) appends to a log that nothing reads
-(`Ratsol.VC.Event`). A `switch` on a variable is one `if` per case (`Ratsol.VC.Switch`). A
+(`Ratsol.VC.Event`). An immutable is a word that only creation code sets (`Ratsol.VC.Immutable`). A `switch` on a variable is one `if` per case (`Ratsol.VC.Switch`). A
 call of a proved `mulDiv` or `sqrt` becomes its result (`mulDivCall`, `sqrtCall`,
 `Ratsol.VC.Library`), and the words that OpenZeppelin's `log2` computes become the logarithm
 (`Ratsol.VC.Log2`). Its discharger, `vc_simp_disch`, also tries `vc_omega` with the context, so a
@@ -308,7 +309,8 @@ macro_rules
         [$extra,*, ↓Ratsol.VC.stopIte, ↓Ratsol.VC.pushMatch, ↓Ratsol.VC.matchEqn,
         ↓Ratsol.VC.exec_switch_var, Ratsol.VC.execCases_nil, ↓Ratsol.VC.execCases_cons,
         ↓Ratsol.VC.mulDivCall, ↓Ratsol.VC.sqrtCall, ↓Ratsol.VC.sstore_eq, ↓Ratsol.VC.keepRefund,
-        ↓Ratsol.VC.sload_eq, Ratsol.VC.logOp_eq, ↓Ratsol.VC.keepLog,
+        ↓Ratsol.VC.sload_eq, Ratsol.VC.loadImmutableOp_apply, Ratsol.VC.setImmutableOp_apply,
+        Ratsol.Spec.slotWord_insert, Ratsol.Yul.AccountAddress.compare_self, Ratsol.VC.logOp_eq, ↓Ratsol.VC.keepLog,
         Ratsol.Yul.mstore_memory_eq, Ratsol.Yul.keccak256_fst, Ratsol.Yul.keccak256_memory,
         Ratsol.Yul.write_empty_64, Ratsol.Yul.write_words_0, Ratsol.Yul.write_words_32,
         Ratsol.Yul.read_words_64, Ratsol.Yul.write_words_append_0,

@@ -5,10 +5,10 @@ import Ratsol.Yul.Lower
 # Yul that `ratsol verify` refuses
 
 The calls and deployments that theorems and replays are about (`Ratsol.Yul.txStateWith`,
-`Ratsol.Yul.deployStateWith`) run in a state that holds one account, at a fixed address, with
+`Ratsol.Yul.deployStateWith`) run in a state that holds one account, with
 balance 0, and a default block and transaction: the timestamp is 0, for example. A verdict on code
 that reads any of these would be about those values only: a correct contract could be `DISPROVED`
-because the replay runs before its start time, or at an address no deployment has.
+because the replay runs before its start time.
 Calls to other contracts, `create` and `selfdestruct` act on accounts the state does not have.
 
 `checkCode` finds these builtins in the runtime and the creation code, and `prepare` refuses a
@@ -24,7 +24,9 @@ call it, and a loop only `solc` wrote, such as the one for `**`, may be on a pat
 need. In creation code they matter only if there is a theorem about the deployment, for a
 specification with an invariant.
 
-The caller, the value, the calldata and the storage are not here: the theorems hold for all of them.
+The caller, the value, the calldata, the storage, the contract's address and its immutables are not
+here: the theorems hold for all of them (`Ratsol.Verify.prepare` makes them about any address when the
+code reads it).
 -/
 
 namespace Ratsol.Verify
@@ -43,7 +45,7 @@ def unmodelledBuiltins : List (String × Option String) := [
   ("origin", "tx.origin"), ("gasprice", "tx.gasprice"), ("blobhash", none), ("gas", "gasleft()"),
   ("tload", "transient storage"),
   -- accounts
-  ("address", "address(this)"), ("balance", "<address>.balance"),
+  ("balance", "<address>.balance"),
   ("selfbalance", "address(this).balance"), ("extcodesize", "<address>.code.length"),
   ("extcodecopy", "<address>.code"), ("extcodehash", "<address>.codehash"),
   -- calls to other contracts, new contracts, and the end of this one

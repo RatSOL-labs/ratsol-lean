@@ -63,9 +63,11 @@ inductive Expr where
   | sender
   /-- `msg.value`. -/
   | value
+  /-- `address(this)`. -/
+  | self
   /-- `result`: the function's return value. -/
   | result
-  /-- A parameter, a bound variable or a state variable. -/
+  /-- A parameter, a bound variable, a state variable or an immutable. -/
   | name (x : String)
   /-- `m[k]`. -/
   | index (m k : Expr)

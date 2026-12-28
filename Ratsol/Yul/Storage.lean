@@ -33,6 +33,12 @@ instance UInt256.transCmp : Std.TransCmp (compare : UInt256 → UInt256 → Orde
   isLE_trans {a b c} h₁ h₂ := by
     rw [UInt256.compare_eq] at *; exact Std.TransCmp.isLE_trans h₁ h₂
 
+/-- Words that compare as equal are equal. -/
+theorem UInt256.eq_of_compare {a b : UInt256} (h : compare a b = .eq) : a = b := by
+  rw [UInt256.compare_eq] at h
+  cases a; cases b
+  exact congrArg _ (Fin.ext (Nat.compare_eq_eq.1 h))
+
 /-- `compare` on literals, for `simp`. -/
 @[simp] theorem UInt256.compare_ofNat (a b : Nat) :
     compare (UInt256.ofNat a) (UInt256.ofNat b) = compare (a % 2 ^ 256) (b % 2 ^ 256) :=
@@ -45,6 +51,11 @@ instance AccountAddress.transCmp : Std.TransCmp (compare : AccountAddress → Ac
   eq_swap {a b} := by rw [AccountAddress.compare_eq, AccountAddress.compare_eq]; exact Std.OrientedCmp.eq_swap
   isLE_trans {a b c} h₁ h₂ := by
     rw [AccountAddress.compare_eq] at *; exact Std.TransCmp.isLE_trans h₁ h₂
+
+/-- An address compared with itself: the account of a contract whose address is not known. -/
+theorem AccountAddress.compare_self (a : AccountAddress) : compare a a = .eq := by
+  rw [AccountAddress.compare_eq]
+  exact Nat.compare_eq_eq.2 rfl
 
 /-- `sstore` of a non-zero value is an `insert` (a zero value erases the slot). -/
 theorem Account.updateStorage_of_ne {τ} (acc : Account τ) (k v : UInt256) (h : v ≠ UInt256.ofNat 0) :

@@ -47,7 +47,7 @@ def path (dir : Option String) (name : String) : String :=
 /-- The line for one file, and whether it checks. -/
 def checkFile (file name : String) (e : Ratsol.Solc.Expected) : IO (Bool × String) := do
   let text ← IO.FS.readFile file
-  match checkText ⟨name, e.vars, e.selectors, []⟩ text with
+  match checkText { contract := name, vars := e.vars, selectors := e.selectors, unselected := [] } text with
   | .ok c => return (true, s!"OK   {file} {c.contract}: {c.functions.length} functions, sha256 {specHash text}")
   | .error err => return (false, s!"FAIL {file}: {err}")
 

@@ -45,7 +45,11 @@ example (deploy : AccountAddress → UInt256 → List Nat → Outcome)
   intro _ caller value s _ σ hσ
   exact h caller value s σ hσ
 
-def plainIface : Interface := ⟨"C", [⟨"t", .uint 256⟩], [("f()", 7)], []⟩
+def plainIface : Interface :=
+  { contract := "C"
+    vars := [⟨"t", .uint 256⟩]
+    selectors := [("f()", 7)]
+    unselected := [] }
 
 -- without an invariant, any deployment establishes it
 example (deploy : AccountAddress → UInt256 → List Nat → Outcome) :
@@ -85,7 +89,7 @@ example (deploy : AccountAddress → UInt256 → List Nat → Outcome) (t : Stri
   establishes_goal
 
 /--
-error: the goal is not `Establishes interface params deploy text`:
+error: the goal is not `Establishes interface params deploy text self`:
   True
 -/
 #guard_msgs in

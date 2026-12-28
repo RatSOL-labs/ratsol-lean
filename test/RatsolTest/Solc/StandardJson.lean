@@ -111,8 +111,20 @@ def balances : Json := mappingName (typeName "address") (typeName "uint256") "ma
 #guard mentions (error? [var "x" (json% {nodeType: "ArrayTypeName",
   typeDescriptions: {typeString: "uint256[]"}})]) "type `uint256[]` is outside the supported subset"
 
--- Rejected: immutable and transient variables.
-#guard mentions (error? [var "x" (typeName "uint256") (mutability := "immutable")]) "immutable"
+-- An immutable is no variable in storage either, and is kept with the number of its declaration.
+def immutable (name type : String) (id : Nat) (visibility := "public") : Json :=
+  (var name (typeName type) visibility "immutable").setObjVal! "id" id
+
+#guard match declarations ([immutable "cap" "uint128" 7,
+    var "total" (typeName "uint256") (visibility := "private"),
+    immutable "keeper" "address" 11 (visibility := "private")]) with
+  | .ok d => d.vars == [⟨"total", uint 256⟩] &&
+    d.immutables == [⟨"cap", uint 128, 7⟩, ⟨"keeper", address, 11⟩] &&
+    d.functions.map Function.signature == ["cap()"]
+  | .error _ => false
+#guard mentions (error? [immutable "x" "contract IToken" 7]) "state variable `x`: type `contract IToken`"
+
+-- Rejected: transient variables.
 #guard mentions (error? [var "x" (typeName "uint256") (mutability := "transient")]) "transient"
 -- The mutability `solc` 0.8.39 gives a transient variable is `mutable`.
 #guard error? [json% {nodeType: "VariableDeclaration", name: "x", visibility: "private",
@@ -155,6 +167,19 @@ def inherited (c b a i : List Json) : List Json × List Json :=
       d.functions.map Function.signature == ["z()", "f(uint256)", "own()", "f(bool)", "x()", "g()"]
   | .error _ => false
 
+-- The immutables of base contracts count too, each with its own number, the most basic ones first.
+#guard
+  let (a, b) := inherited [immutable "cap" "uint128" 21]
+    [immutable "self" "address" 22 (visibility := "private"), var "y" (typeName "address")]
+    [immutable "self" "address" 23 (visibility := "private"), immutable "fee" "uint24" 24]
+    [function "fee" []]
+  match ofC readDeclarations a b with
+  | .ok d => d.vars == [⟨"y", address⟩] &&
+      d.immutables == [⟨"self", address, 23⟩, ⟨"fee", uint 24, 24⟩, ⟨"self", address, 22⟩,
+        ⟨"cap", uint 128, 21⟩] &&
+      d.functions.map Function.signature == ["cap()", "y()", "fee()"]
+  | .error _ => false
+
 -- What is outside the subset is so in a base contract too.
 #guard
   let (a, b) := inherited [] [] [var "s" (typeName "string")] []
@@ -185,8 +210,6 @@ def errorAt? (members : List Json) : Option String :=
   == some "state variable `x`: type `string` is outside the supported subset (a.sol:3)"
 #guard errorAt? [var "m" (mappingName (typeName "address") (onLine 4 (typeName "string")) "")]
   == some "state variable `m`: type `string` is outside the supported subset (a.sol:4)"
-#guard errorAt? [onLine 5 (var "x" (typeName "uint256") (mutability := "immutable"))]
-  == some "state variable `x`: immutable state variables are outside the supported subset (a.sol:5)"
 #guard errorAt? [(onLine 5 (var "x" (typeName "uint256"))).setObjVal! "storageLocation" "transient"]
   == some "state variable `x`: transient state variables are outside the supported subset (a.sol:5)"
 #guard errorAt? [function "f" [typeName "bool", onLine 6 (typeName "bytes")]]

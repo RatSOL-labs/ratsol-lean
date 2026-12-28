@@ -95,6 +95,9 @@ def Term.value? (slots : Nat) (candidates : List Nat) (env : Env) : Term → Opt
     | _, _ => none
   | .sum old p => (sumOver? slots candidates (env.storage old) p).map Int.ofNat
   | .ghost i => some (env.ghosts.getD i 0)
+  | .self => some env.self.val
+  | .immutable n => some (slotWord env.immutables (.ofNat n))
+  | .immutableField f => some (f.get (slotWord env.immutables (.ofNat f.slot)))
   | .signed bits t => match t.value? slots candidates env with
     | some v => some (Ratsol.Math.signedValue bits v.toNat)
     | none => none
@@ -174,7 +177,8 @@ theorem Term.value?_sound (slots : Nat) (cs : List Nat) (hinj : MappingSlotsInje
     (hnested : NestedSlotsApart slots cs) :
     (t : Term) → ∀ (env : Env) (v : Int), t.value? slots cs env = some v → t.eval env = v
   | .lit _, _, _, h | .sender, _, _, h | .value, _, _, h | .param _, _, _, h | .bound _, _, _, h
-  | .result _, _, _, h | .word _ _, _, _, h | .field _ _, _, _, h | .ghost _, _, _, h => by
+  | .result _, _, _, h | .word _ _, _, _, h | .field _ _, _, _, h | .ghost _, _, _, h
+  | .self, _, _, h | .immutable _, _, _, h | .immutableField _, _, _, h => by
     simp only [Term.value?, Option.some.injEq] at h
     rw [← h]
     rfl

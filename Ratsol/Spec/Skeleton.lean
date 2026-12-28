@@ -12,8 +12,8 @@ much: a function without `reverts_if` never reverts. A function that is not paya
 is sent ether, so it does not meet its block until the block is completed.
 
 A parameter keeps its Solidity name unless a specification cannot use it: it has none, it is a
-keyword or has a `$`, or it is the name of a state variable, which Solidity lets a parameter shadow.
-It is then called `arg0`, `arg1`, ... by its position. Several return values keep their names in the
+keyword or has a `$`, or it is the name of a state variable or an immutable, which Solidity
+lets a parameter shadow. It is then called `arg0`, `arg1`, ... by its position. Several return values keep their names in the
 same way, or are called `ret0`, `ret1`, ...; a single one is `result`. A specification can describe
 return values of type `uintN`, `intN`, `bytesN`, `address` or `bool`; for a function that returns
 anything else, a comment gives the types instead.
@@ -87,8 +87,8 @@ def oneLine (s : String) : String := s.map fun c => if c.toNat < 32 then '?' els
 
 end Skeleton
 
-/-- The skeleton for `contract` in the source unit `source`, with the state variables `vars` and the
-functions `functions`, and `receive` and `fallback` if they are in `unselected`. -/
+/-- The skeleton for `contract` in the source unit `source`, with the state variables and immutables `vars`
+and the functions `functions`, and `receive` and `fallback` if they are in `unselected`. -/
 def skeleton (source contract : String) (vars : List String) (functions : List Header)
     (unselected : List Syntax.Unselected := []) : String :=
   let blocks := functions.map (Skeleton.block vars) ++ unselected.map Skeleton.unselectedBlock

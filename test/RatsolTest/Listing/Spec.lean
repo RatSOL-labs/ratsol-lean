@@ -26,7 +26,11 @@ def listingSpec : String := include_str "Listing.spec"
 
 /-- What the specification is checked against: Listing's name, state variables and selectors, which
 `lake exe crossCheck` compares with `solc`'s output. -/
-def interface : Interface := ⟨"Listing", handWritten.vars, handWritten.selectors, []⟩
+def interface : Interface :=
+  { contract := "Listing"
+    vars := handWritten.vars
+    selectors := handWritten.selectors
+    unselected := [] }
 
 abbrev sellerIn (σ : Storage) : Nat := (⟨0, 0, 20⟩ : Field).get (slotWord σ (.ofNat 0))
 abbrev priceIn (σ : Storage) : Nat := (⟨0, 20, 12⟩ : Field).get (slotWord σ (.ofNat 0))

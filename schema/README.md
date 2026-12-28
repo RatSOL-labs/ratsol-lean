@@ -98,11 +98,15 @@ A counterexample gives:
 - `witnesses`: the other values a `forall` over a large type was tried on, as decimal strings (for `intN`, the number its `N` bits write);
 - `revertData`: the revert data, if the call reverted (`0x` after `invalid`);
 - `ghosts`: the ghost variables' values before the call, by `name`, as decimal strings (empty for a specification without ghost variables). A sum over a mapping in an invariant is the sum of the entries in `storage`: entries the solver did not read but the sum needs are added for addresses the call does not use.
+- `address`: the contract's address, only if its code or the specification reads `address(this)`;
+- `immutables`: the values of the contract's immutables, each with its name, type and value as in `args`, only for a contract that has any.
+
+The last two were added to version 1 later, and are in no release yet.
 
 A `forall` over a large type, such as every address, is checked on the values the call mentions (its caller, its arguments, the keys of its storage, including those whose word is 0) and on the witnesses the solver gives; `witnesses` lists those the rest of the counterexample does not show: a call on which it fails for one of them is a counterexample, and a call on which it cannot be decided is none.
 
 ### `trusted`
 
-`trusted` lists what a `PROVED` result relies on without proof: the specification itself, the pinned semantics, the parser and the translation of specifications, the ABI and storage layout rules, `ratsol-core` itself, the Lean kernel, the keccak256 hypothesis, the absence of gas, `solc`'s translation of Yul into bytecode, and that the Yul and the bytecode come from one `solc` run. [`docs/TRUSTED-BASE.md`](../docs/TRUSTED-BASE.md) explains each of them, how it is checked, and what the theorem does not cover. With a `deployment`, it also lists what that theorem adds: `ratsol-core`'s reading of the bytecode and the constructor's parameters, its own keccak256 hypothesis and axioms, and that the creation code returns the runtime bytecode.
+`trusted` lists what a `PROVED` result relies on without proof: the specification itself, the pinned semantics, the parser and the translation of specifications, the ABI and storage layout rules, `ratsol-core` itself, the Lean kernel, the keccak256 hypothesis, the absence of gas, `solc`'s translation of Yul into bytecode, and that the Yul and the bytecode come from one `solc` run. [`docs/TRUSTED-BASE.md`](../docs/TRUSTED-BASE.md) explains each of them, how it is checked, and what the theorem does not cover. With a `deployment`, it also lists what that theorem adds: `ratsol-core`'s reading of the bytecode and the constructor's parameters, its own keccak256 hypothesis and axioms, and that the creation code returns the runtime bytecode, with the immutables' values in it.
 
 For a `DISPROVED` result it lists what the counterexample relies on instead: the same, except that the Lean kernel checks no theorem about the contract (it checked `Ratsol.Replay.replay_violated` when ratsol-lean was built), and `ratsol-core` is trusted to compute the replay, keccak256 included, as Lean defines it. The solver is not trusted.

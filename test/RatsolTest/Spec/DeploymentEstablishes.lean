@@ -24,7 +24,9 @@ namespace RatsolTest.Spec.DeploymentEstablishes
 
 open EvmYul EvmYul.Yul Ratsol.Yul Ratsol.Spec
 
-def iface : Interface := ⟨"C", [⟨"t", .uint 256⟩], [("f()", 7)], []⟩
+def iface : Interface :=
+  { contract := "C", vars := [⟨"t", .uint 256⟩],
+    selectors := [("f()", 7)], unselected := [] }
 
 def text : String := "spec C { invariant t == 5; function f() { } }"
 
@@ -212,7 +214,7 @@ theorem storesFour_fails : ¬ DeploymentEstablishes iface [] storesFour creation
 theorem wrongRuntime_fails :
     ¬ DeploymentEstablishes iface [] storesFive creation ⟨#[1]⟩ text :=
   not_deploymentEstablishes_of_error
-    (e := "the runtime bytecode is not at the end of the creation bytecode") (by kernel_rfl)
+    (e := "the runtime bytecode is not at the end of the creation bytecode") fun _ => by kernel_rfl
 
 #assert_proved wrongRuntime_fails
 

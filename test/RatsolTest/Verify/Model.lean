@@ -31,7 +31,7 @@ open Ratsol.Verify Ratsol.VC.Smt
 #guard (answer "sat\n(v0 0)").toOption.isNone
 
 /-- The query of OwnerBuggy's open goal (without its script). -/
-def ownerQuery : Query := Query.mk "" "v0" "v1" [some "v2"] [(.slot 0, "v3")] [] [] [] none none
+def ownerQuery : Query := Query.mk "" "v0" "v1" [some "v2"] [(.slot 0, "v3")] [] [] [] none none none []
 
 -- the model cvc5 gives for it: the owner is 1 and the caller 0
 #guard
@@ -41,12 +41,12 @@ def ownerQuery : Query := Query.mk "" "v0" "v1" [some "v2"] [(.slot 0, "v3")] []
 
 -- a constant the model does not give is 0, and so is an argument the goal does not mention
 #guard
-  let cx := counterexample (Query.mk "" "v0" none [none, some "v1"] [] ["v2"] [] [] none none) [("v0", 7)]
+  let cx := counterexample (Query.mk "" "v0" none [none, some "v1"] [] ["v2"] [] [] none none none []) [("v0", 7)]
   cx.caller.val == 7 && cx.value.toNat == 0 && cx.args == [0, 0] && cx.witnesses == [0]
 
 -- a mapping entry: its key is the value of the key's constant
 #guard
-  let cx := counterexample (Query.mk "" "v0" "v1" [] [(.entry 0 ["v2"], "v3")] [] [] [] none none)
+  let cx := counterexample (Query.mk "" "v0" "v1" [] [(.entry 0 ["v2"], "v3")] [] [] [] none none none [])
     [("v2", 5), ("v3", 9)]
   match cx.storage with
   | [(.entry 0 5, 9)] => true
@@ -55,12 +55,12 @@ def ownerQuery : Query := Query.mk "" "v0" "v1" [some "v2"] [(.slot 0, "v3")] []
 -- the ghost variables as the model gives them, negative ones too, and 0 for one the goal does not
 -- mention
 #guard
-  let cx := counterexample (Query.mk "" none none [] [] [] [some "v0", none, some "v1"] [] none none)
+  let cx := counterexample (Query.mk "" none none [] [] [] [some "v0", none, some "v1"] [] none none none [])
     [("v0", -3), ("v1", 4)]
   cx.ghosts == [-3, 0, 4]
 
 /-- A query with one entry of the mapping at slot 0 read, for the key `v1`, and its sum `v3`. -/
-def sumQuery : Query := Query.mk "" "v0" none [] [(.entry 0 ["v1"], "v2")] [] [] [(0, "v3")] none none
+def sumQuery : Query := Query.mk "" "v0" none [] [(.entry 0 ["v1"], "v2")] [] [] [(0, "v3")] none none none []
 
 -- a sum of 5 over a read entry of 1: an entry of 4 for the largest address the call does not use
 -- (the caller and the key are)

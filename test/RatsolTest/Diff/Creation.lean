@@ -13,7 +13,12 @@ the objects, `difftest/compile_objects.py` compiles them, and `lake exe yulDiff 
 deployment with those bytes (`Ratsol.Yul.deployStateWith`, data objects from
 `Ratsol.Yul.creationObjects`) before the EVM deploys the same bytecode.
 
-No case reads `address()`: the EVM deploys at an address of its choosing, Lean at `contractAddr`.
+A case may also call the contract it deployed, once: Lean runs the runtime code on the storage and the
+immutables the deployment left. This is how `setimmutable` and `loadimmutable` are compared: the
+interpreter records the values, the EVM has them in the code it runs.
+
+The EVM deploys at an address of its choosing, Lean at `contractAddr`, so a case with `address()` may
+compare it with other words, but not store or return it.
 -/
 
 namespace RatsolTest.Diff
@@ -30,6 +35,9 @@ structure CreationCase where
   args : ByteArray := .empty
   caller : Nat := 0xCA11E2
   value : Nat := 0
+  /-- The calldata of a call of the deployed contract, from the same caller, without value. The
+      deployed code is not compared then: it has the immutables' values, which Lean keeps apart. -/
+  call : Option ByteArray := none
 
 namespace CreationCase
 
@@ -52,12 +60,32 @@ def run (c : CreationCase) (creation runtime : ByteArray) :
     (deployStateWith code (creation ++ c.args) objects (AccountAddress.ofUInt256 (.ofNat c.caller))
       (.ofNat c.value))
 
-/-- The case for `difftest/gen.py`: the bytecode, the deployment and EVMYulLean's outcome. -/
+/-- The call of the contract that the deployment with the outcome `deployed` left. -/
+def runCall (c : CreationCase) (calldata : ByteArray)
+    (deployed : Except Yul.Exception (Yul.State × List Ast.Literal)) :
+    Except String (Except Yul.Exception (Yul.State × List Ast.Literal)) := do
+  let code ← readRuntime c.yulText
+  let some storage := storageAfter deployed | throw "the deployment failed"
+  return callDispatcher DiffCase.fuel .none
+    (txStateWith code storage (AccountAddress.ofUInt256 (.ofNat c.caller)) (.ofNat 0) calldata
+      (immutables := immutablesAfter deployed))
+
+/-- The case for `difftest/gen.py`: the bytecode, the deployment, the call of the deployed contract, if
+    any, and EVMYulLean's outcome of the last of them. -/
 def toJson (c : CreationCase) (creation runtime : ByteArray) : Json :=
-  let lean := match c.run creation runtime with
-    | .ok r => outcomeJson r
+  let lean : Json := match c.run creation runtime with
+    | .ok r =>
+      match c.call.map (c.runCall · r) with
+      | none | some (.ok _) => outcomeJson r
+      | some (.error e) => Json.mkObj [("status", s!"error: {e}")]
     | .error e => Json.mkObj [("status", s!"error: {e}")]
-  Json.mkObj
+  -- the outcome of the call, if the deployment did not fail
+  let call : List (String × Json) := match c.call, c.run creation runtime with
+    | some data, .ok r => match c.runCall data r with
+      | .ok r => [("call", hexBytes data), ("leanCall", outcomeJson r)]
+      | .error _ => []
+    | _, _ => []
+  let deployment : List (String × Json) :=
     [ ("name", c.name)
     , ("kind", "deploy")
     , ("creation", hexBytes creation)
@@ -65,6 +93,7 @@ def toJson (c : CreationCase) (creation runtime : ByteArray) : Json :=
     , ("caller", hexNat c.caller)
     , ("value", hexNat c.value)
     , ("lean", lean) ]
+  Json.mkObj (deployment ++ call)
 
 end CreationCase
 
@@ -83,6 +112,13 @@ def returnRuntime : String :=
   "let n := datasize(\"C_deployed\")
     datacopy(0, dataoffset(\"C_deployed\"), n)
     return(0, n)"
+
+/-- `returnRuntime` with immutables, each given by its name and an expression for its value. -/
+def returnImmutables (values : List (String × String)) : String :=
+  "let n := datasize(\"C_deployed\")
+    datacopy(0, dataoffset(\"C_deployed\"), n) " ++
+    " ".intercalate (values.map fun (name, v) => s!"setimmutable(0, \"{name}\", {v})") ++
+    " return(0, n)"
 
 def word (n : Nat) : ByteArray := (UInt256.ofNat n).toByteArray
 
@@ -115,6 +151,27 @@ def cases : List CreationCase := [
   { name := "deployInvalidReverts"
     creation := "{ sstore(0, 1) if callvalue() { invalid() } " ++ returnRuntime ++ " }"
     value := 1 },
+  { name := "deploySetsImmutables"
+    creation := "{ " ++ readOneArg ++ " let a := mload(128) " ++ returnImmutables
+      [("3", "address()"), ("5", "a"), ("7", "not(4)"), ("9", "0")] ++ " }"
+    runtime := "{ mstore(0, eq(loadimmutable(\"3\"), address())) mstore(32, loadimmutable(\"5\"))
+      mstore(64, signextend(2, loadimmutable(\"7\"))) mstore(96, loadimmutable(\"9\"))
+      sstore(1, loadimmutable(\"5\")) return(0, 128) }"
+    args := word (2 ^ 255 + 42)
+    call := some .empty },
+  -- one immutable read in several places, and calldata next to it
+  { name := "deployReadsImmutableTwice"
+    creation := "{ sstore(0, 9) " ++ returnImmutables [("21", "caller()")] ++ " }"
+    runtime := "{ sstore(1, eq(caller(), loadimmutable(\"21\")))
+      sstore(sload(0), add(calldataload(0), loadimmutable(\"21\"))) }"
+    call := some (word 5) },
+  -- one statement that runs twice: the last value counts
+  { name := "deploySetsImmutableAgain"
+    creation := "{ let n := datasize(\"C_deployed\") datacopy(0, dataoffset(\"C_deployed\"), n)
+      let i := 0 for { } lt(i, 2) { i := add(i, 1) } { setimmutable(0, \"3\", add(i, 7)) }
+      return(0, n) }"
+    runtime := "{ mstore(0, loadimmutable(\"3\")) revert(0, 32) }"
+    call := some .empty },
   -- The code takes the runtime object's offset: if nothing does, the assembler leaves the object
   -- out, it is not at the end of the creation bytecode, and `creationObjects` refuses the case.
   { name := "deployStopIsEmptyCode"

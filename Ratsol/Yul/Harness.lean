@@ -8,19 +8,26 @@ contract's code and storage, a caller, a value and calldata. Everything else is 
 run `callDispatcher` on this state, so the storage, the caller, the value and the calldata can all be
 symbolic. `callReverted`, `revertData`, `returnData`, `storageAfter` and `slotAfter` read the outcome
 of such a call.
+
+Two parts of a call depend on how the contract was deployed: its address, and the values of its
+immutables, which are a part of its code. Both are optional parameters: without them, the contract
+lives at `contractAddr` and every immutable is 0. A theorem about code that reads either one has to
+quantify over it (`Ratsol.Spec.Statement`).
 -/
 
 namespace Ratsol.Yul
 
 open EvmYul EvmYul.Yul EvmYul.Yul.Ast
 
-/-- The address the contract under test lives at. -/
+/-- The address the contract under test lives at, unless another one is given. -/
 def contractAddr : AccountAddress := AccountAddress.ofUInt256 (.ofNat 0xC0DE)
 
-/-- One transaction against the contract at `contractAddr`, whose storage is `storage`:
-    `caller` calls it with `value` wei and `calldata`. Everything else in the state is default. -/
+/-- One transaction against the contract at `self`, whose storage is `storage` and whose immutables
+    have the values `immutables`, by name: `caller` calls it with `value` wei and `calldata`.
+    Everything else in the state is default. -/
 def txStateWith (code : YulContract) (storage : Storage) (caller : AccountAddress) (value : UInt256)
-    (calldata : ByteArray) : State :=
+    (calldata : ByteArray) (self : AccountAddress := contractAddr) (immutables : Storage := ∅) :
+    State :=
   let account : Account .Yul :=
     { code := code
     , balance := ⟨0⟩
@@ -28,7 +35,7 @@ def txStateWith (code : YulContract) (storage : Storage) (caller : AccountAddres
     , storage := storage
     , tstorage := ∅ }
   let shared : SharedState .Yul :=
-    { accountMap := RBTree.RBMap.insert ∅ contractAddr account
+    { accountMap := RBTree.RBMap.insert ∅ self account
     , σ₀ := ∅
     , totalGasUsedInBlock := 0
     , transactionReceipts := #[]
@@ -36,7 +43,7 @@ def txStateWith (code : YulContract) (storage : Storage) (caller : AccountAddres
     , executionEnv :=
         { calldata := calldata
         , code := code
-        , codeOwner := contractAddr
+        , codeOwner := self
         , source := caller
         , weiValue := value
         , sender := caller
@@ -44,7 +51,8 @@ def txStateWith (code : YulContract) (storage : Storage) (caller : AccountAddres
         , header := (Inhabited.default : BlockHeader)
         , depth := 0
         , perm := true
-        , blobVersionedHashes := [] }
+        , blobVersionedHashes := []
+        , immutables := immutables }
     , blocks := ∅
     , genesisBlockHeader := Inhabited.default
     , createdAccounts := ∅
@@ -73,11 +81,13 @@ def revertData : Except EvmYul.Yul.Exception (EvmYul.Yul.State × List EvmYul.Li
   | .error .InvalidInstruction => some .empty
   | _ => none
 
-/-- The contract's storage after the call, if it ended normally or with `return`/`stop`; `none` if
-it failed. -/
-def storageAfter : Except EvmYul.Yul.Exception (EvmYul.Yul.State × List EvmYul.Literal) → Option Storage
-  | .error (.YulHalt s _) => (s.toSharedState.accountMap.find? contractAddr).map (·.storage)
-  | .ok (s, _) => (s.toSharedState.accountMap.find? contractAddr).map (·.storage)
+/-- The storage of the contract at `self` after the call, if it ended normally or with
+`return`/`stop`; `none` if it failed. -/
+def storageAfter (r : Except EvmYul.Yul.Exception (EvmYul.Yul.State × List EvmYul.Literal))
+    (self : AccountAddress := contractAddr) : Option Storage :=
+  match r with
+  | .error (.YulHalt s _) => (s.toSharedState.accountMap.find? self).map (·.storage)
+  | .ok (s, _) => (s.toSharedState.accountMap.find? self).map (·.storage)
   | _ => none
 
 /-- The word in slot `k` after the call (0 if absent); `none` if the call failed. -/
@@ -89,5 +99,12 @@ def slotAfter (k : UInt256) (r : Except EvmYul.Yul.Exception (EvmYul.Yul.State �
 def returnData : Except EvmYul.Yul.Exception (EvmYul.Yul.State × List EvmYul.Literal) → Option ByteArray
   | .error (.YulHalt s _) => some s.toSharedState.H_return
   | _ => none
+
+/-- The values of the immutables the creation code set, by name, if the deployment ended normally or
+    with `return`/`stop`; none of them if it failed. -/
+def immutablesAfter : Except EvmYul.Yul.Exception (EvmYul.Yul.State × List EvmYul.Literal) → Storage
+  | .error (.YulHalt s _) => s.toSharedState.executionEnv.immutables
+  | .ok (s, _) => s.toSharedState.executionEnv.immutables
+  | _ => ∅
 
 end Ratsol.Yul

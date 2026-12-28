@@ -36,6 +36,7 @@ import Ratsol.Yul.Lexer
 import Ratsol.Yul.Parser
 import Ratsol.Yul.Print
 import Ratsol.Yul.RoundTrip
+import Ratsol.Yul.Names
 import Ratsol.Yul.Lower
 import Ratsol.Yul.Elab
 import Ratsol.Yul.Deploy
@@ -74,6 +75,7 @@ import Ratsol.VC.Return
 import Ratsol.VC.Signed
 import Ratsol.VC.Code
 import Ratsol.VC.Event
+import Ratsol.VC.Immutable
 import Ratsol.VC.Step
 import Ratsol.VC.Loop
 import Ratsol.Ghost.Storage

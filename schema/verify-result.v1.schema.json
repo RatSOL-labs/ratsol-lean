@@ -338,7 +338,7 @@
           }
         },
         "witnesses": {
-          "description": "The other values a forall over a large type was tried on, besides the caller, the arguments and the keys in storage.",
+          "description": "The other values a forall over a large type was tried on: those the counterexample does not show otherwise, as the caller, an argument, a key in storage, the contract's address or an immutable of type address.",
           "type": "array",
           "items": { "$ref": "#/$defs/decimal" }
         },
@@ -359,6 +359,30 @@
                 "description": "An integer in decimal, as a string.",
                 "type": "string",
                 "pattern": "^(0|-?[1-9][0-9]*)$"
+              }
+            }
+          }
+        },
+        "address": {
+          "description": "The contract's address, only if its code or the specification reads address(this).",
+          "$ref": "#/$defs/address"
+        },
+        "immutables": {
+          "description": "The values of the contract's immutables, in the order they are declared; only for a contract that has any.",
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["name", "type", "value"],
+            "additionalProperties": false,
+            "properties": {
+              "name": { "type": "string" },
+              "type": {
+                "description": "The immutable's type, such as uint256, int24, bytes32, address or bool.",
+                "type": "string"
+              },
+              "value": {
+                "description": "The value, written as an argument's.",
+                "type": "string"
               }
             }
           }

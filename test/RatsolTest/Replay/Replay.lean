@@ -44,14 +44,14 @@ example : returnedValue? (.uint 256) ⟨Array.replicate 31 0⟩ = none := by ker
 -- `f()`, which adds 1 to `n`. Without a value for `n`, or with `n = 0`, where the invariant fails,
 -- the call is not one the statement is about; the code is not run, whatever it is.
 example (code : Yul.Ast.YulContract) :
-    (match replay code ⟨"C", none, [], [("n", 0)], .le (.lit 1) (.ghost 0)⟩
+    (match replay code ⟨"C", none, [], [("n", 0)], .le (.lit 1) (.ghost 0), false, false⟩
         ⟨"f", [], [], .selector 0, .tt, .ff, .tt, [.add (.ghost 0) (.lit 1)], .tt⟩
         { caller := 0, value := .ofNat 0, args := [], storage := [] } with
       | .notACall _ => true
       | _ => false) = true := by
   kernel_rfl
 example (code : Yul.Ast.YulContract) :
-    (match replay code ⟨"C", none, [], [("n", 0)], .le (.lit 1) (.ghost 0)⟩
+    (match replay code ⟨"C", none, [], [("n", 0)], .le (.lit 1) (.ghost 0), false, false⟩
         ⟨"f", [], [], .selector 0, .tt, .ff, .tt, [.add (.ghost 0) (.lit 1)], .tt⟩
         { caller := 0, value := .ofNat 0, args := [], storage := [], ghosts := [0] } with
       | .notACall _ => true
@@ -67,7 +67,7 @@ def verdict (body : String) (revertsIf : Ratsol.Spec.Formula) : String :=
       s!"object \"C\" \{ code \{ } object \"C_deployed\" \{ code \{ {body} } } }" with
   | .error e => s!"does not read: {e}"
   | .ok code =>
-    match replay code ⟨"C", none, [], [], .tt⟩
+    match replay code ⟨"C", none, [], [], .tt, false, false⟩
         ⟨"f", [], [], .selector 0, .tt, revertsIf, .tt, [], .tt⟩
         { caller := 0, value := .ofNat 0, args := [], storage := [] } with
     | .violated .notReverted => "violated: not reverted"
@@ -97,6 +97,30 @@ def recursion (n : Nat) : String :=
 #guard verdict (recursion 200) .tt == "unknown: the call runs out of fuel"
 -- another exception, here for a builtin with too few arguments, is still a violation
 #guard verdict "pop(add(1))" .ff == "violated: failed"
+
+/-- The verdict on calling a function that stores 1 if the contract is at the address the immutable
+    with the word `7` holds, for a contract at 5 whose immutable holds `word`. `own` and `imms` say
+    whether the theorems are about any address and any immutables. -/
+def deployedVerdict (word : Nat) (own imms : Bool) : String :=
+  match Ratsol.Yul.readRuntime "object \"C\" { code { } object \"C_deployed\" { code {
+      if iszero(eq(loadimmutable(\"1\"), address())) { revert(0, 0) } sstore(0, 1) } } }" with
+  | .error e => s!"does not read: {e}"
+  | .ok code =>
+    match replay code ⟨"C", none, [], [], .tt, own, imms⟩
+        ⟨"f", [], [], .selector 0, .tt, .ff, .eq (.immutable (Ratsol.Yul.Lower.immutableWord 1)) .self, [], .tt⟩
+        { caller := 0, value := .ofNat 0, args := [], storage := [], self := 5,
+          immutables := [(Ratsol.Yul.Lower.immutableWord 1, word)] } with
+    | .violated (.reverted _) => "violated: reverted"
+    | .violated _ => "violated in another way"
+    | .holds => "holds"
+    | .unknown why => s!"unknown: {why}"
+    | .notACall why => s!"not a call: {why}"
+
+#guard deployedVerdict 5 true true == "holds"
+#guard deployedVerdict 6 true true == "violated: reverted"
+-- the theorems must be about that address and those values
+#guard deployedVerdict 5 false true == "not a call: the theorem is about a contract at another address"
+#guard deployedVerdict 5 true false == "not a call: the contract has no immutables"
 
 #assert_proved Ratsol.Replay.replay_violated
 

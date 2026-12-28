@@ -110,15 +110,50 @@ abstract contract DiffBase {
             keccak256(addr.code) == keccak256(expCode),
             string.concat("deployed code: EVM ", vm.toString(addr.code), ", EVMYulLean ", vm.toString(expCode))
         );
+        _expectStorage(addr, writes, expSlots, expVals);
+    }
+
+    /// EVMYulLean deployed the code, and then a call of the new contract with `data` ended with
+    /// `expOk`, the return or revert data `expRet` and non-zero storage `expSlots` -> `expVals`.
+    function expectDeployAndCall(
+        Case memory c,
+        bytes memory data,
+        bool expOk,
+        bytes memory expRet,
+        bytes32[] memory expSlots,
+        bytes32[] memory expVals
+    ) internal {
+        (address addr,, bytes32[] memory writes) = _deploy(c);
+        require(addr != address(0), "EVM deployment failed, EVMYulLean succeeded");
+        vm.record();
+        vm.prank(c.caller, c.caller);
+        (bool ok, bytes memory ret) = addr.call(data);
+        require(ok == expOk, ok ? "EVM succeeded, EVMYulLean reverted" : "EVM reverted, EVMYulLean succeeded");
+        require(
+            keccak256(ret) == keccak256(expRet),
+            string.concat("return data: EVM ", vm.toString(ret), ", EVMYulLean ", vm.toString(expRet))
+        );
+        _expectStorage(addr, writes, expSlots, expVals);
+        (, writes) = vm.accesses(addr);
+        _expectStorage(addr, writes, expSlots, expVals);
+    }
+
+    /// `target` holds `expSlots` -> `expVals`, and 0 in every other slot of `writes`.
+    function _expectStorage(
+        address target,
+        bytes32[] memory writes,
+        bytes32[] memory expSlots,
+        bytes32[] memory expVals
+    ) private view {
         for (uint256 i = 0; i < expSlots.length; i++) {
-            _expectSlotAt(addr, expSlots[i], expVals[i]);
+            _expectSlotAt(target, expSlots[i], expVals[i]);
         }
         for (uint256 i = 0; i < writes.length; i++) {
             bool found = false;
             for (uint256 j = 0; j < expSlots.length; j++) {
                 if (expSlots[j] == writes[i]) found = true;
             }
-            if (!found) _expectSlotAt(addr, writes[i], bytes32(0));
+            if (!found) _expectSlotAt(target, writes[i], bytes32(0));
         }
     }
 

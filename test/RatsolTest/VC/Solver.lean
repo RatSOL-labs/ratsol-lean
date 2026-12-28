@@ -57,7 +57,11 @@ def squareYul : String := "object \"Square\" {
 
 def squareCode : EvmYul.Yul.Ast.YulContract := yul_runtime% squareYul
 
-def squareIface : Interface := ⟨"Square", [], [("square(uint128)", 7)], []⟩
+def squareIface : Interface :=
+  { contract := "Square"
+    vars := []
+    selectors := [("square(uint128)", 7)]
+    unselected := [] }
 
 def squareSpec : String := "spec Square {
   function square(uint128 x) returns (uint256) {

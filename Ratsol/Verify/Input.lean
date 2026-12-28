@@ -25,6 +25,8 @@ specification text. In order:
    subset the parser reads (`UNSUPPORTED` otherwise).
 6. The specification must check against the contract's interface (`ERROR` otherwise). If it has an
    invariant, the creation code must not have loops or recursion either (`UNSUPPORTED` otherwise).
+   If the code or the specification reads `address(this)`, the interface says so, which makes the
+   theorems about any address of the contract (`checkSpec`).
 
 The interface passed on is the declarations from the AST with the selectors Lean computes, which
 step 4 checked against `solc`'s.
@@ -161,8 +163,30 @@ def readInterface (r : Result) (c : Compiled) : Except Result (Contract × Inter
     stop r .error s!"solc's storage layout or selectors differ from Lean's:\n\
       {"\n".intercalate (diffs.map Finding.render)}"
   let unselected ← orStop r .unsupported outside (unselected contract)
-  return (contract, ⟨c.name, contract.decls.vars,
-    contract.decls.functions.map fun f => (f.signature, Ratsol.Abi.selector f.signature), unselected⟩)
+  return (contract, {
+    contract := c.name
+    vars := contract.decls.vars
+    selectors := contract.decls.functions.map fun f => (f.signature, Ratsol.Abi.selector f.signature)
+    unselected
+    immutables := contract.decls.immutables })
+
+/-- Step 6: the specification `spec` checked against the interface `iface`, and that interface with
+    `ownAddress` set if the code reads the contract's address (`codeReads`) or the specification
+    does. A specification that checks only for an interface with `ownAddress` is one that reads it. -/
+def checkSpec (iface : Interface) (codeReads : Bool) (spec : String) :
+    Except String (Interface × Checked) :=
+  let fixed := { iface with ownAddress := false }
+  let any := { iface with ownAddress := true }
+  match codeReads, checkText fixed spec with
+  | false, .ok checked => .ok (fixed, checked)
+  | _, _ => (checkText any spec).map (any, ·)
+
+/-- Refuses runtime code that reads an immutable of a contract that declares none: the theorem would
+    be about the value 0. `solc` does not write such code. -/
+def checkImmutables (iface : Interface) (runtime : List Ratsol.Yul.Cst.Stmt) : Except String Unit :=
+  if iface.immutables.isEmpty && (stmtsCalls runtime).contains "loadimmutable" then
+    .error "the runtime code reads an immutable, but the AST declares none"
+  else .ok ()
 
 /-- Refuses a contract whose source reads calldata besides its parameters, with `msg.data` or in inline
     assembly. The theorem is about calldata that is exactly a selector and its encoded arguments, but
@@ -197,7 +221,10 @@ def prepare (outText : String) (name : String) (spec : String)
       (checkCode constructs creation.code runtime.code deployment)
   checkCode (deployment := false)
   let _ ← orStop r .unsupported outside (Ratsol.Yul.readRuntime artifacts.irOptimized)
-  let checked ← orStop r .error "the specification does not check" (checkText iface spec)
+  orStop r .error "solc's output" (checkImmutables iface runtime.code)
+  let readsAddress := (stmtsCalls creation.code ++ stmtsCalls runtime.code).contains "address"
+  let (iface, checked) ← orStop r .error "the specification does not check"
+    (checkSpec iface readsAddress spec)
   if checked.hasInvariant then checkCode (deployment := true)
   return { source := c.source, name, compiler := c.compiler, hashes := r.hashes,
            yul := artifacts.irOptimized, spec, iface,

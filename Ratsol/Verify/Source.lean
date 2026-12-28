@@ -83,12 +83,17 @@ def Prepared.deploymentParams? (p : Prepared) : Option (List Ratsol.Abi.SolType)
     mapping's type. -/
 def declTerm (d : Ratsol.Layout.Decl) : String := (repr d).pretty (width := 1000000)
 
-/-- The interface as a Lean term. -/
+/-- The interface as a Lean term. What it says besides the declarations in storage and the selectors is
+    written only if there is something to say. -/
 def interfaceTerm (i : Interface) : String :=
   let vars := ", ".intercalate (i.vars.map declTerm)
   let sels := ", ".intercalate (i.selectors.map fun (sig, n) => s!"({sig.quote}, {n})")
   let unselected := ", ".intercalate (i.unselected.map fun u => s!".{u.name}")
-  s!"\{ contract := {i.contract.quote}, vars := [{vars}], selectors := [{sels}], unselected := [{unselected}] }"
+  let imms := ", ".intercalate (i.immutables.map fun m => (repr m).pretty (width := 1000000))
+  let immutables := if i.immutables.isEmpty then "" else s!", immutables := [{imms}]"
+  let ownAddress := if i.ownAddress then ", ownAddress := true" else ""
+  s!"\{ contract := {i.contract.quote}, vars := [{vars}], selectors := [{sels}], \
+    unselected := [{unselected}]{immutables}{ownAddress} }"
 
 /-- The part of the Lean file about the deployment of contract `name`, whose constructor has
     parameters of the types `params`. -/

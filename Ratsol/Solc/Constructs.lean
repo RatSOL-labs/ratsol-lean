@@ -127,9 +127,6 @@ def ofNode (j : Json) : Option (String × List String) := do
     let member ← str? j "memberName"
     let (_, _, found) ← members.find? fun (t, m, _) => object.startsWith t && m == member
     return found
-  | "Identifier" =>
-    guard (str? j "name" == some "this" && (typeId j).startsWith "t_contract")
-    return ("`this`", ["address"])
   | "YulFunctionCall" =>
     let f ← (j.getObjVal? "functionName").toOption.bind (str? · "name")
     return (s!"`{f}` in assembly", [f])

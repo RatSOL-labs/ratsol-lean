@@ -2,23 +2,28 @@ import Ratsol.Abi.Selector
 import Ratsol.Layout.Storage
 import Ratsol.Spec.Parser
 import Ratsol.Spec.Nested
+import Ratsol.Yul.Names
 
 /-!
 # Checking a specification against the contract
 
 `check` takes a parsed specification and the contract's interface (`Interface`: its name, its state
-variables in declaration order, and the selector of each function by signature) and gives each function's
+variables in declaration order, the selector of each function by signature, its immutables, and whether
+its address matters) and gives each function's
 clauses their meaning, as `Formula`s (`Ratsol.Spec.Term`), or fails with the line and column of the
 clause at fault.
 
-Names. A name is, in this order of lookup, a `forall` variable, a parameter, a return value or a state
-variable. A name may be declared once: a parameter, a return value or a `forall` variable cannot reuse
-the name of a state variable, a parameter, a return value or an enclosing `forall` variable. A state
-variable is placed by
+Names. A name is, in this order of lookup, a `forall` variable, a parameter, a return value, a state
+variable or an immutable. A name may be declared once: a parameter, a return value or a `forall` variable
+cannot reuse the name of a state variable, an immutable, a parameter, a return value or an enclosing
+`forall` variable. A state variable is placed by
 `Ratsol.Layout.layout`, the rule `lake exe crossCheck` compares with `solc`'s `storageLayout`.
 
+An immutable has a value type and is read from the word its declaration names in the contract's code
+(`immutableTerm`).
+
 Types. Every expression is a number (`uintN` and `intN` values, `msg.value`, literals, arithmetic), an
-address (`msg.sender`, `address` values), a `bytesN` or a proposition (`bool` values, comparisons,
+address (`msg.sender`, `address(this)`, `address` values), a `bytesN` or a proposition (`bool` values, comparisons,
 connectives):
 
 - `+ - *` and `< <= > >=` take numbers; `==` and `!=` take two numbers, two addresses, two `bytesN` of
@@ -26,7 +31,8 @@ connectives):
   takes a proposition and two numbers, two addresses or two `bytesN` of the same `N`;
 - `m[k]` needs a mapping state variable with `address` keys and `uint256` values, and an address `k`;
 - `m[a][b]` needs a mapping state variable from `address` to such a mapping, and two addresses `a` and
-  `b`, each of which is `msg.sender`, a parameter, a state variable or a `forall` variable. These are
+  `b`, each of which is `msg.sender`, `address(this)`, a parameter, a state variable, an immutable or a
+  `forall` variable. These are
   the only mappings supported so far;
 - numbers are integers, so a `uintN` and an `intN` can be added and compared;
 - `type(T).max` and `type(T).min` need `T = uintN` or `T = intN`; `forall (T x) e` ranges over the values of `T`;
@@ -35,7 +41,8 @@ connectives):
 Where. `old(e)`, `result` and the names of return values are only allowed in `ensures` and `update`,
 `result` only for a function that returns one value, and `old` cannot be nested. Outside `old`, a
 state variable in `ensures` and `update` is read after the call; in `requires` and `reverts_if` there is only the
-state before it. `m[a][b]` is not allowed in an invariant, and with a `forall` variable as a key it is
+state before it. An immutable and `address(this)` are the same before and after the call, and may be
+read anywhere. `m[a][b]` is not allowed in an invariant, and with a `forall` variable as a key it is
 only allowed in `ensures`.
 
 Sums, ghost variables and invariants.
@@ -52,7 +59,8 @@ Sums, ghost variables and invariants.
   function that does not revert; `e` is a number, read as in `ensures`. A ghost variable a function
   does not update keeps its value. A function updates each ghost variable at most once.
 - `invariant e;` is a proposition about one state: the contract's storage and the ghost variables.
-  It may read state variables, sums, ghost variables and `forall` variables, but not `msg.sender`,
+  It may read state variables, immutables, `address(this)`, sums, ghost variables and `forall`
+  variables, but not `msg.sender`,
   `msg.value`, parameters, `result` or `old`. The invariants combine with `∧` into `Checked.invariant`
   (`true` for none); `Ratsol.Spec.Statement` says how the theorems use it.
 
@@ -79,13 +87,18 @@ open Ratsol.Abi Ratsol.Layout Ratsol.Spec.Syntax
 open Ratsol.Yul.Lexer (Error)
 
 /-- What a specification is checked against: the contract's name, its state variables, in declaration
-order, the selector of each of its functions, by signature, and which of `receive` and `fallback` it
-has. -/
+order, the selector of each of its functions, by signature, which of `receive` and `fallback` it has,
+and what the theorems have to quantify over besides the call. -/
 structure Interface where
   contract : String
   vars : List Decl
   selectors : List (String × Nat)
   unselected : List Unselected
+  /-- The immutables. If there are any, the theorems are about any values of them. -/
+  immutables : List Immutable := []
+  /-- Whether the theorems are about any address of the contract, and not only `contractAddr`: they
+      have to be if its code, or the specification, reads `address(this)`. -/
+  ownAddress : Bool := false
 
 /-- How a call reaches a function. -/
 inductive Entry where
@@ -125,6 +138,10 @@ structure Checked where
   /-- The invariants, as one formula about the storage `post` and the ghost variables `ghosts` of an
       `Env` (`tt` for none). -/
   invariant : Formula
+  /-- `Interface.ownAddress`. -/
+  ownAddress : Bool := false
+  /-- Whether the contract has immutables. -/
+  hasImmutables : Bool := false
 
 /-- Whether the specification has an invariant. -/
 def Checked.hasInvariant (c : Checked) : Bool :=
@@ -191,6 +208,8 @@ structure Scope where
   slots : Nat
   /-- The entries `m[a][b]` that the function's clauses name with keys the call determines. -/
   entries : List NestedEntry
+  immutables : List Immutable
+  ownAddress : Bool
 
 /-- The position and type of the name `x` in a list of declarations. -/
 def lookup (x : String) : List Param → Option (Nat × SolType)
@@ -212,17 +231,39 @@ def stateVar (old : Bool) (p : Placed) : Except String Typed :=
   | .mapping _ _ => .error s!"the mapping '{p.name}' needs an index"
   | t => .ok (typed t (if p.offset = 0 ∧ p.size = 32 then .word old p.slot else .field old p.field))
 
+/-- The immutable `m`: its whole word if its value fills it, and otherwise the bytes of the word that
+    hold the value, the high ones for a `bytesN` and the low ones for the other types. A `bool` is
+    true if its word is not 0, as the code reads it. -/
+def immutableTerm (m : Immutable) : Term :=
+  let word := Ratsol.Yul.Lower.immutableWord m.id
+  match m.type with
+  | .fixedBytes size =>
+    if size = 32 then .immutable word else .immutableField ⟨word, 32 - size, size⟩
+  | .address => .immutableField ⟨word, 0, 20⟩
+  | .uint bits | .int bits =>
+    if bits = 256 then .immutable word else .immutableField ⟨word, 0, bits / 8⟩
+  | .bool | .mapping _ _ => .immutable word
+
 /-- Whether `x` is already declared where `s` is. -/
 def Scope.declares (s : Scope) (x : String) : Bool :=
   (lookup x s.bound).isSome || (lookup x s.params).isSome || (lookup x s.returns).isSome ||
-    (findPlaced? s.vars x).isSome || s.ghosts.contains x
+    (findPlaced? s.vars x).isSome || s.ghosts.contains x ||
+    s.immutables.any (·.name == x)
 
 /-- The state variable `x`, if there is one. A contract and its base contracts may each have a private
-    variable of the same name, and the name alone does not say which one is meant. -/
+    variable or immutable of the same name, and the name alone does not say which one is meant. -/
 def Scope.variable (s : Scope) (x : String) : Except String (Option Placed) :=
-  match s.vars.filter (·.name == x) with
+  match s.vars.filter (·.name == x), s.immutables.any (·.name == x) with
+  | [], _ => .ok none
+  | [p], false => .ok (some p)
+  | _, _ => .error s!"'{x}' is the name of several state variables, of the contract and of the contracts \
+      it inherits from"
+
+/-- The immutable `x`, if there is one, as for `Scope.variable`. -/
+def Scope.immutable (s : Scope) (x : String) : Except String (Option Immutable) :=
+  match s.immutables.filter (·.name == x) with
   | [] => .ok none
-  | [p] => .ok (some p)
+  | [m] => .ok (some m)
   | _ => .error s!"'{x}' is the name of several state variables, of the contract and of the contracts \
       it inherits from"
 
@@ -239,7 +280,9 @@ def Scope.mapping (s : Scope) (x : String) : Except String Placed :=
         .error s!"'{p.name}' is a mapping inside a mapping: only its entries {p.name}[a][b] can be read"
       | .mapping _ _ => .error s!"'{p.name}': only mappings from address to uint256 are supported"
       | _ => .error s!"'{p.name}' is not a mapping"
-    | none => .error s!"unknown name '{x}'"
+    | none =>
+      if s.immutables.any (·.name == x) then .error s!"'{x}' is not a mapping"
+      else .error s!"unknown name '{x}'"
 
 /-- The mapping state variable `x`, for `m[a][b]`. -/
 def Scope.nestedMapping (s : Scope) (x : String) : Except String Placed :=
@@ -257,14 +300,17 @@ def Scope.nestedMapping (s : Scope) (x : String) : Except String Placed :=
         .error s!"'{p.name}': only mappings from address to address to uint256 are supported"
       | .mapping _ _ => .error s!"'{p.name}' takes one key, not two"
       | _ => .error s!"'{p.name}' is not a mapping"
-    | none => .error s!"unknown name '{x}'"
+    | none =>
+      if s.immutables.any (·.name == x) then .error s!"'{x}' is not a mapping"
+      else .error s!"unknown name '{x}'"
 
 /-- The key `r` of the mapping inside a mapping `x`. -/
 def Scope.nestedKey (s : Scope) (x : String) (r : Typed) : Except String Term :=
   match r with
   | .addr key =>
     if !key.isNestedKey then
-      .error s!"a key of '{x}' must be msg.sender, a parameter, a state variable or a forall variable"
+      .error s!"a key of '{x}' must be msg.sender, address(this), a parameter, a state variable, \
+        an immutable or a forall variable"
     else if key.isBound && (!s.ensures || s.readGhosts) then
       .error s!"a forall variable can be a key of '{x}' only in ensures"
     else .ok key
@@ -287,6 +333,9 @@ def resolve (s : Scope) : Expr → Except String Typed
   | .value =>
     if s.invariant then .error "msg.value is not part of the state: an invariant cannot read it"
     else .ok (.num .value)
+  | .self =>
+    if s.ownAddress then .ok (.addr .self)
+    else .error "address(this) needs an interface that says that the contract's address matters"
   | .result =>
     if !s.ensures then .error "result is only allowed in ensures and update"
     else match s.returns with
@@ -312,7 +361,10 @@ def resolve (s : Scope) : Expr → Except String Typed
             | some i =>
               if s.readGhosts then .ok (.num (.ghost i))
               else .error s!"the ghost variable '{x}' can only be read in an invariant or an update"
-            | none => .error s!"unknown name '{x}'"
+            | none =>
+              match ← s.immutable x with
+              | some m => .ok (typed m.type (immutableTerm m))
+              | none => .error s!"unknown name '{x}'"
   | .index (.index (.name x) a) b => do
     let p ← s.nestedMapping x
     let outer ← s.nestedKey x (← resolve s a)
@@ -419,9 +471,9 @@ def repeated? : List (String × Nat) → Option (String × Nat)
     | some q => some q
     | none => repeated? rest
 
-/-- Where a clause of `f` is, for a contract with state variables `vars` and ghost variables
-    `ghosts`, when the clauses of `f` name the entries `entries` of mappings inside mappings. -/
-def clauseScope (vars : List Placed) (ghosts : List String) (entries : List NestedEntry)
+/-- Where a clause of `f` is, for a contract with the interface `i`, state variables `vars` and ghost
+    variables `ghosts`, when the clauses of `f` name the entries `entries` of mappings inside mappings. -/
+def clauseScope (i : Interface) (vars : List Placed) (ghosts : List String) (entries : List NestedEntry)
     (f : Function) (k : ClauseKind) : Scope :=
   let after := match k with
     | .ensures | .update _ => true
@@ -430,25 +482,25 @@ def clauseScope (vars : List Placed) (ghosts : List String) (entries : List Nest
     | .update _ => true
     | _ => false
   ⟨vars, f.params, [], f.returns, after, false, ghosts, readGhosts, false,
-    slotCount vars, entries⟩
+    slotCount vars, entries, i.immutables, i.ownAddress⟩
 
 /-- The meaning of one clause of `f`, a proposition. -/
-def clause (vars : List Placed) (ghosts : List String) (entries : List NestedEntry) (f : Function)
-    (c : Clause) : Except Error Formula :=
-  match resolve (clauseScope vars ghosts entries f c.kind) c.expr with
+def clause (i : Interface) (vars : List Placed) (ghosts : List String) (entries : List NestedEntry)
+    (f : Function) (c : Clause) : Except Error Formula :=
+  match resolve (clauseScope i vars ghosts entries f c.kind) c.expr with
   | .ok (.prop p) => .ok p
   | .ok r => .error ⟨c.pos, s!"a clause must be a proposition, not {r.describe}"⟩
   | .error msg => .error ⟨c.pos, msg⟩
 
 /-- The formulas of the clauses of `f` of kind `k`, in order. -/
-def clausesOf (vars : List Placed) (ghosts : List String) (entries : List NestedEntry) (f : Function)
-    (k : ClauseKind) : Except Error (List Formula) :=
-  (f.clauses.filter (·.kind = k)).mapM (clause vars ghosts entries f)
+def clausesOf (i : Interface) (vars : List Placed) (ghosts : List String)
+    (entries : List NestedEntry) (f : Function) (k : ClauseKind) : Except Error (List Formula) :=
+  (f.clauses.filter (·.kind = k)).mapM (clause i vars ghosts entries f)
 
 /-- The value each ghost variable has after a call of `f`, in the order they are declared: what
     `update` says, or its value before the call. -/
-def updates (vars : List Placed) (ghosts : List String) (entries : List NestedEntry) (f : Function) :
-    Except Error (List Term) := do
+def updates (i : Interface) (vars : List Placed) (ghosts : List String)
+    (entries : List NestedEntry) (f : Function) : Except Error (List Term) := do
   let ups := f.clauses.filterMap fun c => match c.kind with
     | .update x => some (x, c)
     | _ => none
@@ -456,11 +508,11 @@ def updates (vars : List Placed) (ghosts : List String) (entries : List NestedEn
     throw ⟨pos, s!"the ghost variable '{x}' is updated twice"⟩
   if let some (x, c) := ups.find? fun (x, _) => !ghosts.contains x then
     throw ⟨c.pos, s!"unknown ghost variable '{x}'"⟩
-  (List.range ghosts.length).zip ghosts |>.mapM fun (i, x) =>
+  (List.range ghosts.length).zip ghosts |>.mapM fun (n, x) =>
     match ups.lookup x with
-    | none => .ok (.ghost i)
+    | none => .ok (.ghost n)
     | some c =>
-      match resolve (clauseScope vars ghosts entries f c.kind) c.expr with
+      match resolve (clauseScope i vars ghosts entries f c.kind) c.expr with
       | .ok (.num t) => .ok t
       | .ok r => .error ⟨c.pos, s!"the value of a ghost variable must be a number, not {r.describe}"⟩
       | .error msg => .error ⟨c.pos, msg⟩
@@ -472,6 +524,8 @@ def function (i : Interface) (vars : List Placed) (ghosts : List String) (f : Fu
   if let some x := duplicate? names then throw ⟨f.pos, s!"the parameter '{x}' is declared twice"⟩
   if let some x := names.find? (fun x => (findPlaced? vars x).isSome) then
     throw ⟨f.pos, s!"the parameter '{x}' has the name of a state variable"⟩
+  if let some x := names.find? (fun x => i.immutables.any (·.name = x)) then
+    throw ⟨f.pos, s!"the parameter '{x}' has the name of an immutable"⟩
   if let some x := names.find? ghosts.contains then
     throw ⟨f.pos, s!"the parameter '{x}' has the name of a ghost variable"⟩
   let returned := (f.returns.map (·.name)).filter (· != "")
@@ -480,6 +534,8 @@ def function (i : Interface) (vars : List Placed) (ghosts : List String) (f : Fu
     throw ⟨f.pos, s!"the return value '{x}' has the name of a parameter"⟩
   if let some x := returned.find? (fun x => (findPlaced? vars x).isSome) then
     throw ⟨f.pos, s!"the return value '{x}' has the name of a state variable"⟩
+  if let some x := returned.find? (fun x => i.immutables.any (·.name = x)) then
+    throw ⟨f.pos, s!"the return value '{x}' has the name of an immutable"⟩
   if let some x := returned.find? ghosts.contains then
     throw ⟨f.pos, s!"the return value '{x}' has the name of a ghost variable"⟩
   let sig := signature f.name (f.params.map (·.type))
@@ -493,10 +549,10 @@ def function (i : Interface) (vars : List Placed) (ghosts : List String) (f : Fu
         | .receive => .receive
         | .fallback => .fallback (i.selectors.map (·.2)) (i.unselected.contains .receive)
   let resolved (entries : List NestedEntry) : Except Error FunSpec := do
-    let requires ← clausesOf vars ghosts entries f .requires
-    let revertsIf ← clausesOf vars ghosts entries f .revertsIf
-    let ensures ← clausesOf vars ghosts entries f .ensures
-    let ups ← updates vars ghosts entries f
+    let requires ← clausesOf i vars ghosts entries f .requires
+    let revertsIf ← clausesOf i vars ghosts entries f .revertsIf
+    let ensures ← clausesOf i vars ghosts entries f .ensures
+    let ups ← updates i vars ghosts entries f
     return ⟨f.name, f.params, f.returns.map (·.type), entry, conj requires, disj revertsIf, conj ensures, ups,
       conj (slotFacts (slotCount vars) [] entries)⟩
   -- a `forall` assumes that its entries `m[a][b]` do not collide with those of the whole function, so
@@ -507,13 +563,15 @@ def function (i : Interface) (vars : List Placed) (ghosts : List String) (f : Fu
   | entries => resolved entries
 
 /-- The ghost variables of a file, checked: `uint256`, and names that are neither state variables
-    nor declared twice. -/
-def ghostDecls (vars : List Placed) (gs : List Ghost) : Except Error (List (String × Nat)) := do
+    nor immutables nor declared twice. -/
+def ghostDecls (i : Interface) (vars : List Placed) (gs : List Ghost) : Except Error (List (String × Nat)) := do
   if let some (x, pos) := repeated? (gs.map fun g => (g.name, g.pos)) then
     throw ⟨pos, s!"the ghost variable '{x}' is declared twice"⟩
   gs.mapM fun g => do
     if (findPlaced? vars g.name).isSome then
       throw ⟨g.pos, s!"the ghost variable '{g.name}' has the name of a state variable"⟩
+    if i.immutables.any (·.name = g.name) then
+      throw ⟨g.pos, s!"the ghost variable '{g.name}' has the name of an immutable"⟩
     if g.type ≠ .uint 256 then
       throw ⟨g.pos, s!"only uint256 ghost variables are supported, not {g.type.name}"⟩
     if g.init ≥ 2 ^ 256 then
@@ -521,8 +579,10 @@ def ghostDecls (vars : List Placed) (gs : List Ghost) : Except Error (List (Stri
     return (g.name, g.init)
 
 /-- The meaning of an invariant: a proposition about one state. -/
-def invariant (vars : List Placed) (ghosts : List String) (c : Clause) : Except Error Formula :=
-  match resolve ⟨vars, [], [], [], false, false, ghosts, true, true, slotCount vars, []⟩ c.expr with
+def invariant (i : Interface) (vars : List Placed) (ghosts : List String) (c : Clause) :
+    Except Error Formula :=
+  match resolve ⟨vars, [], [], [], false, false, ghosts, true, true, slotCount vars, [],
+    i.immutables, i.ownAddress⟩ c.expr with
   | .ok (.prop p) => .ok p
   | .ok r => .error ⟨c.pos, s!"an invariant must be a proposition, not {r.describe}"⟩
   | .error msg => .error ⟨c.pos, msg⟩
@@ -534,9 +594,9 @@ def check (i : Interface) (s : SpecFile) : Except Error Checked := do
   if s.contract ≠ i.contract then
     throw ⟨s.pos, s!"this specification is for '{s.contract}', but the contract is '{i.contract}'"⟩
   let vars := layout i.vars
-  let ghosts ← Resolve.ghostDecls vars s.ghosts
+  let ghosts ← Resolve.ghostDecls i vars s.ghosts
   let names := ghosts.map (·.1)
-  let invs ← s.invariants.mapM (Resolve.invariant vars names)
+  let invs ← s.invariants.mapM (Resolve.invariant i vars names)
   let fs ← s.functions.mapM (Resolve.function i vars names)
   if let some u := s.functions.findSome? fun f => f.unselected.bind fun u =>
       (i.selectors.lookup (u.name ++ "()")).map fun _ => (u, f.pos) then
@@ -552,7 +612,8 @@ def check (i : Interface) (s : SpecFile) : Except Error Checked := do
   let hasMapping := vars.any fun p => match p.type with
     | .mapping _ _ => true
     | _ => false
-  return ⟨s.contract, if hasMapping then some (slotCount vars) else none, fs, ghosts, Resolve.conj invs⟩
+  return ⟨s.contract, if hasMapping then some (slotCount vars) else none, fs, ghosts, Resolve.conj invs,
+    i.ownAddress, !i.immutables.isEmpty⟩
 
 /-- The specification written in `text`, checked against `i`, or an error with a line and column. -/
 def checkText (i : Interface) (text : String) : Except String Checked := do

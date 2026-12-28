@@ -59,6 +59,16 @@ theorem slotWord_updateStorage {τ} (acc : Account τ) (k v k' : UInt256) :
 theorem getD_find?_eq_slotWord (σ : Storage) (k : UInt256) :
     (σ.find? k).getD (.ofNat 0) = .ofNat (slotWord σ k) := (Ratsol.UInt256.ofNat_toNat _).symm
 
+/-- The word of a name after `setimmutable`: the value set, or the word it had for another name. -/
+theorem slotWord_insert (σ : Storage) (k v k' : UInt256) :
+    slotWord (σ.insert k v) k' = if k' = k then v.toNat else slotWord σ k' := by
+  unfold slotWord
+  rw [RBTree.RBMap.find?_insert]
+  by_cases h : k' = k
+  · subst h; simp
+  · have : compare k' k ≠ .eq := fun hc => h (UInt256.eq_of_compare hc)
+    simp [h, this]
+
 /-- The empty storage reads 0 everywhere. -/
 @[simp] theorem slotWord_empty (k : UInt256) : slotWord ∅ k = 0 := rfl
 
@@ -90,8 +100,8 @@ theorem meets_of_checkText {i : Interface} {code : Ast.YulContract} {text : Stri
 deployment. -/
 theorem establishes_of_checkText {i : Interface} {params : List Ratsol.Abi.SolType}
     {deploy : AccountAddress → UInt256 → List Nat → Outcome} {text : String} {c : Checked}
-    (h : checkText i text = .ok c) (hs : c.initStatement params deploy) :
-    Establishes i params deploy text := by
+    {self : AccountAddress} (h : checkText i text = .ok c)
+    (hs : c.initStatement params deploy self) : Establishes i params deploy text self := by
   unfold Establishes
   rw [h]
   exact hs

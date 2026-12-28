@@ -82,6 +82,10 @@ structure Counterexample where
   ghosts : List (String × Int) := []
   /-- The calldata, for a call to `receive` or `fallback`, in lowercase hexadecimal with `0x`. -/
   calldata : Option String := none
+  /-- The contract's address, if its code or the specification reads it. -/
+  self : Option Nat := none
+  /-- The values of the contract's immutables, with their names and types. -/
+  immutables : List (String × Ratsol.Abi.SolType × Nat) := []
   deriving DecidableEq, Repr
 
 /-- The result of the proof of one function of the specification. -/
@@ -143,7 +147,7 @@ structure Result where
 def trusted : List String := [
   "The specification, which a person must review and approve; it is identified by its hash.",
   "The Yul and EVM semantics of the EVMYulLean fork ratsol-lean pins (RatSOL-labs/EVMYulLean, tag \
-    ratsol-v0.6).",
+    ratsol-v0.7).",
   "The Yul parser and the translation of the specification into theorems, both in Lean.",
   "ABI encoding and storage layout rules in Lean, cross-checked with the selectors and the storage \
     layout solc reported.",
@@ -163,14 +167,14 @@ def trustedDeployment : List String := [
     parameters from solc's output, for the theorem about the deployment.",
   "The theorem about the deployment has the same hypothesis on keccak256, for the slots of every \
     address's entry, and the axioms it depends on are listed under deployment.theorem.axioms.",
-  "That the creation code returns the runtime bytecode: the theorem about the deployment is about \
-    the storage it leaves."]
+  "That the creation code returns the runtime bytecode, with the values of the immutables in it: the \
+    theorem about the deployment is about the storage it leaves and the values it sets."]
 
 /-- What a `DISPROVED` result relies on without proof. -/
 def trustedDisproved : List String := [
   "The specification, which a person must review and approve; it is identified by its hash.",
   "The Yul and EVM semantics of the EVMYulLean fork ratsol-lean pins (RatSOL-labs/EVMYulLean, tag \
-    ratsol-v0.6), including its keccak256, which computes the slots of mapping entries.",
+    ratsol-v0.7), including its keccak256, which computes the slots of mapping entries.",
   "The Yul parser and the translation of the specification into theorems, both in Lean.",
   "ABI encoding and storage layout rules in Lean, cross-checked with the selectors and the storage \
     layout solc reported.",
@@ -220,16 +224,23 @@ def StorageWord.toJson (w : StorageWord) : Json :=
   | some k => .mkObj [("mapping", toString w.slot), ("key", toString k), ("word", toString w.word)]
 
 def Counterexample.toJson (c : Counterexample) : Json :=
-  .mkObj [("requirement", c.requirement), ("violation", c.violation),
+  let values (vs : List (String × Ratsol.Abi.SolType × Nat)) : Json :=
+    .arr (vs.map fun (n, t, v) =>
+      Json.mkObj [("name", n), ("type", t.name), ("value", valueText t v)]).toArray
+  -- only for a contract that has them
+  let deployed : List (String × Json) :=
+    (c.self.map fun a => ("address", Json.str (addressHex a))).toList ++
+      if c.immutables.isEmpty then [] else [("immutables", values c.immutables)]
+  let call : List (String × Json) := [("requirement", c.requirement), ("violation", c.violation),
     ("caller", addressHex c.caller), ("value", toString c.value),
-    ("args", .arr (c.args.map fun (n, t, v) =>
-      Json.mkObj [("name", n), ("type", t.name), ("value", valueText t v)]).toArray),
+    ("args", values c.args),
     ("storage", .arr (c.storage.map StorageWord.toJson).toArray),
     ("witnesses", .arr (c.witnesses.map fun w => Json.str (toString w)).toArray),
     ("revertData", optJson .str c.revertData),
     ("ghosts", .arr (c.ghosts.map fun (n, v) =>
       Json.mkObj [("name", n), ("value", toString v)]).toArray),
     ("calldata", optJson .str c.calldata)]
+  .mkObj (call ++ deployed)
 
 def FunctionResult.toJson (f : FunctionResult) : Json :=
   .mkObj [("signature", f.signature), ("status", f.status),

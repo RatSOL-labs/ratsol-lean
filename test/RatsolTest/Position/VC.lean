@@ -23,7 +23,11 @@ def positionSpec : String := include_str "Position.spec"
 
 /-- What the specification is checked against: Position's name, state variables and selectors, which
 `lake exe crossCheck` compares with `solc`'s output. -/
-def interface : Interface := ⟨"Position", handWritten.vars, handWritten.selectors, []⟩
+def interface : Interface :=
+  { contract := "Position"
+    vars := handWritten.vars
+    selectors := handWritten.selectors
+    unselected := [] }
 
 set_option maxHeartbeats 4000000 in
 /-- `positionCode` meets `Position.spec`. -/

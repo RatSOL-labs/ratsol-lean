@@ -26,6 +26,11 @@ that follow run the runtime contract `readRuntime` reads from the same `irOptimi
 (`txStateWith`) on the storage the constructor left. That the AST is the meaning of those bytes is
 not proved here: the creation code is checked to return exactly the runtime bytecode `solc`
 reported, and the runtime AST is what `solc` reported for the same compilation.
+
+The immutables are the exception: the constructor computes their values, and on the EVM the deployed
+code holds them in place of the zeros in the runtime bytecode. Here the creation code returns the
+bytecode with the zeros and leaves the values next to it, by name (`immutablesAfter`); the calls that
+follow have to be given them (`txStateWith`).
 -/
 
 namespace Ratsol.Yul
@@ -99,11 +104,11 @@ theorem solcObjects_eq {yul creationName runtimeName : String} {creation runtime
       simp only [bind, Except.bind, hd, hnames.1, hnames.2]
       exact hobjects
 
-/-- A deployment of the creation code `code` at `contractAddr`, whose storage starts empty: `caller`
+/-- A deployment of the creation code `code` at `self`, whose storage starts empty: `caller`
     sends `value` wei, the code sees the bytes `bytes` (the creation bytecode followed by the
     constructor arguments) and the data objects `objects`. There is no calldata. -/
 def deployStateWith (code : YulContract) (bytes : ByteArray) (objects : List DataObject)
-    (caller : AccountAddress) (value : UInt256) : State :=
+    (caller : AccountAddress) (value : UInt256) (self : AccountAddress := contractAddr) : State :=
   let account : Account .Yul :=
     { code := code
     , balance := ⟨0⟩
@@ -111,7 +116,7 @@ def deployStateWith (code : YulContract) (bytes : ByteArray) (objects : List Dat
     , storage := ∅
     , tstorage := ∅ }
   let shared : SharedState .Yul :=
-    { accountMap := RBTree.RBMap.insert ∅ contractAddr account
+    { accountMap := RBTree.RBMap.insert ∅ self account
     , σ₀ := ∅
     , totalGasUsedInBlock := 0
     , transactionReceipts := #[]
@@ -119,7 +124,7 @@ def deployStateWith (code : YulContract) (bytes : ByteArray) (objects : List Dat
     , executionEnv :=
         { calldata := .empty
         , code := code
-        , codeOwner := contractAddr
+        , codeOwner := self
         , source := caller
         , weiValue := value
         , sender := caller

@@ -8,7 +8,8 @@ optimizer off), and one test function is written per case. The test replays the 
 the EVM and compares status, return data and storage with EVMYulLean's outcome (see src/DiffBase.sol).
 A creation case ("kind": "deploy") comes with its bytecode, which compile_objects.py compiled
 before EVMYulLean ran it; its test deploys that bytecode with the constructor arguments and compares
-status, the deployed code (or the revert data) and the new contract's storage.
+status, the deployed code (or the revert data) and the new contract's storage. If the case also calls
+the new contract, the call's status, return data and storage are compared instead of the code.
 
 The solc binary is taken from $SOLC, or `solc` on the PATH; its version must match foundry.toml.
 """
@@ -101,7 +102,21 @@ def deploy_function(case):
         f'hex"{hexstr(case["args"])}", slots, vals);'
     )
     status = lean["status"]
-    if status == "success":
+    if status == "success" and "call" in case:
+        # EVMYulLean must agree on the call too; an error of its own is always a difference.
+        called = case["leanCall"]
+        if called["status"] not in ("success", "revert"):
+            lines.append(f"        expectDeployLeanError(c, {json.dumps(called['status'])});")
+        else:
+            ok = called["status"] == "success"
+            storage = called["storage"] if ok else lean["storage"]
+            lines += words_array("expSlots", [k for k, _ in storage])
+            lines += words_array("expVals", [v for _, v in storage])
+            lines.append(
+                f'        expectDeployAndCall(c, hex"{hexstr(case["call"])}", {str(ok).lower()}, '
+                f'hex"{hexstr(called["returndata"])}", expSlots, expVals);'
+            )
+    elif status == "success":
         lines += words_array("expSlots", [k for k, _ in lean["storage"]])
         lines += words_array("expVals", [v for _, v in lean["storage"]])
         lines.append(f'        expectDeploy(c, hex"{hexstr(lean["returndata"])}", expSlots, expVals);')

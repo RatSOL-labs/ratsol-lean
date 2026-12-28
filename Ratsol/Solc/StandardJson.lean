@@ -14,7 +14,8 @@ contract from that output, in two parts that come from different places:
   functions a call can reach by selector (`external` and `public` functions, and the getters of
   `public` state variables). This is the source as written, before `solc` decides anything about
   storage or selectors. A `constant` is not among the variables: `solc` writes its value where it is
-  used, so it has no storage, and only the getter of a `public` one is declared. The types of the
+  used, so it has no storage, and only the getter of a `public` one is declared. An `immutable` has no
+  storage either; its declaration is kept apart, with the number the Yul names it by. The types of the
   constructor's parameters come from the AST too (`readConstructorParams`). What a contract inherits
   is read from the definitions of its base contracts, in the order of its linearization (`lineage`).
 - `Reported`, what `solc` computed from it: where each variable is stored (`storageLayout`) and the
@@ -23,7 +24,8 @@ contract from that output, in two parts that come from different places:
 `Ratsol.Solc.CrossCheck` recomputes the second from the first in Lean and compares.
 
 Reading is strict: a contract with anything outside the supported subset (a storage base slot set
-with `layout at`, an `immutable` or `transient` state variable, a type that is not in `Ratsol.Abi.SolType`) is an error, not something to skip, so that no part of the contract's
+with `layout at`, a `transient` state variable, a type that is not in `Ratsol.Abi.SolType`) is an error,
+not something to skip, so that no part of the contract's
 storage or interface goes unchecked. Only a constructor parameter outside the subset does not stop the
 reading: `Contract.constructorParams` then holds the reason, for whoever needs the constructor. Nor
 do `receive` and `fallback`, which have no selector: `Contract.unselected` names the ones the contract
@@ -50,12 +52,14 @@ def Function.signature (f : Function) : String := Ratsol.Abi.signature f.name f.
 
 /-- What the AST declares. -/
 structure Declarations where
-  /-- State variables in storage: every one but the constants, those of the most basic contract
-  first, each contract's in declaration order. Two may have the same name, if they are private. -/
+  /-- State variables in storage: every one but the constants and the immutables, those of the
+  most basic contract first, each contract's in declaration order. Two may have the same name, if they are private. -/
   vars : List Decl
   /-- `external` and `public` functions and getters: the contract's own first, each contract's in
   declaration order, without the ones it overrides. -/
   functions : List Function
+  /-- The immutables, in the order of the variables. Two may have the same name, if they are private. -/
+  immutables : List Immutable := []
   deriving Repr
 
 /-- One variable of `storageLayout`. -/
@@ -164,6 +168,13 @@ def readMember (decls : Declarations) (n : Json) (sources : Sources := []) : Exc
         -- Its type may be one outside the subset, such as `string`: it takes no storage, and its
         -- getter has no parameters, since Solidity has no constant mappings or arrays.
         return if isPublic then { decls with functions := withFunction ⟨name, []⟩ } else decls
+      if mutability == "immutable" then
+        -- Solidity has immutables of value types only
+        let t ← typeOfTypeName (← n.getObjVal? "typeName") sources
+        let id ← (← n.getObjVal? "id").getNat?
+        return { decls with
+          immutables := decls.immutables ++ [⟨name, t, id⟩]
+          functions := if isPublic then withFunction ⟨name, []⟩ else decls.functions }
       unless mutability == "mutable" do
         throw s!"{mutability} state variables are outside the supported subset{sources.at n}"
       -- `solc` calls a transient variable mutable; where it is stored tells it apart
@@ -171,7 +182,7 @@ def readMember (decls : Declarations) (n : Json) (sources : Sources := []) : Exc
         throw s!"transient state variables are outside the supported subset{sources.at n}"
       let t ← typeOfTypeName (← n.getObjVal? "typeName") sources
       let functions := if isPublic then withFunction ⟨name, getterParams t⟩ else decls.functions
-      return { vars := decls.vars ++ [⟨name, t⟩], functions }
+      return { decls with vars := decls.vars ++ [⟨name, t⟩], functions }
   | "FunctionDefinition" =>
     let kind ← getStr n "kind"
     let visibility ← getStr n "visibility"
@@ -229,8 +240,9 @@ def readDeclarations (chain : List Json) (sources : Sources := []) : Except Stri
   -- a function is found from the most derived contract on; storage starts with the most basic one
   let parts ← chain.foldlM (init := []) fun parts b => do
     let functions := (parts.head?.map (·.functions)).getD []
-    return (← (← getArr b "nodes").foldlM (readMember · · sources) ⟨[], functions⟩) :: parts
-  return ⟨parts.flatMap (·.vars), (parts.head?.map (·.functions)).getD []⟩
+    return (← (← getArr b "nodes").foldlM (readMember · · sources) { vars := [], functions }) :: parts
+  return { vars := parts.flatMap (·.vars), functions := (parts.head?.map (·.functions)).getD [],
+           immutables := parts.flatMap (·.immutables) }
 
 /-- The types of the constructor's parameters, in order, for a contract with the given `lineage`: none
 if the contract declares no constructor. An error if one is outside the supported subset. The

@@ -136,6 +136,32 @@ example : errorOf (readContract "{ datacopy(0, 0, 32) }") =
     some "builtin 'datacopy' reads the bytes of the code being run, which only creation code has" := by
   decide +kernel
 
+-- An immutable is named by a string literal. Creation code sets it, runtime code reads it, and
+-- neither does the other.
+example : (·.dispatcher) <$> readCreation
+      "object \"C\" { code { { setimmutable(128, \"7\", 42) } } object \"C_deployed\" { code { } } }" =
+    .ok <s { setimmutable(128, 0x3700000000000000000000000000000000000000000000000000000000000000, 42) } > := by
+  kernel_rfl
+example : (·.dispatcher) <$> readContract "{ { pop(loadimmutable(\"12\")) } }" =
+    .ok <s { pop(loadimmutable(0x3132000000000000000000000000000000000000000000000000000000000000)) } > := by
+  kernel_rfl
+example : Lower.immutableWord 12 = 0x3132 * 2 ^ 240 := by decide +kernel
+-- `solc` assembles only the first of two for one name, in whatever function they are.
+example : errorOf (readCreation "object \"C\" { code { { setimmutable(0, \"7\", 1) f() }
+      function f() { if caller() { setimmutable(0, \"7\", 2) } } } object \"C_deployed\" { code { } } }") =
+    some "an immutable is set by two setimmutable statements" := by
+  decide +kernel
+example : (readCreation "object \"C\" { code { { setimmutable(0, \"7\", 1) setimmutable(0, \"8\", 1) } }
+      object \"C_deployed\" { code { } } }").toOption.isSome = true := by
+  decide +kernel
+example : errorOf (readContract "{ setimmutable(0, \"7\", 1) }") =
+    some "builtin 'setimmutable' sets an immutable of the code to deploy, which only creation code has" := by
+  decide +kernel
+example : errorOf (readCreation
+      "object \"C\" { code { { pop(loadimmutable(\"7\")) } } object \"C_deployed\" { code { } } }") =
+    some "builtin 'loadimmutable' reads an immutable of deployed code, and creation code has none" := by
+  decide +kernel
+
 /-- Creation code of the contract `CappedCounterWithLimit` that evaluates `e`. -/
 def longNameText (e : String) : String :=
   "object \"CappedCounterWithLimit_35\" { code { { pop(" ++ e ++ ") } } \

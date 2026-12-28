@@ -31,6 +31,9 @@ the middle of the execution shows them as `codeBytes`. The slot of a mapping ent
 writes is computed in front of the arguments in memory; the sum of the mapping after the write
 follows from the one before it, as in `vc_meets` (`vc_sum_facts`).
 
+If the statement is about any address of the contract, that is `self` in the goals. The invariant may read
+immutables: `setimmutable` records their values, and the invariant is about the last ones.
+
 If goals are left open, `vc_deployment` fails and shows them, by part of the statement. An invariant
 that is false after the deployment leaves such a goal, and so does creation code that does not end
 within the interpreter's fuel.
@@ -191,7 +194,7 @@ private def runDeployment (creation : Expr) (size : Nat) (hsize : Expr) (types :
   let words ← (← getMainGoal).withContext <| (Array.range arity).mapM fun i =>
     argWord types[i]! (mkFVar args[2 * i]!)
   evalTactic (← `(tactic| simp (config := { failIfUnchanged := false }) only
-    [Ratsol.Yul.callReverted, Ratsol.Yul.storageAfter, EvmYul.Yul.callDispatcher,
+    [Ratsol.Yul.callReverted, Ratsol.Yul.storageAfter, Ratsol.Yul.immutablesAfter, EvmYul.Yul.callDispatcher,
     Ratsol.Yul.deployStateWith]))
   evalTactic (← `(tactic| add_code_eqns))
   let g ← getMainGoal
@@ -243,6 +246,21 @@ private def checkParams (params : Expr) : MetaM (Array Expr × Expr) := do
     mkForallFVars #[t] (← mkArrow mem (← isParam t))
   return (types, ← mkDecideProof all)
 
+/-- Replaces the main goal `forallSelf any k` by `k` of the address it is about: any address, `self`, or
+    `contractAddr`. -/
+private def introSelf : TacticM Unit := do
+  let g ← getMainGoal
+  g.withContext do
+    let_expr Ratsol.Spec.forallSelf any k := ← instantiateMVars (← g.getType)
+      | throwError "vc_deployment: unexpected statement"
+    if (← whnfD any).isConstOf ``true then
+      let all ← withLocalDeclD `self (mkConst ``AccountAddress) fun self =>
+        mkForallFVars #[self] (k.beta #[self])
+      let (_, g) ← (← g.replaceTargetDefEq all).intro `self
+      replaceMainGoal [g]
+    else
+      replaceMainGoal [← g.replaceTargetDefEq (k.beta #[mkConst ``contractAddr])]
+
 set_option hygiene false in
 /-- Proves `g`, a goal `DeploymentEstablishes interface params yul creation runtime text`, or returns
     the goals left open, with the part of the statement they belong to; `g` is then not assigned. -/
@@ -265,6 +283,7 @@ private def proveDeployment (g : MVarId) : TacticM (List (String × List MVarId)
   let ends ← mkFreshExprSyntheticOpaqueMVar endsTy
   let establishes ← mkFreshExprSyntheticOpaqueMVar establishesTy
   setGoals [ends.mvarId!]
+  introSelf
   evalTactic (← `(tactic| simp only [Ratsol.Spec.EndsOrReverts, Ratsol.Spec.forallArgs,
     Ratsol.Abi.encodeArgs_nil, Ratsol.Abi.encodeArgs_cons, Ratsol.Abi.SolType.encode,
     Nat.reduceSub, Nat.reduceMul, Nat.reducePow, Nat.one_mul]))
@@ -272,6 +291,7 @@ private def proveDeployment (g : MVarId) : TacticM (List (String × List MVarId)
     [Ratsol.Abi.SolType.bound]))
   let endsOpen ← run
   setGoals [establishes.mvarId!]
+  introSelf
   evalTactic (← `(tactic| establishes_goal))
   let establishesOpen ← do
     if (← getGoals).isEmpty then pure [] else

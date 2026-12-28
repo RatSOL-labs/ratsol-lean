@@ -31,7 +31,7 @@ def calls : List (String × String) := [
   ("coinbase", "coinbase()"), ("prevrandao", "prevrandao()"), ("gaslimit", "gaslimit()"),
   ("basefee", "basefee()"), ("blobbasefee", "blobbasefee()"), ("blockhash", "blockhash(1)"),
   ("origin", "origin()"), ("gasprice", "gasprice()"), ("blobhash", "blobhash(0)"),
-  ("gas", "gas()"), ("tload", "tload(0)"), ("address", "address()"), ("balance", "balance(1)"),
+  ("gas", "gas()"), ("tload", "tload(0)"), ("balance", "balance(1)"),
   ("selfbalance", "selfbalance()"), ("extcodesize", "extcodesize(1)"),
   ("extcodecopy", "extcodecopy(1, 0, 0, 32)"), ("extcodehash", "extcodehash(1)"),
   ("call", "call(0, 1, 0, 0, 0, 0, 0)"), ("callcode", "callcode(0, 1, 0, 0, 0, 0, 0)"),
@@ -121,8 +121,8 @@ def hash : Construct := ⟨⟨"`sha256`", " (a.sol:5)"⟩, ["staticcall", "gas"]
 #guard refused "" "sstore(0, timestamp())" [{ timestamp with runtime := false }] ==
   some "the runtime code uses timestamp (block.timestamp)"
 -- the Yul no construct accounts for is named after them
-#guard refused "" "sstore(0, timestamp()) pop(address())" [timestamp] ==
-  some "`block.timestamp` (a.sol:3); the runtime code uses address (address(this))"
+#guard refused "" "sstore(0, timestamp()) pop(chainid())" [timestamp] ==
+  some "`block.timestamp` (a.sol:3); the runtime code uses chainid (block.chainid)"
 -- constructs alone refuse nothing
 #guard refused "" "sstore(0, 1)" [timestamp, hash, loop] == none
 

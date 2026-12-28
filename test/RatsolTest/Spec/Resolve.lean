@@ -1,3 +1,4 @@
+import Ratsol.Tactic.KernelRfl
 import Ratsol.Spec.Resolve
 
 /-!
@@ -36,7 +37,7 @@ def err (text : String) : String :=
 
 /-- The `ensures` formula of `f() returns (uint256 a, bool, int24 b)` with the clause `e`. -/
 def ensuresOfSeveral (e : String) : Except String Formula :=
-  (checkText ⟨"C", [⟨"total", .uint 256⟩], [("f()", 1)], []⟩
+  (checkText { contract := "C", vars := [⟨"total", .uint 256⟩], selectors := [("f()", 1)], unselected := [] }
     ("spec C { function f() returns (uint256 a, bool, int24 b) { ensures " ++ e ++ "; } }")).map
       fun c => (c.functions.map (·.ensures)).headD .ff
 
@@ -50,9 +51,13 @@ example : ensuresOfSeveral "forall (uint8 a) a == 0" =
 
 -- Two private variables of the same name, of a contract and of its base contract: the name says neither,
 -- and the other variables can still be read.
-example : (checkText ⟨"C", [⟨"x", .bool⟩, ⟨"y", .uint 256⟩, ⟨"x", .uint 256⟩], [("f()", 1)], []⟩
+example : (checkText
+    { contract := "C", vars := [⟨"x", .bool⟩, ⟨"y", .uint 256⟩, ⟨"x", .uint 256⟩],
+      selectors := [("f()", 1)], unselected := [] }
     "spec C { function f() { ensures x == 0; } }").toOption.isNone = true := rfl
-example : (checkText ⟨"C", [⟨"x", .bool⟩, ⟨"y", .uint 256⟩, ⟨"x", .uint 256⟩], [("f()", 1)], []⟩
+example : (checkText
+    { contract := "C", vars := [⟨"x", .bool⟩, ⟨"y", .uint 256⟩, ⟨"x", .uint 256⟩],
+      selectors := [("f()", 1)], unselected := [] }
     "spec C { function f() { ensures y == 0; } }").map (·.functions.map (·.ensures)) =
       .ok [.eq (.word false 1) (.lit 0)] := rfl
 
@@ -97,7 +102,9 @@ example : (checkText iface "spec C { function h(address a) { reverts_if msg.valu
       (.selector 1, .tt, .ff, .tt), (.selector 2, .tt, .ff, .tt)]) := rfl
 
 -- Without a mapping there is no hypothesis.
-example : (checkText ⟨"C", [⟨"owner", .address⟩], [("f()", 1)], []⟩ "spec C { function f() { } }").map (·.slotsHyp) =
+example : (checkText
+    { contract := "C", vars := [⟨"owner", .address⟩],
+      selectors := [("f()", 1)], unselected := [] } "spec C { function f() { } }").map (·.slotsHyp) =
     .ok none := rfl
 
 -- Errors, at the clause or the function.
@@ -145,8 +152,8 @@ example : err "spec C { function f() { } function f() { } }" =
 -- `bytesN`: `tag`, `stage` and `code` share slot 0, `hash` fills slot 1. Values of the same `N`
 -- compare with `==` and `!=` only, and `forall` ranges over all of them.
 def bytesEnsures (e : String) : Except String Formula :=
-  (checkText ⟨"C", [⟨"tag", .fixedBytes 4⟩, ⟨"stage", .uint 24⟩, ⟨"code", .fixedBytes 20⟩,
-      ⟨"hash", .fixedBytes 32⟩], [("f(bytes4,bytes32)", 1)], []⟩
+  (checkText { contract := "C", vars := [⟨"tag", .fixedBytes 4⟩, ⟨"stage", .uint 24⟩, ⟨"code", .fixedBytes 20⟩,
+      ⟨"hash", .fixedBytes 32⟩], selectors := [("f(bytes4,bytes32)", 1)], unselected := [] }
     ("spec C { function f(bytes4 t, bytes32 h) returns (bytes20) { ensures " ++ e ++ "; } }")).map
       fun c => (c.functions.map (·.ensures)).headD .ff
 
@@ -172,8 +179,8 @@ example : bytesEnsures "type(bytes4).max == 0" =
 -- `intN`: `lower` and `upper` share slot 0 with `stage`, `pnl` fills slot 1. A signed value is the
 -- integer its bits stand for, and it is a number like the unsigned ones.
 def signedEnsures (e : String) : Except String Formula :=
-  (checkText ⟨"C", [⟨"lower", .int 24⟩, ⟨"upper", .int 24⟩, ⟨"stage", .uint 24⟩, ⟨"pnl", .int 256⟩,
-      ⟨"deltas", .mapping .address (.int 256)⟩], [("f(int24,int256)", 1)], []⟩
+  (checkText { contract := "C", vars := [⟨"lower", .int 24⟩, ⟨"upper", .int 24⟩, ⟨"stage", .uint 24⟩, ⟨"pnl", .int 256⟩,
+      ⟨"deltas", .mapping .address (.int 256)⟩], selectors := [("f(int24,int256)", 1)], unselected := [] }
     ("spec C { function f(int24 t, int256 d) returns (int24) { ensures " ++ e ++ "; } }")).map
       fun c => (c.functions.map (·.ensures)).headD .ff
 
@@ -244,7 +251,9 @@ example : err "spec C { ghost uint256 n = 0x100000000000000000000000000000000000
 -- `receive` and `fallback` need a block each. The one of `fallback` covers the calls that no selector
 -- and no `receive` handles.
 def errUnselected (unselected : List Syntax.Unselected) (text : String) : String :=
-  match checkText ⟨"C", [], [("f()", 1), ("g()", 2)], unselected⟩ text with
+  match checkText
+      { contract := "C", vars := [],
+        selectors := [("f()", 1), ("g()", 2)], unselected := unselected } text with
   | .ok c => s!"ok: {repr (c.functions.map (·.entry))}"
   | .error e => e
 
@@ -260,7 +269,9 @@ def errUnselected (unselected : List Syntax.Unselected) (text : String) : String
   "line 1, column 58: the function receive() is specified twice"
 #guard errUnselected [.receive] "spec C { receive() { ensures result == 0; } function f() { } function g() { } }" ==
   "line 1, column 22: result needs a function that returns a value"
-#guard (match checkText ⟨"C", [], [("receive()", 1)], [.receive]⟩
+#guard (match checkText
+    { contract := "C", vars := [],
+      selectors := [("receive()", 1)], unselected := [.receive] }
     "spec C { receive() { } function receive() { } }" with
   | .ok _ => "ok"
   | .error e => e) ==
@@ -276,9 +287,12 @@ example : err "// comment\nspec C { }" = "line 2, column 6: the function f() has
 
 -- A mapping inside a mapping, `allowance` in slot 1 of 3, next to a mapping (slot 0) and an address.
 def nestedIface : Interface :=
-  ⟨"C", [⟨"balances", .mapping .address (.uint 256)⟩,
+  { contract := "C"
+    vars := [⟨"balances", .mapping .address (.uint 256)⟩,
     ⟨"allowance", .mapping .address (.mapping .address (.uint 256))⟩, ⟨"owner", .address⟩,
-    ⟨"ids", .mapping .address (.mapping (.uint 256) (.uint 256))⟩], [("f(address,uint256)", 1)], []⟩
+    ⟨"ids", .mapping .address (.mapping (.uint 256) (.uint 256))⟩]
+    selectors := [("f(address,uint256)", 1)]
+    unselected := [] }
 
 /-- What the statement of `f(address to, uint256 x)` with the clauses `clauses` assumes of the slots of
 nested entries, and its `ensures`. -/
@@ -330,12 +344,82 @@ example : nestedErr "spec C { function f(address to, uint256 x) { ensures ids[to
 example : nestedErr "spec C { function f(address to, uint256 x) { ensures allowance[to][x] == 0; } }" =
     "line 1, column 46: a key of 'allowance' must be an address, not a number" := rfl
 example : nestedErr "spec C { function f(address to, uint256 x) { ensures allowance[to][x == 0 ? to : owner] == 0; } }" =
-    "line 1, column 46: a key of 'allowance' must be msg.sender, a parameter, a state variable or a forall variable" := rfl
+    "line 1, column 46: a key of 'allowance' must be msg.sender, address(this), a parameter, a state variable, an immutable or a forall variable" := rfl
 example : nestedErr "spec C { function f(address to, uint256 x) { ensures allowance[to][to][to] == 0; } }" =
     "line 1, column 46: only a state variable can be indexed" := rfl
 example : nestedErr "spec C { function f(address to, uint256 x) { reverts_if forall (address a) allowance[a][to] == 0; } }" =
     "line 1, column 46: a forall variable can be a key of 'allowance' only in ensures" := rfl
 example : nestedErr "spec C { invariant forall (address a) allowance[a][a] == 0; }" =
     "line 1, column 10: an invariant cannot read an entry of 'allowance', a mapping inside a mapping" := rfl
+
+/-! ## Immutables and the contract's address -/
+
+/-- A contract with the state variable `total` and an immutable of each kind of type. -/
+def immutableIface : Interface where
+  contract := "C"
+  vars := [⟨"total", .uint 256⟩, ⟨"allowance", .mapping .address (.mapping .address (.uint 256))⟩]
+  selectors := [("f(uint256)", 1)]
+  unselected := []
+  immutables := [⟨"self", .address, 3⟩, ⟨"cap", .uint 256, 5⟩, ⟨"tick", .int 24, 7⟩,
+    ⟨"tag", .fixedBytes 4, 9⟩, ⟨"hash", .fixedBytes 32, 11⟩, ⟨"on", .bool, 13⟩]
+  ownAddress := true
+
+def immutableEnsures (e : String) : Except String Formula :=
+  (checkText immutableIface ("spec C { function f(uint256 x) { ensures " ++ e ++ "; } }")).map
+    fun c => (c.functions.map (·.ensures)).headD .ff
+
+/-- The word that names the immutable with the number `id`: one or two ASCII digits, left-aligned. -/
+def nameWord (id : Nat) : Nat :=
+  if id < 10 then (48 + id) * 2 ^ 248 else (49 * 256 + 48 + id % 10) * 2 ^ 240
+
+example : immutableEnsures "self == address(this)" =
+    .ok (.eq (.immutableField ⟨nameWord 3, 0, 20⟩) .self) := by kernel_rfl
+example : immutableEnsures "total <= cap" =
+    .ok (.le (.word false 0) (.immutable (nameWord 5))) := by kernel_rfl
+example : immutableEnsures "tick < 0" =
+    .ok (.lt (.signed 24 (.immutableField ⟨nameWord 7, 0, 3⟩)) (.lit 0)) := by kernel_rfl
+-- a `bytes4` is at the high end of its word
+example : immutableEnsures "tag == tag && hash == hash" =
+    .ok (.and (.eq (.immutableField ⟨nameWord 9, 28, 4⟩) (.immutableField ⟨nameWord 9, 28, 4⟩))
+      (.eq (.immutable (nameWord 11)) (.immutable (nameWord 11)))) := by kernel_rfl
+example : immutableEnsures "on" = .ok (.isTrue (.immutable (nameWord 13))) := by kernel_rfl
+-- the same before and after the call
+example : immutableEnsures "old(cap) == cap" =
+    .ok (.eq (.immutable (nameWord 5)) (.immutable (nameWord 5))) := by kernel_rfl
+-- both can be a key of a nested mapping
+example : immutableEnsures "allowance[address(this)][self] == 0" =
+    .ok (.eq (.nested false 1 .self (.immutableField ⟨nameWord 3, 0, 20⟩)) (.lit 0)) := by kernel_rfl
+
+def immutableErr (i : Interface) (text : String) : String :=
+  match checkText i text with
+  | .ok _ => "ok"
+  | .error e => e
+
+example : immutableErr immutableIface
+    "spec C { invariant self == address(this) && total <= cap; function f(uint256 x) { } }" = "ok" := by
+  kernel_rfl
+example : immutableErr { immutableIface with ownAddress := false }
+    "spec C { function f(uint256 x) { requires msg.sender != address(this); } }" =
+    "line 1, column 34: address(this) needs an interface that says that the contract's address matters" := by
+  kernel_rfl
+-- a name is declared once
+example : immutableErr immutableIface "spec C { function f(uint256 cap) { } }" =
+    "line 1, column 10: the parameter 'cap' has the name of an immutable" := by kernel_rfl
+example : immutableErr immutableIface "spec C { ghost uint256 cap = 0; function f(uint256 x) { } }" =
+    "line 1, column 10: the ghost variable 'cap' has the name of an immutable" := by kernel_rfl
+example : immutableErr immutableIface
+    "spec C { function f(uint256 x) returns (uint256 cap, bool b) { } }" =
+    "line 1, column 10: the return value 'cap' has the name of an immutable" := by kernel_rfl
+example : immutableErr immutableIface "spec C { function f(uint256 x) { ensures cap[msg.sender] == 0; } }" =
+    "line 1, column 34: 'cap' is not a mapping" := by kernel_rfl
+-- private ones of a contract and its base contract may share a name, with a state variable too
+example : immutableErr { immutableIface with immutables := [⟨"cap", .uint 256, 5⟩, ⟨"cap", .uint 8, 7⟩] }
+    "spec C { function f(uint256 x) { ensures cap == 0; } }" =
+    "line 1, column 34: 'cap' is the name of several state variables, of the contract and of the \
+      contracts it inherits from" := by kernel_rfl
+example : immutableErr { immutableIface with immutables := [⟨"total", .uint 256, 5⟩] }
+    "spec C { function f(uint256 x) { ensures total == 0; } }" =
+    "line 1, column 34: 'total' is the name of several state variables, of the contract and of the \
+      contracts it inherits from" := by kernel_rfl
 
 end RatsolTest.Spec.Resolve

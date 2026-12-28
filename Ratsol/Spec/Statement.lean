@@ -54,6 +54,17 @@ contract has `receive`. Such a call is `callWith code σ caller value calldata`:
 The call runs `callDispatcher` with fuel 100 on a single account holding the code and the storage
 (`Ratsol.Yul.Harness.txStateWith`).
 
+## The contract's address and its immutables
+
+A call also depends on where the contract is deployed and on the values its constructor gave its
+immutables. If the contract's code or the specification reads `address(this)`
+(`Interface.ownAddress`), the statement is about every address: `∀ self` comes before `σ`. If the
+contract has immutables, it is about any values of them, `∀ immutables`, also before `σ`: the word the
+code has for each, by name. An immutable never changes, so a specification reads the same value before
+and after the call. What the constructor makes true of the values (`fee <= 100`, `__self ==
+address(this)`) is not assumed: a specification says it as an invariant, which the deployment has to
+establish. Without them, the contract is at `contractAddr` and nothing is quantified.
+
 ## Invariants and ghost variables
 
 A specification with invariants (`I`, all of them together) and ghost variables changes each
@@ -82,16 +93,32 @@ namespace Ratsol.Spec
 open EvmYul EvmYul.Yul Ratsol.Abi Ratsol.Yul Ratsol.Layout
 
 /-- The outcome of `caller` calling the function with selector `sel` with the argument words `args`
-and `value` wei, on the contract with runtime code `code` and storage `σ`. -/
+and `value` wei, on the contract with runtime code `code` and storage `σ`, at the address `self` and
+with the values `immutables` for its immutables. -/
 def call (code : Ast.YulContract) (σ : Storage) (caller : AccountAddress) (value : UInt256) (sel : Nat)
-    (args : List Nat) : Except Yul.Exception (Yul.State × List Literal) :=
-  callDispatcher 100 .none (txStateWith code σ caller value (calldataOf sel args))
+    (args : List Nat) (self : AccountAddress := contractAddr) (immutables : Storage := ∅) :
+    Except Yul.Exception (Yul.State × List Literal) :=
+  callDispatcher 100 .none (txStateWith code σ caller value (calldataOf sel args) self immutables)
+
+/-- `∀ self, k self` if `any`, and otherwise `k` of the address `contractAddr`. -/
+def forallSelf (any : Bool) (k : AccountAddress → Prop) : Prop :=
+  match any with
+  | true => ∀ self : AccountAddress, k self
+  | false => k contractAddr
+
+/-- `∀ immutables, k immutables` if `any`, and otherwise `k` of no values. -/
+def forallImmutables (any : Bool) (k : Storage → Prop) : Prop :=
+  match any with
+  | true => ∀ immutables : Storage, k immutables
+  | false => k ∅
 
 /-- The outcome of `caller` calling the contract with runtime code `code` and storage `σ` with
-`calldata`, as it is, and `value` wei. -/
+`calldata`, as it is, and `value` wei, at the address `self` and with the values `immutables` for its
+immutables. -/
 def callWith (code : Ast.YulContract) (σ : Storage) (caller : AccountAddress) (value : UInt256)
-    (calldata : ByteArray) : Except Yul.Exception (Yul.State × List Literal) :=
-  callDispatcher 100 .none (txStateWith code σ caller value calldata)
+    (calldata : ByteArray) (self : AccountAddress := contractAddr) (immutables : Storage := ∅) :
+    Except Yul.Exception (Yul.State × List Literal) :=
+  callDispatcher 100 .none (txStateWith code σ caller value calldata self immutables)
 
 /-- `calldata` runs `fallback` in a contract with the given `selectors`: it does not start with one of
 them and, if the contract has `receive`, is not empty. -/
@@ -103,15 +130,16 @@ instance (selectors : List Nat) (hasReceive : Bool) (calldata : ByteArray) :
   inferInstanceAs (Decidable (_ ∧ _))
 
 /-- `k r` for the outcome `r` of every call that reaches a function by `e`, with the argument words
-`args` for one with a selector. -/
+`args` for one with a selector, on a contract at the address `self` with the values `immutables` for its
+immutables. -/
 def Entry.forallCalls (e : Entry) (code : Ast.YulContract) (σ : Storage) (caller : AccountAddress)
-    (value : UInt256) (args : List Nat)
+    (value : UInt256) (args : List Nat) (self : AccountAddress) (immutables : Storage)
     (k : Except Yul.Exception (Yul.State × List Literal) → Prop) : Prop :=
   match e with
-  | .selector n => k (call code σ caller value n args)
-  | .receive => k (callWith code σ caller value .empty)
+  | .selector n => k (call code σ caller value n args self immutables)
+  | .receive => k (callWith code σ caller value .empty self immutables)
   | .fallback selectors hasReceive => ∀ calldata : ByteArray, calldata.size < 2 ^ 256 →
-      Unmatched selectors hasReceive calldata → k (callWith code σ caller value calldata)
+      Unmatched selectors hasReceive calldata → k (callWith code σ caller value calldata self immutables)
 
 /-- `∀ x₁ < bound T₁, ..., ∀ xₙ < bound Tₙ, k [x₁, ..., xₙ]`. -/
 def forallArgs : List SolType → (List Nat → Prop) → Prop
@@ -150,52 +178,63 @@ def wordBytes : List Nat → ByteArray
 that returns values, return the encoding, 32 bytes each, of some values `rs` of the types `returns`;
 then `post σ' rs` (`rs` is empty for a function that returns nothing). -/
 def Succeeds (returns : List SolType) (r : Except Yul.Exception (Yul.State × List Literal))
-    (post : Storage → List Nat → Prop) : Prop :=
-  ∃ σ', storageAfter r = some σ' ∧
+    (post : Storage → List Nat → Prop) (self : AccountAddress := contractAddr) : Prop :=
+  ∃ σ', storageAfter r self = some σ' ∧
     match returns with
     | [] => post σ' []
     | ts => existsResults ts fun rs =>
         returnData r = some (wordBytes (encodeArgs ts rs)) ∧ post σ' rs
 
 /-- The theorem that `code` meets the specification `f`, for a specification with the invariant
-`inv` and `ghosts` ghost variables, without the keccak256 hypothesis on the contract's mappings. -/
-def FunSpec.statement (code : Ast.YulContract) (inv : Formula) (ghosts : Nat) (f : FunSpec) : Prop :=
+`inv` and `ghosts` ghost variables, and a contract at the address `self` with the values `immutables`
+for its immutables, without the keccak256 hypothesis on the contract's mappings. -/
+def FunSpec.statement (code : Ast.YulContract) (inv : Formula) (ghosts : Nat) (f : FunSpec)
+    (self : AccountAddress := contractAddr) (immutables : Storage := ∅) : Prop :=
   ∀ (σ : Storage) (caller : AccountAddress) (value : UInt256),
     forallGhosts ghosts fun gs =>
     forallArgs (f.params.map (·.type)) fun args =>
-      let env : Env := ⟨σ, σ, caller, value, args, [], [], gs⟩
+      let env : Env := ⟨σ, σ, caller, value, args, [], [], gs, self, immutables⟩
       assuming f.slots env <|
       assuming inv env <|
       assuming f.requires env <|
-        f.entry.forallCalls code σ caller value (encodeArgs (f.params.map (·.type)) args) fun r =>
+        f.entry.forallCalls code σ caller value (encodeArgs (f.params.map (·.type)) args) self immutables fun r =>
         (f.revertsIf.holds env → callReverted r = true) ∧
         (¬ f.revertsIf.holds env →
-          Succeeds f.returns r fun σ' rs =>
+          Succeeds f.returns r (self := self) fun σ' rs =>
             let env' := { env with post := σ', results := rs }
             andAlso (f.ensures.holds env') inv { env' with ghosts := f.updates.map (·.eval env') })
 
 /-- The signature of a specified function, `f(T1,T2)`. -/
 def FunSpec.signature (f : FunSpec) : String := Ratsol.Abi.signature f.name (f.params.map (·.type))
 
+/-- The theorem that `code` meets the specification of `f`, wherever the contract is deployed and
+whatever its immutables are, without the keccak256 hypothesis. -/
+def Checked.statementAnywhere (c : Checked) (code : Ast.YulContract) (f : FunSpec) : Prop :=
+  forallSelf c.ownAddress fun self =>
+    forallImmutables c.hasImmutables fun immutables =>
+      f.statement code c.invariant c.ghosts.length self immutables
+
 /-- The theorem that `code` meets the specification of `f`, under the specification's keccak256
 hypothesis. -/
 def Checked.statement (c : Checked) (code : Ast.YulContract) (f : FunSpec) : Prop :=
   match c.slotsHyp with
-  | none => f.statement code c.invariant c.ghosts.length
-  | some n => MappingSlotsInjective n → f.statement code c.invariant c.ghosts.length
+  | none => c.statementAnywhere code f
+  | some n => MappingSlotsInjective n → c.statementAnywhere code f
 
 /-- The theorem that a deployment establishes the invariant: for any caller, value and constructor
 arguments of the types `params`, a deployment `deploy caller value words`, for the ABI words of the
 arguments, that ends normally leaves a storage in which the invariant holds, with the ghost
-variables at their values at deployment. Under the specification's keccak256 hypothesis. A
+variables at their values at deployment and the immutables at the values the constructor set
+(`immutablesAfter`). `self` is the address `deploy` deploys to. Under the specification's keccak256 hypothesis. A
 deployment that reverts establishes nothing and needs nothing. -/
 def Checked.initStatement (c : Checked) (params : List SolType)
-    (deploy : AccountAddress → UInt256 → List Nat → Except Yul.Exception (Yul.State × List Literal)) :
-    Prop :=
+    (deploy : AccountAddress → UInt256 → List Nat → Except Yul.Exception (Yul.State × List Literal))
+    (self : AccountAddress := contractAddr) : Prop :=
   let s := ∀ (caller : AccountAddress) (value : UInt256),
     forallArgs params fun args =>
-      ∀ σ, storageAfter (deploy caller value (encodeArgs params args)) = some σ →
-        c.invariant.holds ⟨σ, σ, caller, value, args, [], [], c.ghosts.map fun g => (g.2 : Int)⟩
+      ∀ σ, storageAfter (deploy caller value (encodeArgs params args)) self = some σ →
+        c.invariant.holds ⟨σ, σ, caller, value, args, [], [], c.ghosts.map fun g => (g.2 : Int),
+          self, immutablesAfter (deploy caller value (encodeArgs params args))⟩
   match c.slotsHyp with
   | none => s
   | some n => MappingSlotsInjective n → s
@@ -223,12 +262,13 @@ kernel is not affected. -/
   | .error _ => False
 
 /-- A deployment establishes the invariant of the specification written in `text`, for a contract
-with interface `i` and constructor parameters of the types `params` (`Checked.initStatement`). -/
+with interface `i` and constructor parameters of the types `params`, which `deploy` deploys to the
+address `self` (`Checked.initStatement`). -/
 @[irreducible] def Establishes (i : Interface) (params : List SolType)
     (deploy : AccountAddress → UInt256 → List Nat → Except Yul.Exception (Yul.State × List Literal))
-    (text : String) : Prop :=
+    (text : String) (self : AccountAddress := contractAddr) : Prop :=
   match checkText i text with
-  | .ok c => c.initStatement params deploy
+  | .ok c => c.initStatement params deploy self
   | .error _ => False
 
 /-- The hash that names the specification in a report: SHA-256 of the bytes of `text`, in

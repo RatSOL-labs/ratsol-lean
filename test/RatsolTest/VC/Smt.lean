@@ -566,8 +566,9 @@ open Ratsol.VC.Smt in
 #guard
   let q : Query := Query.mk "(check-sat)\n" "v0" none [some "v1", none]
     [(.slot 2, "v2"), (.entry 0 ["v3"], "v4"), (.entry 1 ["v6", "v7"], "v8")] ["v5"]
-    [some "v9", none] [(0, "v10")] (some "v11") none
-  Query.fromJson? q.toJson == .ok q
+    [some "v9", none] [(0, "v10")] (some "v11") none none []
+  let deployed := { q with self := "v13", immutables := [(7, "v12")] }
+  Query.fromJson? q.toJson == .ok q && Query.fromJson? deployed.toJson == .ok deployed
 
 -- a mapping entry has a key
 open Ratsol.VC.Smt in
