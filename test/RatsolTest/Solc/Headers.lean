@@ -73,6 +73,21 @@ def constant (type : String) : Json := json% {nodeType: "VariableDeclaration", n
 #guard (Headers.getter? (constant "uint256")).toOption == some (some ⟨"X", [], .one (.uint 256)⟩)
 #guard (Headers.getter? (constant "string")).toOption == some (some ⟨"X", [], .other ["string"]⟩)
 
+/-- A function with one parameter, as in the AST. -/
+def function (name type parameter : String) : Json := json% {nodeType: "FunctionDefinition",
+  name: $name, kind: "function", visibility: "public", returnParameters: {parameters: []},
+  parameters: {parameters: [{name: $parameter, typeName: $(elementary type)}]}}
+
+-- Inherited functions follow the contract's own; an overridden one is left out.
+#guard
+  let out : Json := json% {sources: {"a.sol": {ast: {nodes: [
+    {nodeType: "ContractDefinition", id: 1, name: "B", linearizedBaseContracts: [1],
+      nodes: [$(constant "bool"), $(function "f" "bool" "a"), $(function "g" "bool" "b")]},
+    {nodeType: "ContractDefinition", id: 2, name: "C", linearizedBaseContracts: [2, 1],
+      nodes: [$(function "g" "bool" "c"), $(function "f" "uint8" "d")]}]}}}}
+  (readHeaders out "a.sol" "C").toOption == some [⟨"g", [(.bool, "c")], .nothing⟩,
+    ⟨"f", [(.uint 8, "d")], .nothing⟩, ⟨"f", [(.bool, "a")], .nothing⟩, ⟨"X", [], .one .bool⟩]
+
 def returnParameter (t : String) : Json := json% {typeDescriptions: {typeString: $t}}
 
 #guard (Headers.returned []).toOption == some .nothing

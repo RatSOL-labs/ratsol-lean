@@ -66,15 +66,17 @@ def getter? (n : Json) : Except String (Option Header) := do
 
 end Headers
 
-/-- The functions of contract `name` of `source` that a call reaches by selector: the `external` and
-`public` functions, then the getters of the `public` state variables, each in declaration order. -/
+/-- The functions of contract `name` of `source` that a call reaches by selector, inherited ones
+included: the `external` and `public` functions, then the getters of the `public` state variables,
+each the contract's own first, in declaration order. A function that another one overrides is left
+out. -/
 def readHeaders (out : Json) (source name : String) : Except String (List Header) := do
-  let ast ← (← (← out.getObjVal? "sources").getObjVal? source).getObjVal? "ast"
-  let defs := (← Headers.getArr ast "nodes").filter fun n =>
-    (Headers.getStr n "nodeType").toOption == some "ContractDefinition" &&
-      (Headers.getStr n "name").toOption == some name
-  let [c] := defs | throw s!"expected one contract `{name}` in the AST, found {defs.length}"
-  let members ← Headers.getArr c "nodes"
-  return (← members.filterMapM Headers.function?) ++ (← members.filterMapM Headers.getter?)
+  let members ← (← lineage out source name).flatMapM (Headers.getArr · "nodes")
+  let functions ← members.filterMapM Headers.function?
+  let getters ← members.filterMapM Headers.getter?
+  -- a variable can override a function, which is then the getter's
+  let sig (h : Header) := (h.name, h.params.map (·.1))
+  let kept := (functions.filter fun f => !getters.any (sig · == sig f)) ++ getters
+  return kept.foldl (init := []) fun acc h => if acc.any (sig · == sig h) then acc else acc ++ [h]
 
 end Ratsol.Solc
