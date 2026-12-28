@@ -80,7 +80,11 @@ def reportCounterexample (f : FunSpec) (cx : Replay.Counterexample) (v : Replay.
     revertData := match v with
       | .reverted d => some ("0x" ++ Sha256.hex d)
       | _ => none,
-    ghosts := ghosts.zip cx.ghosts }
+    ghosts := ghosts.zip cx.ghosts,
+    calldata := match f.entry with
+      | .selector _ => none
+      | .receive => some "0x"
+      | .fallback _ _ => some ("0x" ++ Sha256.hex cx.calldata) }
 
 /-- The values of the model the solver gives for `script`, written to `file` first: `none` if it
     gives none, or values that do not parse (the query is then skipped like one without a model).

@@ -15,6 +15,11 @@ open Ratsol.Verify Ratsol.VC.Smt
   .ok (some [("v0", 0), ("v1", -3), ("v2", 2 ^ 256 - 1)])
 #guard answer "sat\n()\n" == .ok (some [])
 
+-- calldata for `fallback`: no more than its first 4 bytes
+#guard (unmatchedCalldata 0 5).data == #[] && (unmatchedCalldata 3 5).data == #[0, 0, 0]
+#guard (unmatchedCalldata 4 0x12345678).data == #[0x12, 0x34, 0x56, 0x78]
+#guard (unmatchedCalldata (2 ^ 255) 5).data == #[0, 0, 0, 5]
+
 -- any other answer has no model
 #guard answer "unsat\n(error \"cannot get value unless after a SAT or UNKNOWN response.\")\n" ==
   .ok none
@@ -26,7 +31,7 @@ open Ratsol.Verify Ratsol.VC.Smt
 #guard (answer "sat\n(v0 0)").toOption.isNone
 
 /-- The query of OwnerBuggy's open goal (without its script). -/
-def ownerQuery : Query := Query.mk "" "v0" "v1" [some "v2"] [(.slot 0, "v3")] [] [] []
+def ownerQuery : Query := Query.mk "" "v0" "v1" [some "v2"] [(.slot 0, "v3")] [] [] [] none none
 
 -- the model cvc5 gives for it: the owner is 1 and the caller 0
 #guard
@@ -36,12 +41,12 @@ def ownerQuery : Query := Query.mk "" "v0" "v1" [some "v2"] [(.slot 0, "v3")] []
 
 -- a constant the model does not give is 0, and so is an argument the goal does not mention
 #guard
-  let cx := counterexample (Query.mk "" "v0" none [none, some "v1"] [] ["v2"] [] []) [("v0", 7)]
+  let cx := counterexample (Query.mk "" "v0" none [none, some "v1"] [] ["v2"] [] [] none none) [("v0", 7)]
   cx.caller.val == 7 && cx.value.toNat == 0 && cx.args == [0, 0] && cx.witnesses == [0]
 
 -- a mapping entry: its key is the value of the key's constant
 #guard
-  let cx := counterexample (Query.mk "" "v0" "v1" [] [(.entry 0 ["v2"], "v3")] [] [] [])
+  let cx := counterexample (Query.mk "" "v0" "v1" [] [(.entry 0 ["v2"], "v3")] [] [] [] none none)
     [("v2", 5), ("v3", 9)]
   match cx.storage with
   | [(.entry 0 5, 9)] => true
@@ -50,12 +55,12 @@ def ownerQuery : Query := Query.mk "" "v0" "v1" [some "v2"] [(.slot 0, "v3")] []
 -- the ghost variables as the model gives them, negative ones too, and 0 for one the goal does not
 -- mention
 #guard
-  let cx := counterexample (Query.mk "" none none [] [] [] [some "v0", none, some "v1"] [])
+  let cx := counterexample (Query.mk "" none none [] [] [] [some "v0", none, some "v1"] [] none none)
     [("v0", -3), ("v1", 4)]
   cx.ghosts == [-3, 0, 4]
 
 /-- A query with one entry of the mapping at slot 0 read, for the key `v1`, and its sum `v3`. -/
-def sumQuery : Query := Query.mk "" "v0" none [] [(.entry 0 ["v1"], "v2")] [] [] [(0, "v3")]
+def sumQuery : Query := Query.mk "" "v0" none [] [(.entry 0 ["v1"], "v2")] [] [] [(0, "v3")] none none
 
 -- a sum of 5 over a read entry of 1: an entry of 4 for the largest address the call does not use
 -- (the caller and the key are)

@@ -34,7 +34,7 @@ def f : FunSpec where
   name := "f"
   params := [⟨.address, "to"⟩, ⟨.uint 256, "amount"⟩]
   returns := [.bool]
-  selector := 0
+  entry := .selector 0
   requires := .tt
   revertsIf := .ff
   ensures := .tt
@@ -62,6 +62,11 @@ def cx : Ratsol.Replay.Counterexample where
     caller := 5, value := 0, args := [("to", .address, 7), ("amount", .uint 256, 2 ^ 256 - 1)],
     storage := [{ slot := 0, key := some 7, word := 1 }, { slot := 1, word := 4 }],
     witnesses := [9, 11], revertData := some "0x4e487b71" }
+-- the calldata is shown for `receive` and `fallback` only
+#guard (reportCounterexample f cx .notReverted).calldata == none
+#guard (reportCounterexample { f with entry := .receive } cx .notReverted).calldata == some "0x"
+#guard (reportCounterexample { f with entry := .fallback [] false }
+  { cx with calldata := ⟨#[0x12, 0xab]⟩ } .notReverted).calldata == some "0x12ab"
 -- the requirement is the half the violation breaks
 #guard (reportCounterexample f cx .notReverted).requirement ==
   "when reverts_if holds, the call must revert"

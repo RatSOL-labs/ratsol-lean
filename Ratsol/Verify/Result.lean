@@ -80,6 +80,8 @@ structure Counterexample where
   revertData : Option String := none
   /-- The ghost variables' values before the call, with their names. -/
   ghosts : List (String × Int) := []
+  /-- The calldata, for a call to `receive` or `fallback`, in lowercase hexadecimal with `0x`. -/
+  calldata : Option String := none
   deriving DecidableEq, Repr
 
 /-- The result of the proof of one function of the specification. -/
@@ -226,7 +228,8 @@ def Counterexample.toJson (c : Counterexample) : Json :=
     ("witnesses", .arr (c.witnesses.map fun w => Json.str (toString w)).toArray),
     ("revertData", optJson .str c.revertData),
     ("ghosts", .arr (c.ghosts.map fun (n, v) =>
-      Json.mkObj [("name", n), ("value", toString v)]).toArray)]
+      Json.mkObj [("name", n), ("value", toString v)]).toArray),
+    ("calldata", optJson .str c.calldata)]
 
 def FunctionResult.toJson (f : FunctionResult) : Json :=
   .mkObj [("signature", f.signature), ("status", f.status),

@@ -89,6 +89,9 @@ structure Query where
   ghosts : List (Option String) := []
   /-- The sums over a mapping before the call, by the slot of the mapping, with their constants. -/
   sums : List (Nat × String) := []
+  /-- The size of the calldata and its first 4 bytes, for a call to `fallback`. -/
+  calldataSize : Option String := none
+  selector : Option String := none
   deriving Repr, DecidableEq
 
 /-- The roles of the call's values in a goal of `vc_meets`, by the names it gives them. -/
@@ -98,6 +101,8 @@ structure Roles where
   value : Name := `value
   args : List Name
   ghosts : List Name := []
+  calldataSize : Name := `calldataSize
+  selector : Name := `selector
 
 structure State where
   /-- Next fresh constant. -/
@@ -793,7 +798,8 @@ partial def conclusionE (e : Expr) (pos : Bool) : M String := do
 /-- The SMT query for the open goal `g` of a function whose call's values have the names in
     `roles`. -/
 def query (g : MVarId) (roles : Roles) : MetaM Query := g.withContext do
-  let run : M (Option String × Option String × List (Option String) × List (Option String)) := do
+  let run : M (Option String × Option String × List (Option String) × List (Option String) ×
+      Option String × Option String) := do
     -- the call's values first, so that every one of them has a constant and its bounds
     let lctx ← getLCtx
     let role (n : Name) : M (Option String) := do
@@ -806,6 +812,8 @@ def query (g : MVarId) (roles : Roles) : MetaM Query := g.withContext do
     let value ← role roles.value
     let args ← roles.args.mapM role
     let ghosts ← roles.ghosts.mapM role
+    let size ← role roles.calldataSize
+    let selector ← role roles.selector
     for d in lctx do
       if d.isImplementationDetail then continue
       if ← isProp d.type then
@@ -820,9 +828,9 @@ def query (g : MVarId) (roles : Roles) : MetaM Query := g.withContext do
     assertSmt s!"(not {← conclusionE (← instantiateMVars (← g.getType)) true})"
     slotAxioms
     sumBounds
-    return (caller, value, args, ghosts)
-  let ((caller, value, args, ghosts), s) ← (run.run roles).run {}
-  let named := ([caller, value] ++ args ++ ghosts).filterMap id ++ s.sums.toList.map (·.2) ++
+    return (caller, value, args, ghosts, size, selector)
+  let ((caller, value, args, ghosts, size, selector), s) ← (run.run roles).run {}
+  let named := ([caller, value, size, selector] ++ args ++ ghosts).filterMap id ++ s.sums.toList.map (·.2) ++
     (s.reads.toList.flatMap fun (p, w) => match p with
       | .slot _ => [w]
       | .entry _ keys => keys ++ [w]) ++ s.witnesses.toList
@@ -835,6 +843,7 @@ def query (g : MVarId) (roles : Roles) : MetaM Query := g.withContext do
   let lines := header ++ s.decls ++ s.asserts.toList.toArray ++ footer
   let script := "\n".intercalate lines.toList ++ "\n"
   return Query.mk script caller value args s.reads.toList s.witnesses.toList ghosts s.sums.toList
+    size selector
 
 def Place.toJson : Place × String → Json
   | (.slot n, w) => .mkObj [("slot", n), ("word", w)]
@@ -843,7 +852,10 @@ def Place.toJson : Place × String → Json
 
 def Query.toJson (q : Query) : Json :=
   let opt : Option String → Json := fun | some c => .str c | none => .null
-  .mkObj [("script", q.script), ("caller", opt q.caller), ("value", opt q.value),
+  -- the calldata only for a call to `fallback`
+  let calldata := [("calldataSize", q.calldataSize), ("selector", q.selector)].filterMap
+    fun (k, c) => c.map fun c => (k, Json.str c)
+  .mkObj <| calldata ++ [("script", Json.str q.script), ("caller", opt q.caller), ("value", opt q.value),
     ("args", .arr (q.args.map opt).toArray),
     ("storage", .arr (q.storage.map Place.toJson).toArray),
     ("witnesses", .arr (q.witnesses.map Json.str).toArray),
@@ -875,7 +887,9 @@ def Query.fromJson? (j : Json) : Except String Query := do
   let ghosts ← ((arr "ghosts").toOption.getD []).mapM opt
   let sums ← ((arr "sums").toOption.getD []).mapM fun s => do
     return ((← s.getObjValAs? Nat "mapping"), (← s.getObjValAs? String "sum"))
-  return Query.mk script caller value args storage witnesses ghosts sums
+  let calldataSize ← opt ((j.getObjVal? "calldataSize").toOption.getD .null)
+  let selector ← opt ((j.getObjVal? "selector").toOption.getD .null)
+  return Query.mk script caller value args storage witnesses ghosts sums calldataSize selector
 
 /-- Logs the SMT query for the main goal, whose call's values are named `caller`, `value`, for the
     ghost variables the names in brackets, if any, and for the arguments the other names; the goal

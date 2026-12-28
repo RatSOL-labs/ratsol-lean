@@ -102,7 +102,7 @@ def disproved : Result :=
         {mapping: "0", key: "171",
          word: "115792089237316195423570985008687907853269984665640564039457584007913129639935"}],
       witnesses: ["1461501637330902918203684832716283019655932542976"], revertData: null,
-      ghosts: []}}]
+      ghosts: [], calldata: null}}]
 -- a DISPROVED result lists what the counterexample relies on
 #guard (Result.toJson disproved).getObjValD "trusted" ==
   Json.arr (trustedDisproved.map Json.str).toArray
@@ -121,6 +121,10 @@ def disproved : Result :=
 #guard (Counterexample.toJson { ownerCounterexample with ghosts := [("deposited", 3), ("debt", -1)] }
   |>.getObjValD "ghosts") ==
   json% [{name: "deposited", value: "3"}, {name: "debt", value: "-1"}]
+
+-- the calldata of a call to `receive` or `fallback`
+#guard (Counterexample.toJson { ownerCounterexample with calldata := some "0x" }
+  |>.getObjValD "calldata") == "0x"
 
 -- the objects `vc_meets` logs, read back
 #guard (FunctionResult.fromJson? (json% {ratsol: "function", signature: "owner()",
