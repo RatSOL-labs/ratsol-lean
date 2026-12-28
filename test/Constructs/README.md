@@ -88,7 +88,7 @@ The table leaves out what the examples of [`ratsol-examples`](https://github.com
 | contract or interface type | `ContractType` | UNSUPPORTED | UNSUPPORTED | as now |  |
 | `constant` | `ConstantVariable` | PROVED | DISPROVED | as now | A specification gives the value, not the name |
 | `public` `constant` | `PublicConstant` | PROVED | DISPROVED | as now | The specification covers its getter; for a `string`, it cannot say what the getter returns |
-| `immutable` | `ImmutableVariable` | UNSUPPORTED | UNSUPPORTED | as now |  |
+| `immutable` | `ImmutableVariable` | PROVED | DISPROVED | as now | What the constructor sets it to can be said in an invariant |
 | `transient` | `TransientVariable` | UNSUPPORTED | UNSUPPORTED | as now |  |
 | mapping with `uint256` keys | `UintKeyMapping` | PROVED | DISPROVED | as now | A specification cannot read the mapping |
 | nested mapping | `NestedMapping` | PROVED | DISPROVED | as now | For `address` keys |
@@ -152,7 +152,7 @@ The table leaves out what the examples of [`ratsol-examples`](https://github.com
 | `gasleft()` | `GasLeft` | UNSUPPORTED | UNSUPPORTED | as now |  |
 | `<address>.balance` | `AccountBalance` | UNSUPPORTED | UNSUPPORTED | as now |  |
 | `address(this).balance` | `OwnBalance` | UNSUPPORTED | UNSUPPORTED | as now |  |
-| `address(this)` | `OwnAddress` | UNSUPPORTED | UNSUPPORTED | as now |  |
+| `address(this)` | `OwnAddress` | PROVED | DISPROVED | as now |  |
 | `<address>.code.length` | `CodeLength` | UNSUPPORTED | UNSUPPORTED | as now |  |
 | `msg.data` | `MsgData` | UNSUPPORTED | UNSUPPORTED | as now |  |
 | `msg.sig` | `MsgSig` | PROVED | DISPROVED | as now |  |
@@ -191,7 +191,6 @@ The reason of an `UNSUPPORTED` result names the construct, with its file and lin
 | `EnumParameter` | `` function `run`: type `enum EnumParameter.Phase` is outside the supported subset (DataTypes.sol:180) `` |
 | `UserDefinedType` | `` state variable `price`: type `UserDefinedType.Price` is outside the supported subset (DataTypes.sol:202) `` |
 | `ContractType` | `` state variable `token`: type `contract IToken` is outside the supported subset (DataTypes.sol:216) `` |
-| `ImmutableVariable` | `` state variable `limit`: immutable state variables are outside the supported subset (DataTypes.sol:236) `` |
 | `TransientVariable` | `` state variable `seen`: transient state variables are outside the supported subset (DataTypes.sol:246) `` |
 | `Sha256Hash` | `` `sha256` (Encoding.sol:40) `` |
 | `RecoverSigner` | `` `ecrecover` (Encoding.sol:50) `` |
@@ -208,7 +207,6 @@ The reason of an `UNSUPPORTED` result names the construct, with its file and lin
 | `GasLeft` | `` `gasleft()` (Environment.sol:52) `` |
 | `AccountBalance` | `` `<address>.balance` (Environment.sol:62) `` |
 | `OwnBalance` | `` `<address>.balance` (Environment.sol:72) `` |
-| `OwnAddress` | `` `this` (Environment.sol:81) `` |
 | `CodeLength` | `` `<address>.code` (Environment.sol:91) `` |
 | `MsgData` | `` reads calldata directly (msg.data (Environment.sol:101)) `` |
 | `EtherTransfer` | `` `transfer` (Environment.sol:119) `` |
