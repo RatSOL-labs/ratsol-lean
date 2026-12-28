@@ -103,3 +103,16 @@ contract CappedCounterWithLimit {
         limit = limit_;
     }
 }
+
+contract FallbackWithData {
+    uint256 private total;
+
+    function run(uint256 x) external {
+        total = x;
+    }
+
+    fallback(bytes calldata data) external returns (bytes memory) {
+        total = data.length;
+        return data;
+    }
+}
