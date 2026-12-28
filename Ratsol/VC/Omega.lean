@@ -33,9 +33,9 @@ integers. For each, `vc_omega` adds that the two are equal, with the exponent as
 (`powerFacts`), that a power of a positive number is positive, which powers of two fit in a word,
 and how `b ^ (k - n)` relates to `b ^ k`.
 
-For each remainder by a literal, such as a field read from a word, `omega` is first given the word as
-the sum of its parts (`omegaWithFields`): without it, a fact that makes one field a multiple of another
-one of the word, such as an invariant `b == a * 2`, can make `omega` run without end.
+When a fact is about a multiple, such as an invariant `b == a * 2` over two fields of one slot, `omega`
+is first given each word that a field is read from as the sum of its parts (`omegaWithFields`): without
+them, it can run without end.
 -/
 
 namespace Ratsol.VC
@@ -393,6 +393,32 @@ def remainder? (e : Expr) : Option (Expr × Expr × Nat) := do
   guard (v > 0)
   return (a, m, v.toNat)
 
+/-- The terms of the sum `e`, as `omega` reads it, and whether one of them is multiplied by a literal. -/
+partial def linearTerms (e : Expr) : List Expr × Bool :=
+  let both (a b : Expr) : List Expr × Bool :=
+    let (as, p) := linearTerms a
+    let (bs, q) := linearTerms b
+    (as ++ bs, p || q)
+  match e.getAppFnArgs with
+  | (``HAdd.hAdd, #[_, _, _, _, a, b]) | (``HSub.hSub, #[_, _, _, _, a, b]) => both a b
+  | (``Neg.neg, #[_, _, a]) | (``Nat.cast, #[_, _, a]) => linearTerms a
+  | (``HMul.hMul, #[_, _, _, _, a, b]) => ([e], a.hasFVar != b.hasFVar)
+  | _ => ([e], false)
+
+/-- Does the proposition `e` say that a term is related to a multiple of another one, as `b = a * 2`,
+    `b ≤ a * 2` or `b = a + a` do, by itself or in a conjunction or disjunction? A negation does not
+    count: `omega` makes an inequality of it, and only equations can keep it from ending. -/
+partial def hasMultiple (e : Expr) : Bool :=
+  match e.getAppFnArgs with
+  | (``And, #[a, b]) | (``Or, #[a, b]) => hasMultiple a || hasMultiple b
+  | (``Eq, #[_, a, b]) | (``LE.le, #[_, _, a, b]) | (``LT.lt, #[_, _, a, b])
+  | (``GE.ge, #[_, _, a, b]) | (``GT.gt, #[_, _, a, b]) =>
+    let (as, p) := linearTerms a
+    let (bs, q) := linearTerms b
+    let vars := (as ++ bs).filter (·.hasFVar)
+    p || q || vars.eraseDups.length < vars.length
+  | _ => false
+
 theorem nat_eq_div_add {a m r : Nat} (h : r = a % m) : a = m * (a / m) + r := by
   rw [h, Nat.div_add_mod]
 
@@ -418,7 +444,9 @@ def quotientFact? (dividend c : Expr) (v : Nat) : MetaM (Option Expr) := do
   let hb ← mkDecideProof (← mkAppM ``LE.le #[mkIntLit 0, b])
   return some (← mkAppOptM ``int_div_div #[a, b, c, n, hb, h])
 
-/-- `omegaWithSigns`, with a variable for each remainder by a literal in the facts.
+/-- `omegaWithSigns`, with a variable for each remainder by a literal in the facts, if one of the facts is
+about a multiple (`hasMultiple`). The other goals do not need it, and those about a word with many
+fields can take `omega` much longer with it.
 
 `omega` reads `s % m` as `s - m * (s / m)`. For two fields of one word, the equation
 `s / m = s % m * 2` is then `(2 * m + 1) * (s / m) = 2 * s`: no variable has the coefficient 1, and
@@ -434,16 +462,18 @@ a word, such as `s / 2 ^ 64 % 2 ^ 64`, a fact says that what is above it is `s /
 of them a multiple of another. -/
 def omegaWithFields (g : MVarId) (facts : List Expr) : MetaM Unit := g.withContext do
   let acc ← IO.mkRef (#[] : Array (Expr × Expr × Expr × Nat))
+  let mut multiple := false
   for h in facts do
     let ty ← instantiateMVars (← inferType h)
     if ← isProp ty then
+      multiple := multiple || hasMultiple ty
       ty.forEach' fun e => do
         if e.hasLooseBVars then return true
         if let some r := remainder? e then
           acc.modify fun rs => if rs.any (·.1 == e) then rs else rs.push (e, r)
         return true
   let rems := (← acc.get).insertionSort fun (_, _, _, v) (_, _, _, w) => v > w
-  if rems.isEmpty then
+  if !multiple || rems.isEmpty then
     omegaWithSigns g facts
     return
   let vars ← rems.mapIdxM fun i (e, _) => return (Name.mkSimple s!"r{i}", ← inferType e)
