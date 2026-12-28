@@ -377,6 +377,53 @@ def omegaWithSigns (g : MVarId) (facts : List Expr) : MetaM Unit := g.withContex
       mkLambdaFVars (xs ++ hs) (← instantiateMVars m)
   g.assign (mkAppN pf (signs ++ facts.map (·.1)))
 
+/-- Is `e` a remainder by a literal, such as a field read from a word, on `Nat` or `Int`? -/
+def isRemainder (e : Expr) : Bool :=
+  match e.getAppFnArgs with
+  | (``HMod.hMod, #[.const t _, _, _, _, a, m]) =>
+    (t == ``Nat || t == ``Int) && a.hasFVar && !m.hasFVar && !m.hasMVar
+  | _ => false
+
+/-- What `nameRemainders` has found. -/
+structure Remainders where
+  /-- The remainders, each once. -/
+  terms : Array Expr := #[]
+  /-- Those in the equation or inequality at hand. -/
+  here : Array Expr := #[]
+  /-- Does an equation or inequality multiply a remainder by a literal, or have one twice? -/
+  scaled : Bool := false
+
+/-- Replaces the remainders that `omega` reads as terms of the equations and inequalities in the
+    proposition `e` by the variables `xs`, in the order of `Remainders.terms`; without a variable, a
+    remainder stays. A remainder inside an atom, such as a product of two variables, stays too: the atom
+    would no longer be the one of the other facts. `scaled`: is `e` multiplied by a literal? -/
+partial def nameRemainders (xs : Array Expr) (e : Expr) (scaled : Bool := false) :
+    StateM Remainders Expr := do
+  let last (n : Nat) (scaled : Bool) : StateM Remainders Expr := do
+    let args := e.getAppArgs
+    let mut out := args
+    for i in [args.size - n:args.size] do
+      out := out.set! i (← nameRemainders xs args[i]! scaled)
+    return mkAppN e.getAppFn out
+  if isRemainder e then
+    modify fun s => { s with
+      terms := if s.terms.contains e then s.terms else s.terms.push e
+      here := s.here.push e
+      scaled := s.scaled || scaled || s.here.contains e }
+    return ((← get).terms.idxOf? e).bind (xs[·]?) |>.getD e
+  match e.getAppFnArgs with
+  | (``And, #[_, _]) | (``Or, #[_, _]) | (``Iff, #[_, _]) => last 2 false
+  | (``Not, #[_]) => last 1 false
+  | (``Eq, #[_, _, _]) | (``Ne, #[_, _, _]) | (``LE.le, #[_, _, _, _]) | (``LT.lt, #[_, _, _, _])
+  | (``GE.ge, #[_, _, _, _]) | (``GT.gt, #[_, _, _, _]) =>
+    modify fun s => { s with here := #[] }
+    last 2 false
+  | (``HAdd.hAdd, #[_, _, _, _, _, _]) | (``HSub.hSub, #[_, _, _, _, _, _]) => last 2 scaled
+  | (``Neg.neg, #[_, _, _]) | (``Nat.cast, #[_, _, _]) => last 1 scaled
+  | (``HMul.hMul, #[_, _, _, _, a, b]) =>
+    if a.hasFVar && b.hasFVar then return e else last 2 true
+  | _ => return e
+
 /-- Closes `g` by `omega` with the local hypotheses and `facts`, or throws. -/
 def omegaWith (g : MVarId) (facts : List Expr) : MetaM Unit := do
   let some g ← g.falseOrByContra | return
