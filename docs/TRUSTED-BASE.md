@@ -19,10 +19,10 @@ A `PROVED` result is a theorem the Lean kernel accepted. This page lists what ha
 
 ## The semantics
 
-The theorems run the contract on [RatSOL-labs/EVMYulLean](https://github.com/RatSOL-labs/EVMYulLean), a fork of Nethermind's formal model of Yul and the EVM. `lakefile.lean` pins it by the tag `ratsol-v0.6`, and `lake-manifest.json` by commit. It starts from upstream commit `047f630`, and what the fork changed in the semantics can be reviewed as one diff:
+The theorems run the contract on [RatSOL-labs/EVMYulLean](https://github.com/RatSOL-labs/EVMYulLean), a fork of Nethermind's formal model of Yul and the EVM. `lakefile.lean` pins it by the tag `ratsol-v0.7`, and `lake-manifest.json` by commit. It starts from upstream commit `047f630`, and what the fork changed in the semantics can be reviewed as one diff:
 
 ```bash
-git diff upstream-047f630 ratsol-v0.6 -- EvmYul
+git diff upstream-047f630 ratsol-v0.7 -- EvmYul
 ```
 
 The changes port it to a newer Lean, fix bugs of the Yul interpreter, keep the data of a `revert`, let creation code read its own bytes, keep the values of immutables, and define zero padding so that the kernel can compute it.
