@@ -116,6 +116,7 @@ import RatsolTest.VC.DeploymentSolver
 import RatsolTest.VC.Sum
 import RatsolTest.VC.Invariants
 import RatsolTest.VC.Packing
+import RatsolTest.VC.Immutable
 import RatsolTest.VC.Multiples
 import RatsolTest.VC.Ternary
 import RatsolTest.VC.Solver

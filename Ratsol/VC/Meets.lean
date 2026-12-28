@@ -29,7 +29,8 @@ deployment establishes the invariant: one goal, `c.initStatement params deploy` 
 `establishes_of_checkText`. It only states the goal; the proof is about the contract's creation code
 and is left to the caller.
 
-`vc_meets` proves the goals: for each function it introduces the call (storage `σ`, `caller`,
+`vc_meets` proves the goals: for each function it introduces the contract's address `self` and the values
+`immutables` of its immutables, if the statement is about any, then the call (storage `σ`, `caller`,
 `value` as `ofNat value` with `hvalue : value < 2 ^ 256`, the arguments under the parameters' names
 with their bounds, the `requires` as `hrequires`, `hinj` for the keccak256 hypothesis of a
 contract with a mapping, and `hslots_0`, `hslots_1`, … for what the statement assumes of the entries
@@ -121,8 +122,9 @@ theorem forall_mem_cons' {α : Type} {P : α → Prop} {a : α} {l : List α} (h
     about the call. A power of literals, such as `10 ** 18`, becomes its value. -/
 syntax "unfold_statement" : tactic
 macro_rules | `(tactic| unfold_statement) => `(tactic|
-  simp only [Ratsol.Spec.Checked.statement, Ratsol.Spec.FunSpec.statement, Ratsol.Spec.Entry.forallCalls,
-    Ratsol.Spec.forallArgs,
+  simp only [Ratsol.Spec.Checked.statement, Ratsol.Spec.Checked.statementAnywhere,
+    Ratsol.Spec.forallSelf, Ratsol.Spec.forallImmutables, Ratsol.Spec.FunSpec.statement,
+    Ratsol.Spec.Entry.forallCalls, Ratsol.Spec.forallArgs,
     Ratsol.Spec.forallGhosts, Ratsol.Spec.andAlso, Ratsol.Spec.assuming, Ratsol.Spec.Formula.holds,
     Ratsol.Spec.Term.eval, Ratsol.Spec.Env.storage, Ratsol.Spec.Succeeds, Ratsol.Spec.existsResults,
     Ratsol.Spec.wordBytes, Ratsol.Abi.SolType.bound,
@@ -212,12 +214,12 @@ elab "establishes_goal" : tactic => do
   let g ← getMainGoal
   g.withContext do
   let ty ← whnfR (← instantiateMVars (← g.getType))
-  let_expr Ratsol.Spec.Establishes i params deploy text := ty
-    | throwError "the goal is not `Establishes interface params deploy text`:{indentExpr ty}"
+  let_expr Ratsol.Spec.Establishes i params deploy text self := ty
+    | throwError "the goal is not `Establishes interface params deploy text self`:{indentExpr ty}"
   let (_, cE, h) ← checkedSpec i text
-  let m ← mkFreshExprSyntheticOpaqueMVar (mkApp2 (mkApp (mkConst ``Checked.initStatement) cE) params
-    deploy) (← g.getTag)
-  g.assign (mkAppN (mkConst ``establishes_of_checkText) #[i, params, deploy, text, cE, h, m])
+  let m ← mkFreshExprSyntheticOpaqueMVar (mkApp4 (mkConst ``Checked.initStatement) cE params
+    deploy self) (← g.getTag)
+  g.assign (mkAppN (mkConst ``establishes_of_checkText) #[i, params, deploy, text, cE, self, h, m])
   replaceMainGoal [m.mvarId!]
   -- the arguments' words first: the arithmetic in them is computed, that of the fields is not
   evalTactic (← `(tactic|
@@ -233,8 +235,8 @@ elab "establishes_goal" : tactic => do
 
 /-- The names the proof of a function's statement gives the call's parts. -/
 def reservedNames : List String :=
-  ["σ", "caller", "value", "hvalue", "hinj", "hslots", "hinvariant", "hrequires", "hreverts_if",
-    "hnot_reverts_if", "calldata", "hcalldata", "hunmatched", "calldataSize", "selector"]
+  ["self", "immutables", "σ", "caller", "value", "hvalue", "hinj", "hslots", "hinvariant", "hrequires",
+    "hreverts_if", "hnot_reverts_if", "calldata", "hcalldata", "hunmatched", "calldataSize", "selector"]
 
 /-- Is `x` like the names of the branch conditions (`vc_0`, …) or of what the statement assumes of
     slots (`hslots_0`, …)? -/
@@ -357,6 +359,8 @@ set_option hygiene false in
 def proveFun (c : Checked) (f : FunSpec) (g : MVarId) : TacticM (List (Half × List MVarId)) := do
   setGoals [g]
   if c.slotsHyp.isSome then evalTactic (← `(tactic| intro hinj))
+  if c.ownAddress then evalTactic (← `(tactic| intro self))
+  if c.hasImmutables then evalTactic (← `(tactic| intro immutables))
   evalTactic (← `(tactic| intro σ caller value))
   evalTactic (← `(tactic| obtain ⟨value, hvalue, rfl⟩ := Ratsol.UInt256.exists_ofNat value))
   for x in ghostNames c f do

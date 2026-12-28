@@ -89,7 +89,7 @@ example (deploy : AccountAddress → UInt256 → List Nat → Outcome) (t : Stri
   establishes_goal
 
 /--
-error: the goal is not `Establishes interface params deploy text`:
+error: the goal is not `Establishes interface params deploy text self`:
   True
 -/
 #guard_msgs in

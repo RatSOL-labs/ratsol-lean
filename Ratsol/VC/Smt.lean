@@ -92,6 +92,11 @@ structure Query where
   /-- The size of the calldata and its first 4 bytes, for a call to `fallback`. -/
   calldataSize : Option String := none
   selector : Option String := none
+  /-- The contract's address (`none` if the goal is about one address only). -/
+  self : Option String := none
+  /-- The values of the immutables the goal reads, by the word that names each, with their
+      constants. -/
+  immutables : List (Nat × String) := []
   deriving Repr, DecidableEq
 
 /-- The roles of the call's values in a goal of `vc_meets`, by the names it gives them. -/
@@ -103,6 +108,8 @@ structure Roles where
   ghosts : List Name := []
   calldataSize : Name := `calldataSize
   selector : Name := `selector
+  self : Name := `self
+  immutables : Name := `immutables
 
 structure State where
   /-- Next fresh constant. -/
@@ -123,6 +130,10 @@ structure State where
   slotCount : Option Nat := none
   /-- The storage before the call, the local variable with the name `Roles.storage`, if any. -/
   storage : Option FVarId := none
+  /-- The values of the immutables, the local variable with the name `Roles.immutables`, if any, and
+      the words read from it. -/
+  immutables : Option FVarId := none
+  immutableReads : Array (Nat × String) := #[]
   usesSw : Bool := false
   usesMs : Bool := false
   witnesses : Array String := #[]
@@ -473,8 +484,17 @@ partial def mappingSlotE (e p k : Expr) : M String := do
 
 /-- `slotWord σ k`: if `σ` is the storage before the call, a read of it, the application of `sw`,
     the uninterpreted storage, to the slot; its place is recorded if it is a literal slot or an
-    entry of a mapping at a literal slot (`entryPath?`). -/
+    entry of a mapping at a literal slot (`entryPath?`). If `σ` is the values of the immutables, a
+    constant for the one named by the literal `k`. -/
 partial def slotRead (e σ k : Expr) : M String := do
+  if let (.fvar fv, some imms) := (σ.consumeMData, (← get).immutables) then
+    if fv == imms then
+      if let (``EvmYul.UInt256.ofNat, #[t]) := k.consumeMData.getAppFnArgs then
+        if let some n ← natLit? t then
+          if let some (_, c) := (← get).immutableReads.find? (·.1 == n) then return c
+          let c ← fresh "Int" true (some two256)
+          modify fun s => { s with immutableReads := s.immutableReads.push (n, c) }
+          return c
   let isPre := match σ.consumeMData, (← get).storage with
     | .fvar fv, some pre => fv == pre
     | _, _ => false
@@ -798,8 +818,8 @@ partial def conclusionE (e : Expr) (pos : Bool) : M String := do
 /-- The SMT query for the open goal `g` of a function whose call's values have the names in
     `roles`. -/
 def query (g : MVarId) (roles : Roles) : MetaM Query := g.withContext do
-  let run : M (Option String × Option String × List (Option String) × List (Option String) ×
-      Option String × Option String) := do
+  let run : M (Option String × Option String × Option String × List (Option String) ×
+      List (Option String) × Option String × Option String) := do
     -- the call's values first, so that every one of them has a constant and its bounds
     let lctx ← getLCtx
     let role (n : Name) : M (Option String) := do
@@ -808,6 +828,9 @@ def query (g : MVarId) (roles : Roles) : MetaM Query := g.withContext do
       some <$> valueE d.toExpr
     if let some d := lctx.findFromUserName? roles.storage then
       modify fun s => { s with storage := some d.fvarId }
+    if let some d := lctx.findFromUserName? roles.immutables then
+      modify fun s => { s with immutables := some d.fvarId }
+    let self ← role roles.self
     let caller ← role roles.caller
     let value ← role roles.value
     let args ← roles.args.mapM role
@@ -828,9 +851,10 @@ def query (g : MVarId) (roles : Roles) : MetaM Query := g.withContext do
     assertSmt s!"(not {← conclusionE (← instantiateMVars (← g.getType)) true})"
     slotAxioms
     sumBounds
-    return (caller, value, args, ghosts, size, selector)
-  let ((caller, value, args, ghosts, size, selector), s) ← (run.run roles).run {}
-  let named := ([caller, value, size, selector] ++ args ++ ghosts).filterMap id ++ s.sums.toList.map (·.2) ++
+    return (self, caller, value, args, ghosts, size, selector)
+  let ((self, caller, value, args, ghosts, size, selector), s) ← (run.run roles).run {}
+  let named := ([self, caller, value, size, selector] ++ args ++ ghosts).filterMap id ++
+    s.immutableReads.toList.map (·.2) ++ s.sums.toList.map (·.2) ++
     (s.reads.toList.flatMap fun (p, w) => match p with
       | .slot _ => [w]
       | .entry _ keys => keys ++ [w]) ++ s.witnesses.toList
@@ -843,7 +867,7 @@ def query (g : MVarId) (roles : Roles) : MetaM Query := g.withContext do
   let lines := header ++ s.decls ++ s.asserts.toList.toArray ++ footer
   let script := "\n".intercalate lines.toList ++ "\n"
   return Query.mk script caller value args s.reads.toList s.witnesses.toList ghosts s.sums.toList
-    size selector
+    size selector self s.immutableReads.toList
 
 def Place.toJson : Place × String → Json
   | (.slot n, w) => .mkObj [("slot", n), ("word", w)]
@@ -855,12 +879,18 @@ def Query.toJson (q : Query) : Json :=
   -- the calldata only for a call to `fallback`
   let calldata := [("calldataSize", q.calldataSize), ("selector", q.selector)].filterMap
     fun (k, c) => c.map fun c => (k, Json.str c)
-  .mkObj <| calldata ++ [("script", Json.str q.script), ("caller", opt q.caller), ("value", opt q.value),
+  -- only for a contract whose address or immutables matter
+  let deployed : List (String × Json) := (q.self.map fun c => ("self", Json.str c)).toList ++
+    if q.immutables.isEmpty then [] else
+      [("immutables", .arr (q.immutables.map fun (n, c) =>
+        Json.mkObj [("name", n), ("word", c)]).toArray)]
+  let call : List (String × Json) := [("script", q.script), ("caller", opt q.caller), ("value", opt q.value),
     ("args", .arr (q.args.map opt).toArray),
     ("storage", .arr (q.storage.map Place.toJson).toArray),
     ("witnesses", .arr (q.witnesses.map Json.str).toArray),
     ("ghosts", .arr (q.ghosts.map opt).toArray),
     ("sums", .arr (q.sums.map fun (p, c) => Json.mkObj [("mapping", p), ("sum", c)]).toArray)]
+  .mkObj (calldata ++ call ++ deployed)
 
 def Place.fromJson? (j : Json) : Except String (Place × String) := do
   let word ← j.getObjValAs? String "word"
@@ -889,7 +919,11 @@ def Query.fromJson? (j : Json) : Except String Query := do
     return ((← s.getObjValAs? Nat "mapping"), (← s.getObjValAs? String "sum"))
   let calldataSize ← opt ((j.getObjVal? "calldataSize").toOption.getD .null)
   let selector ← opt ((j.getObjVal? "selector").toOption.getD .null)
-  return Query.mk script caller value args storage witnesses ghosts sums calldataSize selector
+  let immutables ← ((arr "immutables").toOption.getD []).mapM fun s => do
+    return ((← s.getObjValAs? Nat "name"), (← s.getObjValAs? String "word"))
+  let self := (j.getObjValAs? String "self").toOption
+  return Query.mk script caller value args storage witnesses ghosts sums calldataSize selector self
+    immutables
 
 /-- Logs the SMT query for the main goal, whose call's values are named `caller`, `value`, for the
     ghost variables the names in brackets, if any, and for the arguments the other names; the goal
