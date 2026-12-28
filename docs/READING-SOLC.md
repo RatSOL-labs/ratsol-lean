@@ -56,7 +56,9 @@ calldata that calls another function. Three layers keep these numbers honest.
    proved by `vc_prove`, for every example except Receiver, whose getters only run in its concrete
    scenarios.
 
-Reading `solc`'s output is strict: a base contract, a storage base slot set with `layout at`, an
+The contract is read with what it inherits: the state variables and functions of its bases, in the order of the AST's `linearizedBaseContracts`.
+
+Reading `solc`'s output is strict: a storage base slot set with `layout at`, an
 `immutable` or `transient` variable, or a type outside the subset is an error, so no variable or
 function is left out of the comparison. A `constant` may have any type: it takes no storage, since
 `solc` writes its value where it is used, and only the getter of a `public` one is compared.
