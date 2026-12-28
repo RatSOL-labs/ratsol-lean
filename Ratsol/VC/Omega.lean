@@ -32,6 +32,10 @@ A power with a variable exponent is an atom for `omega` too, one on natural numb
 integers. For each, `vc_omega` adds that the two are equal, with the exponent as the code has it
 (`powerFacts`), that a power of a positive number is positive, which powers of two fit in a word,
 and how `b ^ (k - n)` relates to `b ^ k`.
+
+A fact that multiplies a remainder by a literal, such as an invariant `b == a * 2` over two fields of
+one slot, is given to `omega` with a variable for the remainder (`omegaWithFields`): as written, it can
+make `omega` run without end.
 -/
 
 namespace Ratsol.VC
@@ -424,13 +428,46 @@ partial def nameRemainders (xs : Array Expr) (e : Expr) (scaled : Bool := false)
     if a.hasFVar && b.hasFVar then return e else last 2 true
   | _ => return e
 
+/-- `omegaWithSigns`, with a variable for each remainder in the facts that multiply one by a literal.
+
+`omega` reads `s % m` as `s - m * (s / m)`. For two fields of one word, the equation
+`s / m = s % m * 2` is then `(2 * m + 1) * (s / m) = 2 * s`: no variable has the coefficient 1, and
+the steps `omega` takes to get one do not end when `m` is large. With `x = s % m`, both
+`s / m = x * 2` and `x = s - m * (s / m)` have such a variable. `omega` solves the equations in the
+order of the facts, so the ones with `x` come first and what `x` stands for last; the other way
+around, it would put `s - m * (s / m)` back in place of `x`. -/
+def omegaWithFields (g : MVarId) (facts : List Expr) : MetaM Unit := g.withContext do
+  let mut named := #[]
+  let mut others := #[]
+  let mut found : Array Expr := #[]
+  for h in facts do
+    let ty ← instantiateMVars (← inferType h)
+    let (_, s) := (nameRemainders #[] ty).run { terms := found }
+    if s.scaled && (← isProp ty) then
+      named := named.push (h, ty)
+      found := s.terms
+    else others := others.push h
+  if named.isEmpty then
+    omegaWithSigns g facts
+    return
+  let vars ← found.mapIdxM fun i t => return (Name.mkSimple s!"r{i}", ← inferType t)
+  let pf ← withLocalDeclsDND vars fun xs => do
+    let hyps := named.mapIdx fun i (_, ty) =>
+      (Name.mkSimple s!"h{i}", ((nameRemainders xs ty).run { terms := found }).1)
+    let eqs ← xs.mapIdxM fun i x => return (Name.mkSimple s!"e{i}", ← mkEq x found[i]!)
+    withLocalDeclsDND (hyps ++ eqs) fun hs => do
+      let m ← mkFreshExprMVar (mkConst ``False)
+      omegaWithSigns m.mvarId! ((hs.extract 0 hyps.size ++ others ++ hs.extract hyps.size).toList)
+      mkLambdaFVars (xs ++ hs) (← instantiateMVars m)
+  g.assign (mkAppN pf (found ++ named.map (·.1) ++ (← found.mapM (mkEqRefl ·))))
+
 /-- Closes `g` by `omega` with the local hypotheses and `facts`, or throws. -/
 def omegaWith (g : MVarId) (facts : List Expr) : MetaM Unit := do
   let some g ← g.falseOrByContra | return
   g.withContext do
     let hyps := (← getLCtx).foldl (init := #[]) fun hs d =>
       if d.isImplementationDetail then hs else hs.push d.toExpr
-    omegaWithSigns g (hyps.toList ++ facts)
+    omegaWithFields g (hyps.toList ++ facts)
 
 /-- A proof of `p` by `omega` with the local hypotheses and `facts`, or `none`. -/
 def omegaProof? (p : Expr) (facts : List Expr) : MetaM (Option Expr) := do
@@ -485,7 +522,7 @@ partial def vcOmega (g : MVarId) : MetaM Bool := g.withContext do
       let facts := defining ++ (← boundFacts terms.atoms) ++ (← powerFacts terms.powers)
         ++ (← nonlinearFacts terms.nonlinear)
       let signs ← if useSigns then signFacts terms.signs.toList facts else pure []
-      omegaWithSigns g (hyps.toList ++ facts ++ signs)
+      omegaWithFields g (hyps.toList ++ facts ++ signs)
   try
     run false
     return true
