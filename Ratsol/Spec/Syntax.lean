@@ -111,8 +111,23 @@ structure Param where
   name : String
   deriving DecidableEq, Repr, Inhabited
 
-/-- The specification of one function, and the byte offset of its `function` keyword. -/
+/-- The two functions that no selector selects: `receive` runs on empty calldata, and `fallback` on
+calldata that nothing else handles. -/
+inductive Unselected where
+  | receive
+  | fallback
+  deriving DecidableEq, Repr, Inhabited
+
+/-- `receive` or `fallback`, as Solidity writes it. -/
+def Unselected.name : Unselected → String
+  | .receive => "receive"
+  | .fallback => "fallback"
+
+/-- The specification of one function, and the byte offset of its first word. -/
 structure Function where
+  /-- Which one it is, for a `receive() { ... }` or `fallback() { ... }` block. -/
+  unselected : Option Unselected
+  /-- The name, `receive` or `fallback` for one of those blocks. -/
   name : String
   params : List Param
   /-- The return values, with the names the specification gives them (`""` for none). -/

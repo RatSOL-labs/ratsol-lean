@@ -87,7 +87,8 @@ def declTerm (d : Ratsol.Layout.Decl) : String := (repr d).pretty (width := 1000
 def interfaceTerm (i : Interface) : String :=
   let vars := ", ".intercalate (i.vars.map declTerm)
   let sels := ", ".intercalate (i.selectors.map fun (sig, n) => s!"({sig.quote}, {n})")
-  s!"\{ contract := {i.contract.quote}, vars := [{vars}], selectors := [{sels}] }"
+  let unselected := ", ".intercalate (i.unselected.map fun u => s!".{u.name}")
+  s!"\{ contract := {i.contract.quote}, vars := [{vars}], selectors := [{sels}], unselected := [{unselected}] }"
 
 /-- The part of the Lean file about the deployment of contract `name`, whose constructor has
     parameters of the types `params`. -/
@@ -145,7 +146,8 @@ def contractYul : String := include_str {yulFile.quote}
 /-- The specification, as received. -/
 def contractSpec : String := include_str {specFile.quote}
 
-/-- The contract's name, state variables and selectors, read from solc's output. -/
+/-- The contract's name, state variables and selectors, and which of `receive` and `fallback` it has, read
+    from solc's output. -/
 def contractInterface : Interface :=
   {interfaceTerm p.iface}
 

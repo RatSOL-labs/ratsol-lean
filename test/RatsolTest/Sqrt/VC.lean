@@ -23,6 +23,7 @@ def rootInterface (contract : String) : Interface where
   contract := contract
   vars := []
   selectors := [("root(uint256)", 0xe56bf027)]
+  unselected := []
 
 def floorSpec : String := "spec SqrtFloor {
   function root(uint256 a) returns (uint256) {
@@ -55,6 +56,7 @@ def poolInterface : Interface where
   vars := [⟨"supply", .uint 256⟩]
   selectors := [("open(uint256,uint256)", 0x4082de67), ("share(uint256)", 0xc3d9c4b4),
     ("supply()", 0x047fc9aa)]
+  unselected := []
 
 def poolSpec : String := "spec SqrtPool {
   function open(uint256 x, uint256 y) returns (uint256) {

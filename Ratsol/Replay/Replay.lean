@@ -79,6 +79,8 @@ structure Counterexample where
   witnesses : List Nat := []
   /-- The values of the ghost variables before the call, in the order they are declared. -/
   ghosts : List Int := []
+  /-- The calldata of a call to `fallback`. That of any other call is given by its arguments. -/
+  calldata : ByteArray := .empty
 
 /-- The storage before the call. A word of 0 is no entry, as `sstore` leaves it. -/
 def Counterexample.storageBefore (cx : Counterexample) : Storage :=
@@ -172,8 +174,31 @@ def slotsOf (c : Checked) : Nat := c.slotsHyp.getD 0
 /-- Runs the call of `cx` to `f` on `code`, as `f`'s statement does. -/
 def run (code : Ast.YulContract) (f : FunSpec) (cx : Counterexample) :
     Except Yul.Exception (Yul.State × List Literal) :=
-  call code cx.storageBefore cx.caller cx.value f.selector
-    (encodeArgs (f.params.map (·.type)) cx.args)
+  match f.entry with
+  | .selector n => call code cx.storageBefore cx.caller cx.value n
+      (encodeArgs (f.params.map (·.type)) cx.args)
+  | .receive => callWith code cx.storageBefore cx.caller cx.value .empty
+  | .fallback _ _ => callWith code cx.storageBefore cx.caller cx.value cx.calldata
+
+/-- The call of `cx` reaches a function by `e`, as far as its calldata decides that. -/
+def reaches (e : Entry) (cx : Counterexample) : Bool :=
+  match e with
+  | .selector _ | .receive => true
+  | .fallback selectors hasReceive =>
+    decide (cx.calldata.size < 2 ^ 256 ∧ Unmatched selectors hasReceive cx.calldata)
+
+theorem forallCalls_apply {code : Ast.YulContract} {f : FunSpec} {cx : Counterexample}
+    {k : Except Yul.Exception (Yul.State × List Literal) → Prop} (hr : reaches f.entry cx = true)
+    (h : f.entry.forallCalls code cx.storageBefore cx.caller cx.value
+      (encodeArgs (f.params.map (·.type)) cx.args) k) : k (run code f cx) := by
+  unfold run
+  cases he : f.entry with
+  | selector n => simpa only [he, Entry.forallCalls] using h
+  | receive => simpa only [he, Entry.forallCalls] using h
+  | fallback selectors hasReceive =>
+    simp only [he, reaches, decide_eq_true_eq] at hr
+    simp only [he] at h
+    exact h cx.calldata hr.1 hr.2
 
 /-- `true` iff the call stopped because the fuel it runs with was used up. The semantics passes this
     exception on from wherever it is raised, so no other outcome hides it. -/
@@ -210,6 +235,8 @@ def replay (code : Ast.YulContract) (c : Checked) (f : FunSpec) (cx : Counterexa
   let slots := slotsOf c
   if !argsFit (f.params.map (·.type)) cx.args then
     .notACall "the arguments are not values of the parameters' types"
+  else if !reaches f.entry cx then
+    .notACall "the calldata does not run the function"
   else if cx.ghosts.length ≠ c.ghosts.length then
     .notACall "the call does not give each ghost variable a value"
   else
@@ -380,6 +407,10 @@ theorem replay_violated {code : Ast.YulContract} {c : Checked} {f : FunSpec} {cx
   swap
   · simp [hfit] at h
   simp only [hfit, Bool.not_true, Bool.false_eq_true, ite_false] at h
+  by_cases hreach : reaches f.entry cx = true
+  swap
+  · simp [hreach] at h
+  simp only [hreach, Bool.not_true, Bool.false_eq_true, ite_false] at h
   by_cases hlen : cx.ghosts.length = c.ghosts.length
   swap
   · simp [hlen] at h
@@ -401,6 +432,7 @@ theorem replay_violated {code : Ast.YulContract} {c : Checked} {f : FunSpec} {cx
   · cases h
   have hs := assuming_apply (p := f.requires) (env := cx.env)
     ((Formula.truth?_sound _ _ hinj hnested _ _ _ hreq).2 rfl) hs
+  have hs := forallCalls_apply hreach hs
   by_cases hfuel : ranOutOfFuel (run code f cx) = true
   · simp [hfuel] at h
   simp only [hfuel, Bool.false_eq_true, ite_false] at h

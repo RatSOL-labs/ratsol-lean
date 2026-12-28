@@ -31,13 +31,25 @@ of fuel. For a function that returns values of the types `T₁, ..., Tₖ`, it m
 ABI encodings of some `r₁ < bound T₁`, ..., `rₖ < bound Tₖ`, and these are the return values in
 `ensures`.
 
-The arguments range over the values of their types, encoded as the ABI encodes them: a call with
-other calldata (dirty upper bits, too short, an unknown selector) is not covered. The storage, the
+The arguments range over the values of their types, encoded as the ABI encodes them: a call to a
+function with other calldata (dirty upper bits, too short) is not covered, nor is one with an unknown
+selector if the contract has no `fallback`. The storage, the
 caller and `msg.value` are arbitrary. If the contract has a mapping, the statement assumes
 `MappingSlotsInjective n` for its `n` slots (`Ratsol.Layout.Mapping`). If the specification of `f`
 reads entries `m[a][b]` of a mapping inside a mapping, the statement also assumes, before everything
 else about the call, that their slots do not collide: `slots` (`Ratsol.Spec.Nested`), one property for
 each entry it names and each two of them, read in `σ`.
+
+`receive` and `fallback` have no selector. The statement of `receive` is about a call with empty
+calldata. That of `fallback` is about a call with any calldata that nothing else handles (`Unmatched`):
+it starts with none of the selectors, as when it has fewer than 4 bytes, and is not empty if the
+contract has `receive`. Such a call is `callWith code σ caller value calldata`:
+
+```
+∀ σ caller value, requires → ∀ calldata, calldata.size < 2 ^ 256 → Unmatched selectors receive calldata →
+  let r := callWith code σ caller value calldata
+  (reverts_if → r reverts) ∧ (¬ reverts_if → ∃ σ', r ends normally with storage σ' ∧ ensures)
+```
 
 The call runs `callDispatcher` with fuel 100 on a single account holding the code and the storage
 (`Ratsol.Yul.Harness.txStateWith`).
@@ -74,6 +86,32 @@ and `value` wei, on the contract with runtime code `code` and storage `σ`. -/
 def call (code : Ast.YulContract) (σ : Storage) (caller : AccountAddress) (value : UInt256) (sel : Nat)
     (args : List Nat) : Except Yul.Exception (Yul.State × List Literal) :=
   callDispatcher 100 .none (txStateWith code σ caller value (calldataOf sel args))
+
+/-- The outcome of `caller` calling the contract with runtime code `code` and storage `σ` with
+`calldata`, as it is, and `value` wei. -/
+def callWith (code : Ast.YulContract) (σ : Storage) (caller : AccountAddress) (value : UInt256)
+    (calldata : ByteArray) : Except Yul.Exception (Yul.State × List Literal) :=
+  callDispatcher 100 .none (txStateWith code σ caller value calldata)
+
+/-- `calldata` runs `fallback` in a contract with the given `selectors`: it does not start with one of
+them and, if the contract has `receive`, is not empty. -/
+def Unmatched (selectors : List Nat) (hasReceive : Bool) (calldata : ByteArray) : Prop :=
+  (hasReceive = true → calldata.size ≠ 0) ∧ (4 ≤ calldata.size → selectorOf calldata ∉ selectors)
+
+instance (selectors : List Nat) (hasReceive : Bool) (calldata : ByteArray) :
+    Decidable (Unmatched selectors hasReceive calldata) :=
+  inferInstanceAs (Decidable (_ ∧ _))
+
+/-- `k r` for the outcome `r` of every call that reaches a function by `e`, with the argument words
+`args` for one with a selector. -/
+def Entry.forallCalls (e : Entry) (code : Ast.YulContract) (σ : Storage) (caller : AccountAddress)
+    (value : UInt256) (args : List Nat)
+    (k : Except Yul.Exception (Yul.State × List Literal) → Prop) : Prop :=
+  match e with
+  | .selector n => k (call code σ caller value n args)
+  | .receive => k (callWith code σ caller value .empty)
+  | .fallback selectors hasReceive => ∀ calldata : ByteArray, calldata.size < 2 ^ 256 →
+      Unmatched selectors hasReceive calldata → k (callWith code σ caller value calldata)
 
 /-- `∀ x₁ < bound T₁, ..., ∀ xₙ < bound Tₙ, k [x₁, ..., xₙ]`. -/
 def forallArgs : List SolType → (List Nat → Prop) → Prop
@@ -129,7 +167,7 @@ def FunSpec.statement (code : Ast.YulContract) (inv : Formula) (ghosts : Nat) (f
       assuming f.slots env <|
       assuming inv env <|
       assuming f.requires env <|
-        let r := call code σ caller value f.selector (encodeArgs (f.params.map (·.type)) args)
+        f.entry.forallCalls code σ caller value (encodeArgs (f.params.map (·.type)) args) fun r =>
         (f.revertsIf.holds env → callReverted r = true) ∧
         (¬ f.revertsIf.holds env →
           Succeeds f.returns r fun σ' rs =>

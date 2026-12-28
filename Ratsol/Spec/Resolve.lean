@@ -58,7 +58,8 @@ Sums, ghost variables and invariants.
 The specification must name the contract (`spec C`), and specify each of its functions (each
 signature with a selector in the interface, public getters included) exactly once: a function that
 is not in the interface, specified twice or left out is an error. So a specification that is met
-says something about every function the contract's dispatcher selects. A function's clauses combine into one formula of each kind: `requires` clauses with `∧`,
+says something about every function the contract's dispatcher selects. The same goes for `receive` and
+`fallback`, which have blocks of their own. A function's clauses combine into one formula of each kind: `requires` clauses with `∧`,
 `reverts_if` clauses with `∨` and `ensures` clauses with `∧` (none: `true`, `false` and `true`).
 
 If the contract has a mapping, the theorems for its specification assume that keccak256 gives
@@ -76,18 +77,31 @@ open Ratsol.Abi Ratsol.Layout Ratsol.Spec.Syntax
 open Ratsol.Yul.Lexer (Error)
 
 /-- What a specification is checked against: the contract's name, its state variables, in declaration
-order, and the selector of each of its functions, by signature. -/
+order, the selector of each of its functions, by signature, and which of `receive` and `fallback` it
+has. -/
 structure Interface where
   contract : String
   vars : List Decl
   selectors : List (String × Nat)
+  unselected : List Unselected
+
+/-- How a call reaches a function. -/
+inductive Entry where
+  /-- By the function's selector. -/
+  | selector (n : Nat)
+  /-- With empty calldata, in a contract with `receive`. -/
+  | receive
+  /-- With calldata that nothing else handles: that starts with none of the contract's `selectors`
+      and, if the contract has `receive`, is not empty. -/
+  | fallback (selectors : List Nat) (hasReceive : Bool)
+  deriving DecidableEq, Repr
 
 /-- A checked function specification. -/
 structure FunSpec where
   name : String
   params : List Param
   returns : List SolType
-  selector : Nat
+  entry : Entry
   requires : Formula
   revertsIf : Formula
   ensures : Formula
@@ -467,13 +481,21 @@ def function (i : Interface) (vars : List Placed) (ghosts : List String) (f : Fu
   if let some x := returned.find? ghosts.contains then
     throw ⟨f.pos, s!"the return value '{x}' has the name of a ghost variable"⟩
   let sig := signature f.name (f.params.map (·.type))
-  let some sel := i.selectors.lookup sig | throw ⟨f.pos, s!"the contract has no function {sig}"⟩
+  let entry ← match f.unselected with
+    | none => match i.selectors.lookup sig with
+      | some n => pure (Entry.selector n)
+      | none => throw ⟨f.pos, s!"the contract has no function {sig}"⟩
+    | some u => do
+      if !i.unselected.contains u then throw ⟨f.pos, s!"the contract has no `{u.name}` function"⟩
+      pure <| match u with
+        | .receive => .receive
+        | .fallback => .fallback (i.selectors.map (·.2)) (i.unselected.contains .receive)
   let resolved (entries : List NestedEntry) : Except Error FunSpec := do
     let requires ← clausesOf vars ghosts entries f .requires
     let revertsIf ← clausesOf vars ghosts entries f .revertsIf
     let ensures ← clausesOf vars ghosts entries f .ensures
     let ups ← updates vars ghosts entries f
-    return ⟨f.name, f.params, f.returns.map (·.type), sel, conj requires, disj revertsIf, conj ensures, ups,
+    return ⟨f.name, f.params, f.returns.map (·.type), entry, conj requires, disj revertsIf, conj ensures, ups,
       conj (slotFacts (slotCount vars) [] entries)⟩
   -- a `forall` assumes that its entries `m[a][b]` do not collide with those of the whole function, so
   -- the clauses are read once to find these
@@ -514,9 +536,14 @@ def check (i : Interface) (s : SpecFile) : Except Error Checked := do
   let names := ghosts.map (·.1)
   let invs ← s.invariants.mapM (Resolve.invariant vars names)
   let fs ← s.functions.mapM (Resolve.function i vars names)
+  if let some u := s.functions.findSome? fun f => f.unselected.bind fun u =>
+      (i.selectors.lookup (u.name ++ "()")).map fun _ => (u, f.pos) then
+    throw ⟨u.2, s!"the contract also has a function named {u.1.name}(): a specification cannot tell the two apart"⟩
   let sigs := s.functions.map fun f => (signature f.name (f.params.map (·.type)), f.pos)
   if let some (sig, pos) := Resolve.repeated? sigs then
     throw ⟨pos, s!"the function {sig} is specified twice"⟩
+  if let some u := i.unselected.find? fun u => !(s.functions.map (·.unselected)).contains (some u) then
+    throw ⟨s.pos, s!"the `{u.name}` function has no specification: write {u.name}() \{ ... }"⟩
   if let some (sig, _) := i.selectors.find? fun (sig, _) => !(sigs.map (·.1)).contains sig then
     throw ⟨s.pos, s!"the function {sig} has no specification"⟩
   let hasMapping := vars.any fun p => match p.type with

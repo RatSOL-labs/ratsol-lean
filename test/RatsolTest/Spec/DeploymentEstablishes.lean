@@ -24,7 +24,7 @@ namespace RatsolTest.Spec.DeploymentEstablishes
 
 open EvmYul EvmYul.Yul Ratsol.Yul Ratsol.Spec
 
-def iface : Interface := ⟨"C", [⟨"t", .uint 256⟩], [("f()", 7)]⟩
+def iface : Interface := ⟨"C", [⟨"t", .uint 256⟩], [("f()", 7)], []⟩
 
 def text : String := "spec C { invariant t == 5; function f() { } }"
 

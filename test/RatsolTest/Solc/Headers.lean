@@ -21,7 +21,7 @@ def specified (text name : String) : Except String (List String) := do
   let some (source, _) := (← contractNames out).find? (·.2 == name) | throw s!"no contract {name}"
   let c ← readContract out source name
   -- the selectors do not matter here, and computing them needs the native keccak256
-  let iface : Interface := ⟨name, c.decls.vars, (c.decls.functions.map (·.signature)).zipIdx⟩
+  let iface : Interface := ⟨name, c.decls.vars, (c.decls.functions.map (·.signature)).zipIdx, []⟩
   let headers ← readHeaders out source name
   let checked ← checkText iface (skeleton source name (iface.vars.map (·.name)) headers)
   return checked.functions.map fun f => signature f.name (f.params.map (·.type))

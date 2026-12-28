@@ -18,7 +18,7 @@ set_option maxRecDepth 20000
 /-- The expression of a one-clause specification `spec C { function f() { ensures e; } }`. -/
 def expr (e : String) : Except String Expr :=
   match parse ("spec C { function f() { ensures " ++ e ++ "; } }") with
-  | .ok ⟨_, _, [⟨_, _, _, [c], _⟩], _, _⟩ => .ok c.expr
+  | .ok ⟨_, _, [⟨_, _, _, _, [c], _⟩], _, _⟩ => .ok c.expr
   | .ok _ => .error "not one clause"
   | .error m => .error m
 
@@ -27,11 +27,11 @@ def n (x : String) : Expr := .name x
 -- A whole file: functions, parameters, `returns`, clauses in the order written, and positions.
 example : parse "spec Vault {\n function withdraw(uint256 amount) {\n  reverts_if msg.value != 0;\n  ensures balances[msg.sender] == old(balances[msg.sender]) - amount;\n }\n function balances(address a) returns (uint) { }\n}" =
     .ok ⟨"Vault", 5, [
-      ⟨"withdraw", [⟨.uint 256, "amount"⟩], [], [
+      ⟨none, "withdraw", [⟨.uint 256, "amount"⟩], [], [
         ⟨.revertsIf, .bin .ne .value (.num 0), 52⟩,
         ⟨.ensures, .bin .eq (.index (n "balances") .sender)
           (.bin .sub (.old (.index (n "balances") .sender)) (n "amount")), 81⟩], 14⟩,
-      ⟨"balances", [⟨.address, "a"⟩], [⟨.uint 256, ""⟩], [], 153⟩], [], []⟩ := by decide
+      ⟨none, "balances", [⟨.address, "a"⟩], [⟨.uint 256, ""⟩], [], 153⟩], [], []⟩ := by decide
 
 -- Several return values, with names or without.
 example : (parse "spec C { function f() returns (uint256 a, bool, int8 c) { } }").map
@@ -42,18 +42,25 @@ example : parse "spec C { function f() returns () { } }" =
 -- An empty specification, and `requires`.
 example : parse "spec C { }" = .ok ⟨"C", 5, [], [], []⟩ := by decide
 example : parse "spec C { function f(bool b, uint8 x) { requires b; } }" =
-    .ok ⟨"C", 5, [⟨"f", [⟨.bool, "b"⟩, ⟨.uint 8, "x"⟩], [], [⟨.requires, n "b", 39⟩], 9⟩], [], []⟩ := by decide
+    .ok ⟨"C", 5, [⟨none, "f", [⟨.bool, "b"⟩, ⟨.uint 8, "x"⟩], [], [⟨.requires, n "b", 39⟩], 9⟩], [], []⟩ := by decide
 
 -- A function may be named like a keyword (a getter `result()`, say); a parameter may not (below).
-example : parse "spec C { function result() { } }" = .ok ⟨"C", 5, [⟨"result", [], [], [], 9⟩], [], []⟩ := by
+example : parse "spec C { function result() { } }" = .ok ⟨"C", 5, [⟨none, "result", [], [], [], 9⟩], [], []⟩ := by
   decide
 
 -- Ghost variables, invariants and functions, in any order; `update` clauses among the others.
 example : parse "spec C {\n invariant sum(m) <= g;\n ghost uint256 g = 0;\n function f() {\n  update g = g + msg.value;\n  ensures true;\n }\n ghost uint h = 0x10;\n}" =
-    .ok ⟨"C", 5, [⟨"f", [], [], [
+    .ok ⟨"C", 5, [⟨none, "f", [], [], [
         ⟨.update "g", .bin .add (n "g") .value, 73⟩, ⟨.ensures, .bool true, 101⟩], 56⟩],
       [⟨.uint 256, "g", 0, 34⟩, ⟨.uint 256, "h", 16, 119⟩],
       [⟨.invariant, .bin .le (.sum "m") (n "g"), 10⟩]⟩ := by decide
+
+-- `receive` and `fallback` blocks, whose names are not keywords.
+example : parse "spec C { fallback() { requires true; } receive() { } function receive() { } }" =
+    .ok ⟨"C", 5, [⟨some .fallback, "fallback", [], [], [⟨.requires, .bool true, 22⟩], 9⟩,
+      ⟨some .receive, "receive", [], [], [], 39⟩, ⟨none, "receive", [], [], [], 53⟩], [], []⟩ := by decide
+example : parse "spec C { fallback(bytes4 x) { } }" =
+    .error "line 1, column 19: expected ')', found 'bytes4'" := by decide
 
 -- `sum` is a sum only before `(`; otherwise it is a name like any other.
 example : expr "sum(balances) + sum" = .ok (.bin .add (.sum "balances") (n "sum")) := by decide

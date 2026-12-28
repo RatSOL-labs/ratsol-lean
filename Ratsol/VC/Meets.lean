@@ -1,6 +1,7 @@
 import Ratsol.Spec.Lemmas
 import Ratsol.VC.Division
 import Ratsol.VC.Loop
+import Ratsol.VC.Prove
 import Ratsol.VC.Smt
 
 /-!
@@ -94,6 +95,7 @@ deriving instance ToExpr for Ratsol.Abi.SolType
 deriving instance ToExpr for Ratsol.Spec.Syntax.Param
 deriving instance ToExpr for Ratsol.Layout.Field
 deriving instance ToExpr for Ratsol.Spec.Term, Ratsol.Spec.Formula
+deriving instance ToExpr for Ratsol.Spec.Entry
 deriving instance ToExpr for Ratsol.Spec.FunSpec
 deriving instance ToExpr for Ratsol.Spec.Checked
 
@@ -117,7 +119,8 @@ theorem forall_mem_cons' {α : Type} {P : α → Prop} {a : α} {l : List α} (h
     about the call. A power of literals, such as `10 ** 18`, becomes its value. -/
 syntax "unfold_statement" : tactic
 macro_rules | `(tactic| unfold_statement) => `(tactic|
-  simp only [Ratsol.Spec.Checked.statement, Ratsol.Spec.FunSpec.statement, Ratsol.Spec.forallArgs,
+  simp only [Ratsol.Spec.Checked.statement, Ratsol.Spec.FunSpec.statement, Ratsol.Spec.Entry.forallCalls,
+    Ratsol.Spec.forallArgs,
     Ratsol.Spec.forallGhosts, Ratsol.Spec.andAlso, Ratsol.Spec.assuming, Ratsol.Spec.Formula.holds,
     Ratsol.Spec.Term.eval, Ratsol.Spec.Env.storage, Ratsol.Spec.Succeeds, Ratsol.Spec.existsResults,
     Ratsol.Spec.wordBytes, Ratsol.Abi.SolType.bound,
@@ -229,7 +232,7 @@ elab "establishes_goal" : tactic => do
 /-- The names the proof of a function's statement gives the call's parts. -/
 def reservedNames : List String :=
   ["σ", "caller", "value", "hvalue", "hinj", "hslots", "hinvariant", "hrequires", "hreverts_if",
-    "hnot_reverts_if"]
+    "hnot_reverts_if", "calldata", "hcalldata", "hunmatched", "calldataSize", "selector"]
 
 /-- Is `x` like the names of the branch conditions (`vc_0`, …) or of what the statement assumes of
     slots (`hslots_0`, …)? -/
@@ -267,7 +270,7 @@ def proveHalf (g : MVarId) (h : Name) : TacticM (List MVarId) := do
   setGoals [g]
   let h := mkIdent h
   evalTactic (← `(tactic| intro $h:ident))
-  evalTactic (← `(tactic| try simp only [Ratsol.Spec.call, Ratsol.Yul.callReverted,
+  evalTactic (← `(tactic| try simp only [Ratsol.Spec.call, Ratsol.Spec.callWith, Ratsol.Yul.callReverted,
     Ratsol.Yul.storageAfter, Ratsol.Yul.returnData, EvmYul.Yul.callDispatcher,
     Ratsol.Yul.txStateWith, Ratsol.Layout.Field.get, Ratsol.Layout.bits, not_true_eq_false,
     not_false_eq_true, Int.toNat_natCast, Ratsol.Spec.cond_eq_if] at $h:ident ⊢))
@@ -302,6 +305,51 @@ def introSlots (f : FunSpec) : TacticM Unit := do
   split 0 f.slots
 
 set_option hygiene false in
+/-- Introduces the calldata of a call to `fallback`, and splits on whether it is too short for a
+    selector. If it is not, the word the dispatcher reads its selector from is `selectorOf calldata`,
+    which is none of the contract's `selectors`: the two ways round, since the code may compare them
+    either way (`vc_ne_symm`). Returns the two goals. -/
+def introCalldata (selectors : List Nat) (hasReceive : Bool) : TacticM (List MVarId) := do
+  evalTactic (← `(tactic| intro calldata hcalldata hunmatched))
+  -- nothing is left of it for a contract with neither a function nor `receive`
+  evalTactic (← `(tactic| simp only [Ratsol.Spec.Unmatched, List.mem_cons, List.not_mem_nil, or_false,
+    not_or, ne_eq, true_implies, Bool.false_eq_true, false_implies, true_and, and_true,
+    not_false_eq_true, implies_true] at hunmatched))
+  evalTactic (← `(tactic| rcases Nat.lt_or_ge calldata.size 4 with hsize | hsize))
+  let [short, long] ← getGoals | throwError "the split on the calldata's size failed"
+  setGoals [long]
+  evalTactic (← `(tactic| try simp only [ge_iff_le.1 hsize, true_implies] at hunmatched))
+  for i in [0:selectors.length + (if hasReceive then 1 else 0) - 1] do
+    let h := mkIdent (Name.mkSimple s!"hunmatched_{i}")
+    evalTactic (← `(tactic| try obtain ⟨$h:ident, hunmatched⟩ := hunmatched))
+  evalTactic (← `(tactic| try vc_ne_symm))
+  evalTactic (← `(tactic| vc_calldata_selectors))
+  return short :: (← getGoals)
+
+set_option hygiene false in
+/-- What an open goal about a call to `fallback` says of its calldata, in numbers: `calldataSize`, its
+    size, and `selector`, its first 4 bytes. -/
+def nameCalldata (g : MVarId) : TacticM MVarId := do
+  let s ← saveState
+  try
+    setGoals [g]
+    -- what only the execution needs
+    liftMetaTactic fun g => g.withContext do
+      let mut g := g
+      for d in ← getLCtx do
+        if [`hfind_cons, `calldata_selector].contains d.userName.eraseMacroScopes then
+          g ← g.tryClear d.fvarId
+      return [g]
+    evalTactic (← `(tactic| generalize calldata.size = calldataSize at *))
+    evalTactic (← `(tactic| try generalize Ratsol.Abi.selectorOf calldata = selector at *))
+    evalTactic (← `(tactic| try clear calldata))
+    let [g'] ← getGoals | throwError "not one goal"
+    return g'
+  catch _ =>
+    s.restore
+    return g
+
+set_option hygiene false in
 /-- Proves the statement of `f`, a goal of `meetsGoals`, as far as `vc_loop` goes. Returns, for each
     half, the goals left open. -/
 def proveFun (c : Checked) (f : FunSpec) (g : MVarId) : TacticM (List (Half × List MVarId)) := do
@@ -327,10 +375,20 @@ def proveFun (c : Checked) (f : FunSpec) (g : MVarId) : TacticM (List (Half × L
     evalTactic (← `(tactic| try simp only [not_true_eq_false, not_false_eq_true, Int.toNat_natCast,
       Ratsol.Spec.cond_eq_if, Ratsol.Layout.Field.get, Ratsol.Layout.bits] at hrequires))
     if (← getGoals).isEmpty then return []
-  evalTactic (← `(tactic| constructor))
-  let [rev, succ] ← getGoals | throwError "{f.signature}: the statement is not a conjunction"
-  let r ← proveHalf rev `hreverts_if
-  let s ← proveHalf succ `hnot_reverts_if
+  let cases ← match f.entry with
+    | .fallback selectors hasReceive => introCalldata selectors hasReceive
+    | _ => getGoals
+  let mut r := []
+  let mut s := []
+  for g in cases do
+    setGoals [g]
+    evalTactic (← `(tactic| constructor))
+    let [rev, succ] ← getGoals | throwError "{f.signature}: the statement is not a conjunction"
+    r := r ++ (← proveHalf rev `hreverts_if)
+    s := s ++ (← proveHalf succ `hnot_reverts_if)
+  if let .fallback .. := f.entry then
+    r ← r.mapM nameCalldata
+    s ← s.mapM nameCalldata
   return [(.reverts, r), (.succeeds, s)]
 
 /-- `2 ^ 256`, as a literal and as a power: for showing open goals. -/

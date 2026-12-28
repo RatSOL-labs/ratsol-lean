@@ -73,7 +73,7 @@ def code : EvmYul.Yul.Ast.YulContract := yul_runtime% "object \"M\" {
 
 def iface : Interface :=
   ⟨"M", [⟨"a", .uint 128⟩, ⟨"b", .uint 128⟩],
-    [("f()", 0x26121ff0), ("set(uint128)", 0x4178462f), ("setA(uint128)", 0x01020304)]⟩
+    [("f()", 0x26121ff0), ("set(uint128)", 0x4178462f), ("setA(uint128)", 0x01020304)], []⟩
 
 theorem multiples_meets : Meets iface code "spec M {
     invariant b == a * 2;

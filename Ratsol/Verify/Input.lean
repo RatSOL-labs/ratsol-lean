@@ -17,9 +17,9 @@ specification text. In order:
    proofs are about the Yul this compiler produces, on the EVM version the semantics models.
 3. Its Yul, bytecode and metadata are read and hashed for the report.
 4. Its declarations must be in the supported subset (`UNSUPPORTED` otherwise), and Lean's storage
-   layout and selectors must agree with `solc`'s (`ERROR` otherwise). It must have neither `receive`
-   nor `fallback` (`checkUnselected`), and its source must not read calldata besides its parameters
-   (`checkCalldata`) (`UNSUPPORTED` otherwise).
+   layout and selectors must agree with `solc`'s (`ERROR` otherwise). A `fallback` must not take the
+   calldata as a parameter (`unselected`), and its source must not read calldata besides its
+   parameters (`checkCalldata`) (`UNSUPPORTED` otherwise).
 5. Its runtime and creation code must not use what the model has only a default for, such as the
    block's timestamp, other contracts, loops or recursion (`checkCode`), and its Yul must be in the
    subset the parser reads (`UNSUPPORTED` otherwise).
@@ -137,24 +137,32 @@ def readCompiled (r : Result) (outText name : String) (texts : List (String × B
     stop r .unsupported s!"the contract uses a library, which is outside the supported subset{which}"
   return (r, { out, source, name, entry, compiler, sources })
 
+/-- Which of `receive` and `fallback` a contract has. Refuses what a specification cannot describe: a
+    `fallback` that takes the calldata as a parameter, and one of the two next to a function of the
+    same name (`function fallback()`), which has the same signature in a report. -/
+def unselected (c : Contract) : Except String (List Syntax.Unselected) :=
+  c.unselected.mapM fun f => do
+    let u : Syntax.Unselected ← match f.name with
+      | "receive" => pure .receive
+      | "fallback" => pure .fallback
+      | _ => throw s!"it has a `fallback` function{f.place} that takes the calldata as a parameter, which a \
+          specification cannot describe"
+    if c.decls.functions.any (·.signature == u.name ++ "()") then
+      throw s!"it has a `{u.name}` function{f.place} and a function named {u.name}(), which a \
+        specification cannot tell apart"
+    return u
+
 /-- Step 4: the contract, and its interface from its declarations. -/
 def readInterface (r : Result) (c : Compiled) : Except Result (Contract × Interface) := do
-  let contract ← orStop r .unsupported "the contract is outside the supported subset"
-    (readContract c.out c.source c.name c.sources)
+  let outside := "the contract is outside the supported subset"
+  let contract ← orStop r .unsupported outside (readContract c.out c.source c.name c.sources)
   let diffs := (check contract).filter (!·.ok)
   unless diffs.isEmpty do
     stop r .error s!"solc's storage layout or selectors differ from Lean's:\n\
       {"\n".intercalate (diffs.map Finding.render)}"
+  let unselected ← orStop r .unsupported outside (unselected contract)
   return (contract, ⟨c.name, contract.decls.vars,
-    contract.decls.functions.map fun f => (f.signature, Ratsol.Abi.selector f.signature)⟩)
-
-/-- Refuses a contract with `receive` or `fallback`. A specification cannot describe them yet, and the
-    theorem is about calls to the functions it describes, so a `PROVED` result would hide that a call
-    that runs one of them may do anything, such as break the invariant. -/
-def checkUnselected (c : Contract) : Except String Unit :=
-  unless c.unselected.isEmpty do
-    throw s!"it has {" and ".intercalate (c.unselected.map fun f => s!"a `{f.name}` function{f.place}")}, which a \
-      specification cannot describe yet"
+    contract.decls.functions.map fun f => (f.signature, Ratsol.Abi.selector f.signature), unselected⟩)
 
 /-- Refuses a contract whose source reads calldata besides its parameters, with `msg.data` or in inline
     assembly. The theorem is about calldata that is exactly a selector and its encoded arguments, but
@@ -178,7 +186,6 @@ def prepare (outText : String) (name : String) (spec : String)
     creationBytecode := keccak256Hex artifacts.creation
     runtimeBytecode := keccak256Hex artifacts.runtime } }
   let (contract, iface) ← readInterface r c
-  orStop r .unsupported "the contract is outside the supported subset" (checkUnselected contract)
   orStop r .unsupported "the contract is outside the supported subset" (checkCalldata contract)
   let outside := "the Yul is outside the subset the parser reads"
   let creation ← orStop r .unsupported outside (Ratsol.Yul.readObject artifacts.irOptimized)

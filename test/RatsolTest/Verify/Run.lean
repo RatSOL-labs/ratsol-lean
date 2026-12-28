@@ -22,7 +22,7 @@ def prepared : Prepared where
   hashes := {}
   yul := ""
   spec := ""
-  iface := ⟨"Owner", [], []⟩
+  iface := ⟨"Owner", [], [], []⟩
   functions := ["setOwner(address)", "owner()"]
 
 /-- A line of `lean --json`. -/
