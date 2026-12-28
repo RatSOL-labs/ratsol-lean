@@ -23,6 +23,9 @@ What lowering does, and nothing more:
   that read the bytes or data objects of the code being run (`codesize`, `codecopy`, `datasize`,
   `dataoffset`, `datacopy`) are accepted in creation code only: a deployment gives the semantics
   those bytes, a call of runtime code does not.
+- `setimmutable` is accepted in creation code only, and `loadimmutable` in runtime code only: that is
+  where `solc` writes them. The name of the immutable is a string literal like any other; `solc`
+  names it by the number of its declaration in the AST (`immutableWord`).
 - `memoryguard(n)`, which `solc` uses to mark the start of free memory, becomes the literal `n`: it
   returns its argument.
 - Literals become words: numbers by value (at most 2^256 - 1), `true` and `false` as 1 and 0,
@@ -114,6 +117,10 @@ def objectWord (name : String) : Nat :=
   let bs := name.toUTF8.data.toList
   alignedWord (bs.drop (bs.length - 32))
 
+/-- The word that stands for the immutable declared by the AST node `id` in `setimmutable` and
+    `loadimmutable`: `solc` names it by that number, in decimal digits. -/
+def immutableWord (id : Nat) : Nat := objectWord (toString id)
+
 /-- The word a literal stands for. -/
 def literalValue : Cst.Literal → Except String Nat
   | .number t =>
@@ -131,8 +138,7 @@ def literal (l : Cst.Literal) : Except String Ast.Literal := UInt256.ofNat <$> l
     not name them, or (`extcodecopy`, `extcodehash`) it names them but has no Yul meaning for them,
     and the interpreter would go on with a default state instead of failing. -/
 def unsupportedBuiltins : List String :=
-  ["pc", "difficulty", "clz", "create", "create2", "setimmutable", "loadimmutable", "linkersymbol",
-    "extcodecopy", "extcodehash"]
+  ["pc", "difficulty", "clz", "create", "create2", "linkersymbol", "extcodecopy", "extcodehash"]
 
 /-- Builtins that read the bytes or the data objects of the code being run. The semantics takes
     them from the execution environment, which a deployment fills with the creation bytecode and
@@ -163,6 +169,10 @@ def expr : Cst.Expr → Except String Expr
       .error s!"builtin '{f}' is not supported by the semantics"
     else if objects.isNone && f ∈ codeBuiltins then
       .error s!"builtin '{f}' reads the bytes of the code being run, which only creation code has"
+    else if objects.isNone && f = "setimmutable" then
+      .error "builtin 'setimmutable' sets an immutable of the code to deploy, which only creation code has"
+    else if objects.isSome && f = "loadimmutable" then
+      .error "builtin 'loadimmutable' reads an immutable of deployed code, and creation code has none"
     else if f = "datasize" || f = "dataoffset" then
       match args with
       | [.lit (.string name)] =>

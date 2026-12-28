@@ -41,6 +41,8 @@ open EvmYul EvmYul.Operation
 @[simp] theorem step_POP : step (τ := .Yul) POP none = λ s _ ↦ .ok (s, none) := rfl
 @[simp] theorem step_CALLER : step (τ := .Yul) CALLER none =
     Yul.executionEnvOp (.ofNat ∘ Fin.val ∘ ExecutionEnv.source) := rfl
+@[simp] theorem step_ADDRESS : step (τ := .Yul) ADDRESS none =
+    Yul.executionEnvOp (.ofNat ∘ Fin.val ∘ ExecutionEnv.codeOwner) := rfl
 @[simp] theorem step_CALLVALUE : step (τ := .Yul) CALLVALUE none =
     Yul.executionEnvOp ExecutionEnv.weiValue := rfl
 @[simp] theorem step_CALLDATALOAD : step (τ := .Yul) CALLDATALOAD none =
@@ -108,5 +110,10 @@ open EvmYul EvmYul.Operation
 @[simp] theorem step_DATAOFFSET : step (τ := .Yul) DATAOFFSET none =
     Yul.dataObjectOp DataObject.offset := rfl
 @[simp] theorem step_DATACOPY : step (τ := .Yul) DATACOPY none = Yul.ternaryCopyOp .yulCodeCopy := rfl
+
+/-! Immutables: creation code sets them, runtime code reads them. -/
+
+@[simp] theorem step_SETIMMUTABLE : step (τ := .Yul) SETIMMUTABLE none = Yul.setImmutableOp := rfl
+@[simp] theorem step_LOADIMMUTABLE : step (τ := .Yul) LOADIMMUTABLE none = Yul.loadImmutableOp := rfl
 
 end Ratsol.Yul
