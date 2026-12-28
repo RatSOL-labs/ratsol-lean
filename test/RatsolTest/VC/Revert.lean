@@ -21,6 +21,14 @@ example (k : UInt256) :
   vc_simp []
   decide
 
+-- a custom error with one argument, `U(x)`: the layout of `Panic(code)`, with another selector. What the
+-- bytes are stays as it is.
+example (k : UInt256) (x : Nat) (P : ByteArray → Prop) (h : ∀ b, P b) :
+    P ((((afterSlot k).mstore (.ofNat 0) (.ofNat (0x726adc77 * 2 ^ 224))).mstore (.ofNat 4)
+      (.ofNat x)).evmRevert (.ofNat 0) (.ofNat 36)).H_return := by
+  vc_simp []
+  exact h _
+
 -- `Error("insufficient balance")` at the free memory pointer, `128`: the selector, the offset 32,
 -- the length 20 and the message, then `revert(128, 100)`
 example (k : UInt256) :
