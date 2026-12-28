@@ -33,7 +33,9 @@ and is left to the caller.
 `value` as `ofNat value` with `hvalue : value < 2 ^ 256`, the arguments under the parameters' names
 with their bounds, the `requires` as `hrequires`, `hinj` for the keccak256 hypothesis of a
 contract with a mapping, and `hslots_0`, `hslots_1`, … for what the statement assumes of the entries
-`m[a][b]` the specification names), and proves the two halves of the statement with `vc_loop`: the revert
+`m[a][b]` the specification names; for `receive` and `fallback` no arguments, and for `fallback` the
+calldata `calldata` with `hcalldata` and `hunmatched`, that it selects no function and does not go to
+`receive`), and proves the two halves of the statement with `vc_loop`: the revert
 half under `hreverts_if`, the other under `hnot_reverts_if`. Nothing in it is specific to a
 contract.
 

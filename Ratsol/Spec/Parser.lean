@@ -8,9 +8,10 @@ import Ratsol.Spec.Lexer
 and column. There is no partial result.
 
 ```
-file      := 'spec' NAME '{' (function | ghost | invariant)* '}'
+file      := 'spec' NAME '{' (function | unselected | ghost | invariant)* '}'
 function  := 'function' NAME '(' (type NAME (',' type NAME)*)? ')' ('returns' '(' returns ')')?
              '{' clause* '}'
+unselected := ('receive' | 'fallback') '(' ')' '{' clause* '}'
 returns   := type NAME? (',' type NAME?)*
 ghost     := 'ghost' type NAME '=' NUMBER ';'
 invariant := 'invariant' expr ';'
@@ -35,9 +36,11 @@ Expressions, from the loosest to the tightest binding operator:
 | `!`, `-` (prefix), `m[k]` (postfix) | |
 
 The primary expressions are numbers, `true`, `false`, `msg.sender`, `msg.value`, `result`,
-`old(e)`, `type(T).max`, `type(T).min`, `sum(m)` for a name `m`, names, `(e)` and `forall (T x) e`, whose body
-extends as far to the right as possible. `sum`, `ghost`, `invariant`, `update`, `receive` and `fallback` are not keywords:
-`sum` followed by `(` is a sum, and the others only start a declaration or a clause. As in Solidity, `?:` binds looser than `||`, and comparisons looser than arithmetic.
+`old(e)`, `type(T).max`, `type(T).min`, `sum(m)` for a name `m`, names, `(e)` and `forall (T x) e`,
+whose body extends as far to the right as possible. `sum`, `ghost`, `invariant`, `update`, `receive`
+and `fallback` are not keywords: `sum` followed by `(` is a sum, and the others only start a
+declaration, a block or a clause. As in Solidity, `?:` binds looser than `||`, and comparisons looser
+than arithmetic.
 
 The parser is defined by structural recursion on a fuel that the number of tokens bounds, so the
 Lean kernel can run it on a concrete text.
