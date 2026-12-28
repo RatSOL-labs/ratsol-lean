@@ -36,6 +36,7 @@ import Ratsol.Yul.Lexer
 import Ratsol.Yul.Parser
 import Ratsol.Yul.Print
 import Ratsol.Yul.RoundTrip
+import Ratsol.Yul.Names
 import Ratsol.Yul.Lower
 import Ratsol.Yul.Elab
 import Ratsol.Yul.Deploy

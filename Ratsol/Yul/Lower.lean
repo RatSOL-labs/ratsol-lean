@@ -1,4 +1,5 @@
 import EvmYul.Yul.YulNotation
+import Ratsol.Yul.Names
 import Ratsol.Yul.RoundTrip
 
 /-!
@@ -99,27 +100,10 @@ def unescape : List UInt8 → Except String (List UInt8)
     | none => .error "unknown escape sequence in a string literal"
   | b :: rest => (b :: ·) <$> unescape rest
 
-/-- The word of at most 32 bytes, left-aligned (the first byte is the most significant). -/
-def alignedWord (bs : List UInt8) : Nat :=
-  (bs ++ List.replicate (32 - bs.length) 0).foldl (fun n (b : UInt8) => 256 * n + b.toNat) 0
-
 /-- At most 32 bytes as a word, left-aligned. -/
 def leftAligned (bs : List UInt8) : Except String Nat :=
   if bs.length ≤ 32 then .ok (alignedWord bs)
   else .error "a string literal used as a value has more than 32 bytes"
-
-/-- The word that stands for the object `name` in `datasize` and `dataoffset`: the bytes of the name,
-    left-aligned as in any string literal, or the last 32 of them if there are more. `solc` ends the
-    names of a contract's objects with a number, and that of the runtime object with `_deployed` too,
-    so the end tells the two apart. Other names can share a word: `Ratsol.Yul.creationObjects`
-    refuses two objects that do. -/
-def objectWord (name : String) : Nat :=
-  let bs := name.toUTF8.data.toList
-  alignedWord (bs.drop (bs.length - 32))
-
-/-- The word that stands for the immutable declared by the AST node `id` in `setimmutable` and
-    `loadimmutable`: `solc` names it by that number, in decimal digits. -/
-def immutableWord (id : Nat) : Nat := objectWord (toString id)
 
 /-- The word a literal stands for. -/
 def literalValue : Cst.Literal → Except String Nat
@@ -284,6 +268,32 @@ def casesCalls : List (Ast.Literal × List Stmt) → List String
   | (_, b) :: cs => stmtsCalls b ++ casesCalls cs
 end
 
+mutual
+/-- The words of the names in the `setimmutable` statements of a statement. -/
+def stmtImmutables : Stmt → List Nat
+  | .ExprStmtCall (.Call (.inl .SETIMMUTABLE) [_, .Lit name, _]) => [name.toNat]
+  | .Block b => stmtsImmutables b
+  | .Switch _ cs d => casesImmutables cs ++ stmtsImmutables d
+  | .For _ p b => stmtsImmutables p ++ stmtsImmutables b
+  | .If _ b => stmtsImmutables b
+  | .Let _ _ | .ExprStmtCall _ | .Continue | .Break | .Leave => []
+
+def stmtsImmutables : List Stmt → List Nat
+  | [] => []
+  | s :: ss => stmtImmutables s ++ stmtsImmutables ss
+
+def casesImmutables : List (Ast.Literal × List Stmt) → List Nat
+  | [] => []
+  | (_, b) :: cs => stmtsImmutables b ++ casesImmutables cs
+end
+
+/-- No immutable has two `setimmutable` statements. `solc` writes one for each, and assembles only the
+    first of several: the semantics, where the last value counts, is right only for one. -/
+def checkImmutables (body : List Stmt) (fns : Fns) : Except String Unit :=
+  let set := stmtsImmutables body ++ (fns.map fun (_, f) => stmtsImmutables f.body).flatten
+  if (firstDuplicate set).isSome then .error "an immutable is set by two setimmutable statements"
+  else .ok ()
+
 /-- Every called function is defined, and function names are distinct and are not builtins. -/
 def check (body : List Stmt) (fns : Fns) : Except String Unit := do
   let names := fns.map (·.1)
@@ -298,6 +308,7 @@ def check (body : List Stmt) (fns : Fns) : Except String Unit := do
 def code (objects : Option (List String)) (c : List Cst.Stmt) : Except String (Stmt × Fns) := do
   let (body, fns) ← stmts objects c
   check body fns
+  if objects.isSome then checkImmutables body fns
   let dispatcher := match body with
     | [s@(.Block _)] => s
     | ss => .Block ss

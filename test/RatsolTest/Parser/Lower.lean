@@ -146,6 +146,14 @@ example : (·.dispatcher) <$> readContract "{ { pop(loadimmutable(\"12\")) } }" 
     .ok <s { pop(loadimmutable(0x3132000000000000000000000000000000000000000000000000000000000000)) } > := by
   kernel_rfl
 example : Lower.immutableWord 12 = 0x3132 * 2 ^ 240 := by decide +kernel
+-- `solc` assembles only the first of two for one name, in whatever function they are.
+example : errorOf (readCreation "object \"C\" { code { { setimmutable(0, \"7\", 1) f() }
+      function f() { if caller() { setimmutable(0, \"7\", 2) } } } object \"C_deployed\" { code { } } }") =
+    some "an immutable is set by two setimmutable statements" := by
+  decide +kernel
+example : (readCreation "object \"C\" { code { { setimmutable(0, \"7\", 1) setimmutable(0, \"8\", 1) } }
+      object \"C_deployed\" { code { } } }").toOption.isSome = true := by
+  decide +kernel
 example : errorOf (readContract "{ setimmutable(0, \"7\", 1) }") =
     some "builtin 'setimmutable' sets an immutable of the code to deploy, which only creation code has" := by
   decide +kernel
