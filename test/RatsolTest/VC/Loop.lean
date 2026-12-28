@@ -291,8 +291,8 @@ set_option linter.unusedTactic false in
 open Lean Elab Tactic in
 example (a b c : Nat) (_h : a = b ∧ b = a) (_h' : a = b ∧ b = c) : True := by
   run_tac withMainContext do
-    let loops := (← Ratsol.VC.simpHyps).map (·.2)
-    unless loops == #[true, false] do throwError "{loops}"
+    let uses := (← Ratsol.VC.simpHyps).map (·.2)
+    unless uses == #[.itself, .asIs] do throwError "{repr uses}"
   trivial
 
 end RatsolTest.VC
