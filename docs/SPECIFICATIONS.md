@@ -162,7 +162,7 @@ byte is still zero or still non-zero. A statement covers calls with the selector
 function, or the calls that run `receive` or `fallback` if the contract has them. In a contract without a
 `fallback`, calls with an unknown selector or short calldata are left to separate theorems (in Owner's
 `Dispatcher.lean` and the `Calldata.lean` of Vault, Tally, Token and Range). `ratsol-core` refuses a
-contract whose source reads calldata besides its parameters. The type in `returns (T)` is not compared with the contract's: a
+contract whose source reads calldata besides its parameters. The types in `returns (...)` are not compared with the contract's: a
 wrong one changes what the statements say about the return data, so they become unprovable or weaker
 than intended.
 

@@ -48,7 +48,7 @@ Everything that decides what is proved happens in Lean: reading the output, chec
 For a `PROVED` result, `theorem.statement` is `Ratsol.Spec.Verified` applied to three things: the contract's interface (its name, state variables and selectors), `solc`'s `irOptimized` output for the contract, and the specification text. The theorem says that the runtime code the Yul parser reads from that text meets every function of the specification. For each function:
 
 - under its `requires`, a call reverts when `reverts_if` holds;
-- when `reverts_if` does not hold, the call ends normally, returns a value if the function has one, and `ensures` holds.
+- when `reverts_if` does not hold, the call ends normally, returns its values if the function has any, and `ensures` holds.
 
 This covers every storage, caller, `msg.value` and well-encoded argument. A specification over a contract with a mapping adds one hypothesis: keccak256 does not collide on the storage slots of the mapping keys the theorem names.
 
