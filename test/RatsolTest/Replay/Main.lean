@@ -72,13 +72,13 @@ def describe : Verdict → String
     `selectors`. -/
 def checked (name : String) (e : Ratsol.Solc.Expected) : IO Checked := do
   let text ← IO.FS.readFile s!"test/RatsolTest/{name}/{name}.spec"
-  match checkText ⟨name, e.vars, e.selectors⟩ text with
+  match checkText ⟨name, e.vars, e.selectors, []⟩ text with
   | .ok c => return c
   | .error msg => throw (IO.userError s!"{name}.spec: {msg}")
 
 /-- The specification `text` of contract `name`, checked against `vars` and `selectors`. -/
 def checkedText (name text : String) (e : Ratsol.Solc.Expected) : IO Checked :=
-  match checkText ⟨name, e.vars, e.selectors⟩ text with
+  match checkText ⟨name, e.vars, e.selectors, []⟩ text with
   | .ok c => return c
   | .error msg => throw (IO.userError s!"{name}: {msg}")
 
@@ -314,19 +314,19 @@ def main : IO UInt32 := do
   let max := 2 ^ 256 - 1
   let solved : List Case := [
     ⟨"OwnerBuggy setOwner, solver", ownerBuggyCode, owner, "setOwner(address)",
-      model (.mk "" "v0" "v1" [some "v2"] [(.slot 0, "v3")] [] [] [])
+      model (.mk "" "v0" "v1" [some "v2"] [(.slot 0, "v3")] [] [] [] none none)
         [("v0", 0), ("v1", 0), ("v2", 0), ("v3", 1)],
       "violated: not reverted"⟩,
     -- the invariant holds before the call: nothing was deposited or withdrawn, and every balance is
     -- 0
     ⟨"VaultBuggy withdraw, solver", vaultBuggyCode, vault, "withdraw(uint256)",
       model (.mk "" "v0" "v1" [some "v2"] [(.entry 0 ["v7"], "v8")] [] [some "v3", some "v4"]
-          [(0, "v5")])
+          [(0, "v5")] none none)
         [("v0", 0), ("v1", 0), ("v2", 1), ("v3", 0), ("v4", 0), ("v5", 0), ("v7", 0), ("v8", 0)],
       "violated: not reverted"⟩,
     -- the invariant holds before the call: the balance of 1 is all that was deposited
     ⟨"VaultUncheckedDeposit deposit, solver", vaultUncheckedDepositCode, vault, "deposit()",
-      model (.mk "" "v0" "v1" [] [(.entry 0 ["v6"], "v7")] [] [some "v2", some "v3"] [(0, "v4")])
+      model (.mk "" "v0" "v1" [] [(.entry 0 ["v6"], "v7")] [] [some "v2", some "v3"] [(0, "v4")] none none)
         [("v0", 0), ("v1", max), ("v2", 1), ("v3", 0), ("v4", 1), ("v6", 0), ("v7", 1)],
       "violated: not reverted"⟩,
     -- with the invariant, the query names the sum of the counts before the call (v3): the
@@ -334,25 +334,25 @@ def main : IO UInt32 := do
     -- instead of the cap of 0, so the checked addition panics
     ⟨"TallyBuggy add, solver", tallyBuggyCode, tally, "add(uint256)",
       model (.mk "" "v0" "v1" [some "v2"] [(.slot 1, "v4"), (.entry 0 ["v6"], "v7"), (.slot 2, "v8")]
-          [] [] [(0, "v3")])
+          [] [] [(0, "v3")] none none)
         [("v0", 0), ("v1", 0), ("v2", max), ("v3", 1), ("v4", 1), ("v6", 0), ("v7", 1), ("v8", 0)],
       "violated: reverted"⟩,
     -- the invariant holds before the call: the sum of the balances, 1, is the total supply
     ⟨"TokenBuggy transfer, solver", tokenBuggyCode, token, "transfer(address,uint256)",
       model (.mk "" "v0" "v1" [some "v2", some "v3"]
           [(.slot 1, "v5"), (.entry 0 ["v7"], "v8"), (.entry 0 ["v10"], "v11"),
-            (.entry 0 ["v14"], "v15")] ["v12"] [] [(0, "v4")])
+            (.entry 0 ["v14"], "v15")] ["v12"] [] [(0, "v4")] none none)
         [("v0", 0), ("v1", 0), ("v2", 0), ("v3", 1), ("v4", 1), ("v5", 1), ("v7", 0), ("v8", 1),
           ("v10", 0), ("v11", 1), ("v14", 1), ("v15", 0), ("v12", 1)],
       "violated: ensures fails"⟩,
     -- the invariant holds before the call: low is 0 and high is 2^128 - 1, and x = 1 is inside
     ⟨"RangeBuggy include, solver", rangeBuggyCode, range, "include(uint128)",
-      model (.mk "" "v0" "v1" [some "v2"] [(.slot 0, "v3"), (.slot 1, "v4")] [] [] [])
+      model (.mk "" "v0" "v1" [some "v2"] [(.slot 0, "v3"), (.slot 1, "v4")] [] [] [] none none)
         [("v0", 0), ("v1", 0), ("v2", 1), ("v3", (2 ^ 128 - 1) * 2 ^ 128), ("v4", 0)],
       "violated: ensures fails"⟩,
     -- pnl is `type(int256).min` and delta is -1: the sum is no `int256`, and nothing reverts
     ⟨"PositionBuggy settle, solver", positionBuggyCode, position, "settle(int256)",
-      model (.mk "" "v0" "v1" [some "v2"] [(.slot 0, "v3"), (.slot 1, "v4")] [] [] [])
+      model (.mk "" "v0" "v1" [some "v2"] [(.slot 0, "v3"), (.slot 1, "v4")] [] [] [] none none)
         [("v0", 0), ("v1", 0), ("v2", 2 ^ 256 - 1), ("v3", 2 ^ 255), ("v4", 0)],
       "violated: not reverted"⟩,
     -- Vault without the update of `withdrawn`, against the correct contract: the model gives the
@@ -378,7 +378,7 @@ def main : IO UInt32 := do
   IO.println s!"{cases.length - failures}/{cases.length} replays as expected"
   -- `m[5][6] = 9` for the mapping `m` at slot 0: the entry for 6 of the mapping at the slot of
   -- `m[5]`, with 5 a value for `forall` to try
-  let nested := model (.mk "" "v0" "v1" [] [(.entry 0 ["v2", "v3"], "v4")] [] [] [])
+  let nested := model (.mk "" "v0" "v1" [] [(.entry 0 ["v2", "v3"], "v4")] [] [] [] none none)
     [("v2", 5), ("v3", 6), ("v4", 9)]
   let inner := Ratsol.Layout.mappingSlot (.ofNat 0) (.ofNat 5)
   let nestedOk := nested.witnesses == [5] &&

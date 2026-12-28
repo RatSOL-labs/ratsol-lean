@@ -24,6 +24,7 @@ def logInterface (contract : String) : Interface where
   contract := contract
   vars := []
   selectors := [("log(uint256)", 0xf82c50f1)]
+  unselected := []
 
 def floorSpec : String := "spec Log2Floor {
   function log(uint256 a) returns (uint256) {
@@ -57,6 +58,7 @@ def levelInterface : Interface where
   vars := [⟨"size", .uint 256⟩, ⟨"level", .uint 256⟩]
   selectors := [("deposit(uint256)", 0xb6b55f25), ("levelOf(uint256)", 0x6d5e3032),
     ("size()", 0x949d225d), ("level()", 0x6fd5ae15)]
+  unselected := []
 
 def levelSpec : String := "spec Log2Level {
   function deposit(uint256 amount) returns (uint256) {

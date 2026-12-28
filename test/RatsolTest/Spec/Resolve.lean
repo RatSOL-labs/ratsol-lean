@@ -20,6 +20,7 @@ def iface : Interface where
     ⟨"balances", .mapping .address (.uint 256)⟩, ⟨"total", .uint 256⟩,
     ⟨"ids", .mapping (.uint 256) (.uint 256)⟩]
   selectors := [("f()", 1), ("g(uint256,address)", 2), ("h(address)", 3)]
+  unselected := []
 
 /-- The `ensures` formula of `g(uint256 x, address a) returns (uint256)` with the clause `e`, in a
 specification of every function of the interface. -/
@@ -33,6 +34,28 @@ def err (text : String) : String :=
   | .ok _ => "ok"
   | .error e => e
 
+/-- The `ensures` formula of `f() returns (uint256 a, bool, int24 b)` with the clause `e`. -/
+def ensuresOfSeveral (e : String) : Except String Formula :=
+  (checkText ⟨"C", [⟨"total", .uint 256⟩], [("f()", 1)], []⟩
+    ("spec C { function f() returns (uint256 a, bool, int24 b) { ensures " ++ e ++ "; } }")).map
+      fun c => (c.functions.map (·.ensures)).headD .ff
+
+-- Several return values are called by their names, of which `result` is none.
+example : ensuresOfSeveral "a == old(total) && b < 0" =
+    .ok (.and (.eq (.result 0) (.word true 0)) (.lt (.signed 24 (.result 2)) (.lit 0))) := rfl
+example : ensuresOfSeveral "result == 0" = .error "line 1, column 60: result needs a function that \
+    returns one value: give each a name in returns (...)" := rfl
+example : ensuresOfSeveral "forall (uint8 a) a == 0" =
+    .error "line 1, column 60: the name 'a' is already used" := rfl
+
+-- Two private variables of the same name, of a contract and of its base contract: the name says neither,
+-- and the other variables can still be read.
+example : (checkText ⟨"C", [⟨"x", .bool⟩, ⟨"y", .uint 256⟩, ⟨"x", .uint 256⟩], [("f()", 1)], []⟩
+    "spec C { function f() { ensures x == 0; } }").toOption.isNone = true := rfl
+example : (checkText ⟨"C", [⟨"x", .bool⟩, ⟨"y", .uint 256⟩, ⟨"x", .uint 256⟩], [("f()", 1)], []⟩
+    "spec C { function f() { ensures y == 0; } }").map (·.functions.map (·.ensures)) =
+      .ok [.eq (.word false 1) (.lit 0)] := rfl
+
 -- A mapping entry, after and before the call (`old`), and a parameter.
 example : ensuresOf "balances[msg.sender] == old(balances[msg.sender]) - x" =
     .ok (.eq (.entry false 2 .sender) (.sub (.entry true 2 .sender) (.param 0))) := rfl
@@ -45,16 +68,16 @@ example : ensuresOf "low <= high && !frozen && keeper == a" =
 -- A variable that fills its slot is the word; `?:`, `result`, `>` as `<` swapped.
 example : ensuresOf "total == old(total) + (x < 5 ? x : 5) && result > 0" =
     .ok (.and (.eq (.word false 3) (.add (.word true 3) (.ite (.lt (.param 0) (.lit 5)) (.param 0) (.lit 5))))
-      (.lt (.lit 0) .result)) := rfl
+      (.lt (.lit 0) (.result 0))) := rfl
 
 -- A quotient and a remainder are numbers.
 example : ensuresOf "result == x * total / 3 && x % 2 == 0" =
-    .ok (.and (.eq .result (.div (.mul (.param 0) (.word false 3)) (.lit 3)))
+    .ok (.and (.eq (.result 0) (.div (.mul (.param 0) (.word false 3)) (.lit 3)))
       (.eq (.mod (.param 0) (.lit 2)) (.lit 0))) := rfl
 
 -- So is a power.
 example : ensuresOf "2 ** result <= x" =
-    .ok (.le (.pow (.lit 2) .result) (.param 0)) := rfl
+    .ok (.le (.pow (.lit 2) (.result 0)) (.param 0)) := rfl
 
 -- `forall` binds a variable below the type's bound; `bound 0` is the innermost one.
 example : ensuresOf "forall (address b) b != a ==> balances[b] == old(balances[b])" =
@@ -68,13 +91,13 @@ example : ensuresOf "(x <= type(uint8).max) == frozen" =
 -- Clauses of one kind combine: `requires` and `ensures` with `∧`, `reverts_if` with `∨`; a function
 -- gets its selector; a contract with a mapping assumes `MappingSlotsInjective` for its 5 slots.
 example : (checkText iface "spec C { function h(address a) { reverts_if msg.value != 0; requires total > 0; reverts_if a == msg.sender; } function f() { } function g(uint256 x, address a) { } }").map
-      (fun c => (c.slotsHyp, c.functions.map fun f => (f.selector, f.requires, f.revertsIf, f.ensures))) =
+      (fun c => (c.slotsHyp, c.functions.map fun f => (f.entry, f.requires, f.revertsIf, f.ensures))) =
     .ok (some 5, [
-      (3, .lt (.lit 0) (.word false 3), .or (.not (.eq .value (.lit 0))) (.eq (.param 0) .sender), .tt),
-      (1, .tt, .ff, .tt), (2, .tt, .ff, .tt)]) := rfl
+      (.selector 3, .lt (.lit 0) (.word false 3), .or (.not (.eq .value (.lit 0))) (.eq (.param 0) .sender), .tt),
+      (.selector 1, .tt, .ff, .tt), (.selector 2, .tt, .ff, .tt)]) := rfl
 
 -- Without a mapping there is no hypothesis.
-example : (checkText ⟨"C", [⟨"owner", .address⟩], [("f()", 1)]⟩ "spec C { function f() { } }").map (·.slotsHyp) =
+example : (checkText ⟨"C", [⟨"owner", .address⟩], [("f()", 1)], []⟩ "spec C { function f() { } }").map (·.slotsHyp) =
     .ok none := rfl
 
 -- Errors, at the clause or the function.
@@ -123,13 +146,13 @@ example : err "spec C { function f() { } function f() { } }" =
 -- compare with `==` and `!=` only, and `forall` ranges over all of them.
 def bytesEnsures (e : String) : Except String Formula :=
   (checkText ⟨"C", [⟨"tag", .fixedBytes 4⟩, ⟨"stage", .uint 24⟩, ⟨"code", .fixedBytes 20⟩,
-      ⟨"hash", .fixedBytes 32⟩], [("f(bytes4,bytes32)", 1)]⟩
+      ⟨"hash", .fixedBytes 32⟩], [("f(bytes4,bytes32)", 1)], []⟩
     ("spec C { function f(bytes4 t, bytes32 h) returns (bytes20) { ensures " ++ e ++ "; } }")).map
       fun c => (c.functions.map (·.ensures)).headD .ff
 
 example : bytesEnsures "tag == t && hash != h && result == old(code)" =
     .ok (.and (.and (.eq (.field false ⟨0, 0, 4⟩) (.param 0)) (.not (.eq (.word false 1) (.param 1))))
-      (.eq .result (.field true ⟨0, 7, 20⟩))) := rfl
+      (.eq (.result 0) (.field true ⟨0, 7, 20⟩))) := rfl
 example : bytesEnsures "tag == (stage == 0 ? t : old(tag))" =
     .ok (.eq (.field false ⟨0, 0, 4⟩) (.ite (.eq (.field false ⟨0, 4, 3⟩) (.lit 0)) (.param 0)
       (.field true ⟨0, 0, 4⟩))) := rfl
@@ -150,13 +173,13 @@ example : bytesEnsures "type(bytes4).max == 0" =
 -- integer its bits stand for, and it is a number like the unsigned ones.
 def signedEnsures (e : String) : Except String Formula :=
   (checkText ⟨"C", [⟨"lower", .int 24⟩, ⟨"upper", .int 24⟩, ⟨"stage", .uint 24⟩, ⟨"pnl", .int 256⟩,
-      ⟨"deltas", .mapping .address (.int 256)⟩], [("f(int24,int256)", 1)]⟩
+      ⟨"deltas", .mapping .address (.int 256)⟩], [("f(int24,int256)", 1)], []⟩
     ("spec C { function f(int24 t, int256 d) returns (int24) { ensures " ++ e ++ "; } }")).map
       fun c => (c.functions.map (·.ensures)).headD .ff
 
 example : signedEnsures "pnl == old(pnl) + d && result <= upper" =
     .ok (.and (.eq (.signed 256 (.word false 1)) (.add (.signed 256 (.word true 1)) (.signed 256 (.param 1))))
-      (.le (.signed 24 .result) (.signed 24 (.field false ⟨0, 3, 3⟩)))) := rfl
+      (.le (.signed 24 (.result 0)) (.signed 24 (.field false ⟨0, 3, 3⟩)))) := rfl
 example : signedEnsures "t + stage >= -5" =
     .ok (.le (.sub (.lit 0) (.lit 5)) (.add (.signed 24 (.param 0)) (.field false ⟨0, 6, 3⟩))) := rfl
 example : signedEnsures "type(int24).min <= t && t <= type(int24).max" =
@@ -218,6 +241,31 @@ example : err "spec C { ghost uint256 n = 0; function f() { } function g(uint256
 example : err "spec C { ghost uint256 n = 0x10000000000000000000000000000000000000000000000000000000000000000; function f() { } function g(uint256 x, address a) { } function h(address a) { } }" =
     "line 1, column 10: the initial value of the ghost variable 'n' is not a uint256" := rfl
 
+-- `receive` and `fallback` need a block each. The one of `fallback` covers the calls that no selector
+-- and no `receive` handles.
+def errUnselected (unselected : List Syntax.Unselected) (text : String) : String :=
+  match checkText ⟨"C", [], [("f()", 1), ("g()", 2)], unselected⟩ text with
+  | .ok c => s!"ok: {repr (c.functions.map (·.entry))}"
+  | .error e => e
+
+#guard errUnselected [.fallback, .receive] "spec C { function f() { } receive() { } fallback() { } function g() { } }" ==
+  s!"ok: {repr [Entry.selector 1, .receive, .fallback [1, 2] true, .selector 2]}"
+#guard errUnselected [.fallback] "spec C { function f() { } fallback() { } function g() { } }" ==
+  s!"ok: {repr [Entry.selector 1, .fallback [1, 2] false, .selector 2]}"
+#guard errUnselected [.receive] "spec C { function f() { } function g() { } }" ==
+  "line 1, column 6: the `receive` function has no specification: write receive() { ... }"
+#guard errUnselected [] "spec C { function f() { } function g() { } receive() { } }" ==
+  "line 1, column 44: the contract has no `receive` function"
+#guard errUnselected [.receive] "spec C { receive() { } function f() { } function g() { } receive() { } }" ==
+  "line 1, column 58: the function receive() is specified twice"
+#guard errUnselected [.receive] "spec C { receive() { ensures result == 0; } function f() { } function g() { } }" ==
+  "line 1, column 22: result needs a function that returns a value"
+#guard (match checkText ⟨"C", [], [("receive()", 1)], [.receive]⟩
+    "spec C { receive() { } function receive() { } }" with
+  | .ok _ => "ok"
+  | .error e => e) ==
+  "line 1, column 10: the contract also has a function named receive(): a specification cannot tell the two apart"
+
 -- Errors at the contract's name: another contract, or a function left out. An empty specification
 -- is not met by every contract: it is an error unless the contract has no function.
 example : err "spec D { function f() { } }" =
@@ -230,7 +278,7 @@ example : err "// comment\nspec C { }" = "line 2, column 6: the function f() has
 def nestedIface : Interface :=
   ⟨"C", [⟨"balances", .mapping .address (.uint 256)⟩,
     ⟨"allowance", .mapping .address (.mapping .address (.uint 256))⟩, ⟨"owner", .address⟩,
-    ⟨"ids", .mapping .address (.mapping (.uint 256) (.uint 256))⟩], [("f(address,uint256)", 1)]⟩
+    ⟨"ids", .mapping .address (.mapping (.uint 256) (.uint 256))⟩], [("f(address,uint256)", 1)], []⟩
 
 /-- What the statement of `f(address to, uint256 x)` with the clauses `clauses` assumes of the slots of
 nested entries, and its `ensures`. -/

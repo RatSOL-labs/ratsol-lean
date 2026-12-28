@@ -28,7 +28,7 @@ before the call; `reverts_if`, which says exactly when the call reverts (several
 Expressions are made of `msg.sender`, `msg.value`, the parameters, the state variables (a packed
 variable is read as its own field), `m[k]` for a mapping from `address` to `uint256`, `m[a][b]` for a
 mapping from `address` to such a mapping, `old(e)` (the
-value of `e` before the call, in `ensures`), `result` (the single return value), `forall (T x) e`
+value of `e` before the call, in `ensures`), `result` (the single return value; several have names, see [below](#several-return-values)), `forall (T x) e`
 (over the values of `uintN`, `intN`, `bytesN`, `address` or `bool`; its body extends as far right as
 possible), `type(T).max` and `type(T).min` for `uintN` and `intN`, `-e`, `true`, `false`,
 `+ - * / % **`, `< <= > >= == !=`, `&& || ! ==>` and `c ? a : b`. Arithmetic is on mathematical
@@ -45,10 +45,57 @@ whatever its place in a word; it can only be compared, with `==` and `!=`, to an
 same size, and has no literals. A `constant` of the contract has no name in a specification: write its
 value. A key of `m[a][b]` is `msg.sender`, a parameter, a state variable or,
 in `ensures`, a variable of a `forall`; an invariant cannot read `m[a][b]`, and `sum` is only of a
-mapping from `address` to `uint256`. Not in v0: revert data, events, several return values, other mappings
-and calls. A specification names its contract (`spec Owner`) and specifies every function the
-contract's dispatcher selects, public getters included, exactly once; anything else is an error, so an
+mapping from `address` to `uint256`. Not in v0: revert data, events, other mappings
+and calls. So a custom error is like any other revert: `reverts_if` says when the call reverts, not
+with which error. A specification names its contract (`spec Owner`) and specifies every function the
+contract's dispatcher selects, public getters and inherited functions included, and `receive` and
+`fallback` if the contract has them, exactly once; anything else is an error, so an
 empty specification is not met by every contract.
+
+### Several return values
+
+This is not in a release yet. A function that returns several values names each of them, and `ensures`
+reads them by these names:
+
+```
+function quote(uint256 amountIn) returns (uint256 amountOut, bool capped) {
+  reverts_if msg.value != 0;
+  ensures capped == (amountIn > limit);
+  ensures amountOut == (capped ? limit : amountIn) * rate;
+}
+```
+
+The names are the specification's own: they need not be the contract's, which may have none, but they cannot be
+those of parameters, state variables or ghost variables. A single return value is `result`, and may have a name too.
+
+### `receive` and `fallback`
+
+This is not in a release yet. Each has a block of its own, without `function`:
+
+```
+receive() {
+  reverts_if received + msg.value > type(uint256).max;
+  ensures received == old(received) + msg.value;
+}
+
+fallback() {
+  reverts_if msg.value != 0;
+  ensures fallbackCalls == old(fallbackCalls) + 1;
+}
+```
+
+The block of `receive` is about every call with empty calldata. The block of `fallback` is about every
+call whose calldata selects no function and does not go to `receive`: calldata shorter than 4 bytes,
+or whose first 4 bytes are no function's selector. Without a `receive`, that includes empty calldata. A clause cannot
+mention the calldata, and a `fallback` that takes it as a parameter (`fallback(bytes calldata)`) is
+not supported. Neither is a contract that has `receive` or `fallback` next to an ordinary function of the same name.
+
+### Inherited variables and functions
+
+This is not in a release yet. A specification is about one contract, with what it inherits: it names the
+state variables of the base contracts as its own, and specifies each public function the contract has in the end,
+the version that overrides the others. If two state variables of the contract and its bases have the same name, which Solidity
+allows if one is `private`, a specification cannot use the name.
 
 ## Invariants and ghost variables
 
@@ -112,10 +159,10 @@ the Yul snapshots, `lakefile.lean` declares the `.spec` snapshots as an input of
 The limits of the examples' proofs apply here too: fixed fuel, well-formed calldata, and Yul from a
 snapshot of one pinned `solc` version. `frozen == old(frozen)` compares two bools, so it says the stored
 byte is still zero or still non-zero. A statement covers calls with the selector of a specified
-function. Calls with an unknown selector or short calldata are left to separate theorems (in Owner's
-`Dispatcher.lean` and the `Calldata.lean` of Vault, Tally, Token and Range); `receive` and `fallback`
-cannot be specified yet, so `ratsol-core` refuses a contract that has one, and one whose source reads
-calldata besides its parameters. The type in `returns (T)` is not compared with the contract's: a
+function, or the calls that run `receive` or `fallback` if the contract has them. In a contract without a
+`fallback`, calls with an unknown selector or short calldata are left to separate theorems (in Owner's
+`Dispatcher.lean` and the `Calldata.lean` of Vault, Tally, Token and Range). `ratsol-core` refuses a
+contract whose source reads calldata besides its parameters. The types in `returns (...)` are not compared with the contract's: a
 wrong one changes what the statements say about the return data, so they become unprovable or weaker
 than intended.
 
@@ -156,5 +203,6 @@ spec Owner {
 No clause is inferred from the code, since the specification would then repeat the code's bugs. The comments are not clauses, so the skeleton checks as it is, but it says that no function ever reverts: a function that is not payable does not meet it.
 
 - A parameter that a specification cannot name as Solidity does (it has no name, or the name is a keyword of the specification language, has a `$` or is a state variable's) is called `arg0`, `arg1`, ... by its position.
-- A function that returns several values, or one that is not a `uintN`, an `intN`, a `bytesN`, an `address` or a `bool`, gets a comment with the types in place of `returns (T)`.
-- `receive` and `fallback` have no selector and are not listed: the specification language does not cover them yet.
+- Several return values get the names they have in Solidity, or `ret0`, `ret1`, ... by position for one that a specification cannot name.
+- A function that returns a value that is not a `uintN`, an `intN`, a `bytesN`, an `address` or a `bool` gets a comment with the types in place of `returns (...)`.
+- `receive` and `fallback` get their blocks after the functions.

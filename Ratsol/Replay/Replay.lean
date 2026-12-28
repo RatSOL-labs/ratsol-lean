@@ -79,6 +79,8 @@ structure Counterexample where
   witnesses : List Nat := []
   /-- The values of the ghost variables before the call, in the order they are declared. -/
   ghosts : List Int := []
+  /-- The calldata of a call to `fallback`. That of any other call is given by its arguments. -/
+  calldata : ByteArray := .empty
 
 /-- The storage before the call. A word of 0 is no entry, as `sstore` leaves it. -/
 def Counterexample.storageBefore (cx : Counterexample) : Storage :=
@@ -119,6 +121,15 @@ def returnedValue? (t : SolType) (d : ByteArray) : Option Nat :=
   let x := t.decode (uInt256OfByteArray d).toNat
   if x < t.bound ∧ (UInt256.ofNat (t.encode x)).toByteArray.data = d.data then some x else none
 
+/-- The values a call returned, if its return data is the ABI encoding of values of the types given, 32
+bytes each. -/
+def returnedValues? : List SolType → ByteArray → Option (List Nat)
+  | [], _ => some []
+  | [t], d => (returnedValue? t d).map ([·])
+  | t :: t' :: ts, d => do
+    let x ← returnedValue? t (d.extract 0 32)
+    return x :: (← returnedValues? (t' :: ts) (d.extract 32 d.size))
+
 /-- How a call fails the statement of its function. -/
 inductive Violation where
   /-- `reverts_if` holds, but the call did not revert. -/
@@ -128,7 +139,7 @@ inductive Violation where
   /-- `reverts_if` does not hold, and the call failed with an exception other than `revert`. A call
       that runs out of fuel is not a violation (`ranOutOfFuel`). -/
   | failed
-  /-- `reverts_if` does not hold, and the call did not return a value of the function's type. -/
+  /-- `reverts_if` does not hold, and the call did not return values of the function's types. -/
   | badReturn
   /-- `reverts_if` does not hold, and `ensures` does not hold after the call. -/
   | ensuresFails
@@ -163,8 +174,31 @@ def slotsOf (c : Checked) : Nat := c.slotsHyp.getD 0
 /-- Runs the call of `cx` to `f` on `code`, as `f`'s statement does. -/
 def run (code : Ast.YulContract) (f : FunSpec) (cx : Counterexample) :
     Except Yul.Exception (Yul.State × List Literal) :=
-  call code cx.storageBefore cx.caller cx.value f.selector
-    (encodeArgs (f.params.map (·.type)) cx.args)
+  match f.entry with
+  | .selector n => call code cx.storageBefore cx.caller cx.value n
+      (encodeArgs (f.params.map (·.type)) cx.args)
+  | .receive => callWith code cx.storageBefore cx.caller cx.value .empty
+  | .fallback _ _ => callWith code cx.storageBefore cx.caller cx.value cx.calldata
+
+/-- The call of `cx` reaches a function by `e`, as far as its calldata decides that. -/
+def reaches (e : Entry) (cx : Counterexample) : Bool :=
+  match e with
+  | .selector _ | .receive => true
+  | .fallback selectors hasReceive =>
+    decide (cx.calldata.size < 2 ^ 256 ∧ Unmatched selectors hasReceive cx.calldata)
+
+theorem forallCalls_apply {code : Ast.YulContract} {f : FunSpec} {cx : Counterexample}
+    {k : Except Yul.Exception (Yul.State × List Literal) → Prop} (hr : reaches f.entry cx = true)
+    (h : f.entry.forallCalls code cx.storageBefore cx.caller cx.value
+      (encodeArgs (f.params.map (·.type)) cx.args) k) : k (run code f cx) := by
+  unfold run
+  cases he : f.entry with
+  | selector n => simpa only [he, Entry.forallCalls] using h
+  | receive => simpa only [he, Entry.forallCalls] using h
+  | fallback selectors hasReceive =>
+    simp only [he, reaches, decide_eq_true_eq] at hr
+    simp only [he] at h
+    exact h cx.calldata hr.1 hr.2
 
 /-- `true` iff the call stopped because the fuel it runs with was used up. The semantics passes this
     exception on from wherever it is raised, so no other outcome hides it. -/
@@ -174,15 +208,15 @@ def ranOutOfFuel : Except Yul.Exception (Yul.State × List Literal) → Bool
 
 /-- The call of `cx` as a specification's expressions see it, before the call. -/
 def Counterexample.env (cx : Counterexample) : Env :=
-  ⟨cx.storageBefore, cx.storageBefore, cx.caller, cx.value, cx.args, [], 0, cx.ghosts⟩
+  ⟨cx.storageBefore, cx.storageBefore, cx.caller, cx.value, cx.args, [], [], cx.ghosts⟩
 
-/-- The verdict on a call that did not revert, ended with storage `σ'` and returned `res`: whether
+/-- The verdict on a call that did not revert, ended with storage `σ'` and returned `rs`: whether
     `ensures` and the invariant `inv` hold after the call. Both must, so a call after which one of
     them is false breaks the statement even if the other cannot be decided, as `ensures` with a
     `forall` over addresses often cannot: `ensures` is judged first. -/
 def ensuresVerdict (slots : Nat) (inv : Formula) (f : FunSpec) (cx : Counterexample) (σ' : Storage)
-    (res : Nat) : Verdict :=
-  let env' := { cx.env with post := σ', result := res }
+    (rs : List Nat) : Verdict :=
+  let env' := { cx.env with post := σ', results := rs }
   let ens := f.ensures.truth? slots cx.candidates env'
   if ens = some false then .violated .ensuresFails
   else
@@ -201,6 +235,8 @@ def replay (code : Ast.YulContract) (c : Checked) (f : FunSpec) (cx : Counterexa
   let slots := slotsOf c
   if !argsFit (f.params.map (·.type)) cx.args then
     .notACall "the arguments are not values of the parameters' types"
+  else if !reaches f.entry cx then
+    .notACall "the calldata does not run the function"
   else if cx.ghosts.length ≠ c.ghosts.length then
     .notACall "the call does not give each ghost variable a value"
   else
@@ -228,24 +264,13 @@ def replay (code : Ast.YulContract) (c : Checked) (f : FunSpec) (cx : Counterexa
           | none => .violated .failed
         | some σ' =>
           match f.returns with
-          | none => ensuresVerdict slots c.invariant f cx σ' 0
-          | some t =>
-            if t.WellFormed then
-              match (returnData (run code f cx)).bind (returnedValue? t) with
+          | [] => ensuresVerdict slots c.invariant f cx σ' []
+          | t :: ts =>
+            if (t :: ts).all fun u => decide u.WellFormed then
+              match (returnData (run code f cx)).bind (returnedValues? (t :: ts)) with
               | none => .violated .badReturn
-              | some res => ensuresVerdict slots c.invariant f cx σ' res
+              | some rs => ensuresVerdict slots c.invariant f cx σ' rs
             else .unknown "the return type is not one a specification can describe"
-
-theorem returnedValue?_eq_some {t : SolType} {d : ByteArray} {x : Nat}
-    (h : returnedValue? t d = some x) :
-    x < t.bound ∧ (UInt256.ofNat (t.encode x)).toByteArray = d := by
-  unfold returnedValue? at h
-  dsimp only at h
-  split at h
-  · rename_i hx
-    cases h
-    exact ⟨hx.1, ByteArray.ext hx.2⟩
-  · cases h
 
 /-- A value of `t` is what its ABI word decodes to. -/
 theorem decode_encode {t : SolType} (ht : t.WellFormed) {x : Nat} (hx : x < t.bound) :
@@ -277,14 +302,55 @@ theorem decode_encode {t : SolType} (ht : t.WellFormed) {x : Nat} (hx : x < t.bo
   | bool => exact Nat.mod_eq_of_lt (Nat.lt_trans hx (by decide))
   | mapping => exact absurd hx (Nat.not_lt_zero _)
 
-theorem returnedValue?_eq_none {t : SolType} (ht : t.WellFormed) {d : ByteArray}
-    (h : returnedValue? t d = none) (res : Nat) (hres : res < t.bound) :
-    (UInt256.ofNat (t.encode res)).toByteArray ≠ d := by
-  intro hd
-  subst hd
-  unfold returnedValue? at h
-  rw [uInt256OfByteArray_toByteArray, decode_encode ht hres] at h
-  simp [hres] at h
+/-- A value of `t` is what is read from its ABI word. -/
+theorem returnedValue?_encode {t : SolType} (ht : t.WellFormed) {x : Nat} (hx : x < t.bound) :
+    returnedValue? t (UInt256.ofNat (t.encode x)).toByteArray = some x := by
+  unfold returnedValue?
+  rw [uInt256OfByteArray_toByteArray, decode_encode ht hx]
+  simp [hx]
+
+theorem existsResults_iff : ∀ (ts : List SolType) (k : List Nat → Prop),
+    existsResults ts k ↔ ∃ rs, argsFit ts rs = true ∧ k rs
+  | [], k => ⟨fun h => ⟨[], rfl, h⟩, fun ⟨rs, h, hk⟩ => by
+      cases rs with
+      | nil => exact hk
+      | cons => simp [argsFit] at h⟩
+  | t :: ts, k => by
+    simp only [existsResults, existsResults_iff ts]
+    constructor
+    · rintro ⟨x, hx, rs, hrs, hk⟩
+      exact ⟨x :: rs, by simp [argsFit, hx, hrs], hk⟩
+    · rintro ⟨_ | ⟨x, rs⟩, h, hk⟩
+      · simp [argsFit] at h
+      · simp only [argsFit, Bool.and_eq_true, decide_eq_true_eq] at h
+        exact ⟨x, h.1, rs, h.2, hk⟩
+
+/-- Values of the types `ts` are what is read from their ABI words. -/
+theorem returnedValues?_encode : ∀ (ts : List SolType) (rs : List Nat), (∀ t ∈ ts, t.WellFormed) →
+    argsFit ts rs = true → returnedValues? ts (wordBytes (encodeArgs ts rs)) = some rs
+  | [], [], _, _ => rfl
+  | [t], [x], ht, h => by
+    simp only [argsFit, Bool.and_true, decide_eq_true_eq] at h
+    simp only [encodeArgs, wordBytes, returnedValues?, returnedValue?_encode (ht t (by simp)) h,
+      Option.map_some]
+  | t :: t' :: ts, x :: y :: rs, ht, h => by
+    have hfit : x < t.bound ∧ argsFit (t' :: ts) (y :: rs) = true := by
+      simpa [argsFit] using h
+    have ih := returnedValues?_encode (t' :: ts) (y :: rs) (fun u hu => ht u (by simp [hu])) hfit.2
+    simp only [encodeArgs, wordBytes, returnedValues?] at ih ⊢
+    generalize hw : wordBytes (t'.encode y :: encodeArgs ts rs) = rest at ih ⊢
+    have hs := Ratsol.Yul.size_toByteArray (UInt256.ofNat (t.encode x))
+    have h1 : ((UInt256.ofNat (t.encode x)).toByteArray ++ rest).extract 0 32
+        = (UInt256.ofNat (t.encode x)).toByteArray := by
+      rw [← hs]; exact ByteArray.extract_append_eq_left rfl
+    have h2 : ((UInt256.ofNat (t.encode x)).toByteArray ++ rest).extract 32
+        ((UInt256.ofNat (t.encode x)).toByteArray ++ rest).size = rest := by
+      apply ByteArray.extract_append_eq_right hs.symm
+      rw [ByteArray.size_append]
+    rw [h1, h2, returnedValue?_encode (ht t (by simp)) hfit.1, ih]
+    rfl
+  | [], _ :: _, _, h | _ :: _, [], _, h | [_], _ :: _ :: _, _, h | _ :: _ :: _, [_], _, h => by
+    simp [argsFit] at h
 
 /-- Values `value?` computes for a list of terms are their values. -/
 theorem map_eval_of_mapM {slots : Nat} {cs : List Nat} {env : Env}
@@ -307,8 +373,8 @@ theorem map_eval_of_mapM {slots : Nat} {cs : List Nat} {env : Env}
 
 theorem ensuresVerdict_violated {slots : Nat} {inv : Formula} {f : FunSpec} {cx : Counterexample}
     (hinj : MappingSlotsInjective slots) (hnested : NestedSlotsApart slots cx.candidates) {σ' : Storage}
-    {res : Nat} {v : Violation} (h : ensuresVerdict slots inv f cx σ' res = .violated v) :
-    let env' : Env := { cx.env with post := σ', result := res }
+    {rs : List Nat} {v : Violation} (h : ensuresVerdict slots inv f cx σ' rs = .violated v) :
+    let env' : Env := { cx.env with post := σ', results := rs }
     ¬ andAlso (f.ensures.holds env') inv { env' with ghosts := f.updates.map (·.eval env') } := by
   intro env' hpost
   obtain ⟨he, hi⟩ := andAlso_holds hpost
@@ -341,6 +407,10 @@ theorem replay_violated {code : Ast.YulContract} {c : Checked} {f : FunSpec} {cx
   swap
   · simp [hfit] at h
   simp only [hfit, Bool.not_true, Bool.false_eq_true, ite_false] at h
+  by_cases hreach : reaches f.entry cx = true
+  swap
+  · simp [hreach] at h
+  simp only [hreach, Bool.not_true, Bool.false_eq_true, ite_false] at h
   by_cases hlen : cx.ghosts.length = c.ghosts.length
   swap
   · simp [hlen] at h
@@ -362,6 +432,7 @@ theorem replay_violated {code : Ast.YulContract} {c : Checked} {f : FunSpec} {cx
   · cases h
   have hs := assuming_apply (p := f.requires) (env := cx.env)
     ((Formula.truth?_sound _ _ hinj hnested _ _ _ hreq).2 rfl) hs
+  have hs := forallCalls_apply hreach hs
   by_cases hfuel : ranOutOfFuel (run code f cx) = true
   · simp [hfuel] at h
   simp only [hfuel, Bool.false_eq_true, ite_false] at h
@@ -371,24 +442,17 @@ theorem replay_violated {code : Ast.YulContract} {c : Checked} {f : FunSpec} {cx
       absurd ((Formula.truth?_sound _ _ hinj hnested _ _ _ hrev).1 hr) Bool.false_ne_true
     have hσ' : storageAfter (run code f cx) = some σ' := hσ'
     simp only [hσ'] at h
-    rcases hret : f.returns with _ | t <;> simp only [hret] at h hpost
+    rcases hret : f.returns with _ | ⟨t, ts⟩ <;> simp only [hret] at h hpost
     · exact ensuresVerdict_violated hinj hnested h hpost
-    · obtain ⟨res', hres', hdata, hpost⟩ := hpost
-      have hdata : returnData (run code f cx) = some (UInt256.ofNat (t.encode res')).toByteArray :=
-        hdata
+    · obtain ⟨rs, hfit, hdata, hpost⟩ := (existsResults_iff _ _).1 hpost
+      have hdata : returnData (run code f cx) = some (wordBytes (encodeArgs (t :: ts) rs)) := hdata
       split at h
       swap
       · cases h
       rename_i ht
-      simp only [hdata, Option.bind_some] at h
-      rcases hv : returnedValue? t (UInt256.ofNat (t.encode res')).toByteArray with _ | res <;>
-        simp only [hv] at h
-      · exact returnedValue?_eq_none ht hv res' hres' rfl
-      · obtain ⟨hlt, hbytes⟩ := returnedValue?_eq_some hv
-        have : res = res' := by
-          rw [← decode_encode ht hlt, Ratsol.Yul.toByteArray_inj.1 hbytes, decode_encode ht hres']
-        subst this
-        exact ensuresVerdict_violated hinj hnested h hpost
+      have ht : ∀ u ∈ t :: ts, u.WellFormed := by simpa only [List.all_eq_true, decide_eq_true_eq] using ht
+      simp only [hdata, Option.bind_some, returnedValues?_encode _ _ ht hfit] at h
+      exact ensuresVerdict_violated hinj hnested h hpost
   · have : callReverted (run code f cx) = true := hs.1 ((Formula.truth?_sound _ _ hinj hnested _ _ _ hrev).2 rfl)
     simp [this] at h
 

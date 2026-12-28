@@ -112,6 +112,11 @@ def fillSum (cx : Counterexample) (p total : Nat) : Counterexample := Id.run do
     a := a - 1
   return { cx with storage := cx.storage ++ added }
 
+/-- Calldata for `fallback` of the given size, or of 4 bytes if it is larger, since the code reads no
+    more than that: `selector`, or zeros if the size is too small for one. -/
+def unmatchedCalldata (size selector : Nat) : ByteArray :=
+  ⟨if size < 4 then Array.replicate size 0 else (Ratsol.Abi.beBytes 4 selector).toArray⟩
+
 /-- The call a model describes. A constant the model does not give is 0. The caller is taken
     modulo `2^160` and the value modulo `2^256`, which the query's bounds already ensure; arguments
     and words are as given, which the query's bounds keep within their types too. An entry of a
@@ -136,7 +141,8 @@ def counterexample (q : VC.Smt.Query) (model : List (String × Int)) : Counterex
         | .slot n => (.slot n, val w)
         | .entry p keys => (entry p (keys.map val), val w)
       witnesses := q.witnesses.map val ++ outerKeys
-      ghosts := q.ghosts.map fun c => ((c.bind fun c => model.lookup c).getD 0) }
+      ghosts := q.ghosts.map fun c => ((c.bind fun c => model.lookup c).getD 0)
+      calldata := unmatchedCalldata (opt q.calldataSize) (opt q.selector) }
   q.sums.foldl (init := cx) fun cx (p, c) => fillSum cx p (val c)
 
 end Ratsol.Verify

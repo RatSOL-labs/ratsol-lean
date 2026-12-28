@@ -30,16 +30,32 @@ def function (name : String) (params : List Json) (kind := "function") (visibili
   json% {nodeType: "FunctionDefinition", name: $name, kind: $kind, visibility: $visibility,
     parameters: {parameters: $ps}}
 
-def ast (members : List Json) (bases : List Json := []) : Json :=
+/-- A contract definition; `bases` are the ids of the contracts it inherits from, in the order of its
+    linearization. -/
+def contract (id : Nat) (name : String) (members : List Json) (bases : List Nat := [])
+    (kind := "contract") (abstract := false) : Json :=
   let ms := Json.arr members.toArray
-  let bs := Json.arr bases.toArray
-  json% {nodes: [{nodeType: "PragmaDirective"},
-    {nodeType: "ContractDefinition", name: "C", contractKind: "contract", baseContracts: $bs,
-      nodes: $ms}]}
+  let order := Lean.toJson (id :: bases)
+  json% {nodeType: "ContractDefinition", id: $id, name: $name, contractKind: $kind,
+    abstract: $abstract, linearizedBaseContracts: $order, nodes: $ms}
+
+/-- An output whose sources `a.sol` and `b.sol` have the given nodes. -/
+def output (a : List Json) (b : List Json := []) : Json :=
+  let a := Json.arr a.toArray
+  let b := Json.arr b.toArray
+  json% {sources: {"a.sol": {ast: {nodes: $a}}, "b.sol": {ast: {nodes: $b}}}}
+
+/-- What `f` reads from the contract `C` of `a.sol`. -/
+def ofC {α : Type} (f : List Json → Except String α) (a : List Json) (b : List Json := []) :
+    Except String α := do f (← lineage (output a b) "a.sol" "C")
+
+/-- The declarations of a contract with the given members. -/
+def declarations (members : List Json) (sources : Sources := []) : Except String Declarations :=
+  ofC (readDeclarations · sources) [json% {nodeType: "PragmaDirective"}, contract 1 "C" members]
 
 /-- The error message, if reading fails. -/
-def error? (members : List Json) (bases : List Json := []) : Option String :=
-  match readDeclarations (ast members bases) "C" with
+def error? (members : List Json) : Option String :=
+  match declarations members with
   | .ok _ => none
   | .error e => some e
 
@@ -51,11 +67,11 @@ def mentions (e : Option String) (s : String) : Bool :=
 def balances : Json := mappingName (typeName "address") (typeName "uint256") "mapping(address => uint256)"
 
 -- Variables in order, with getters for the public ones, and external or public functions.
-#guard match readDeclarations (ast [var "low" (typeName "uint128"), var "keeper" (typeName "address")
+#guard match declarations ([var "low" (typeName "uint128"), var "keeper" (typeName "address")
     (visibility := "internal"), var "balances" balances, function "include" [typeName "uint128"],
     function "helper" [] (visibility := "internal"), function "" [] (kind := "constructor")
     (visibility := "public"), function "go" [typeName "bool", typeName "address"]
-    (visibility := "public")]) "C" with
+    (visibility := "public")]) with
   | .ok d =>
     d.vars == [⟨"low", uint 128⟩, ⟨"keeper", address⟩, ⟨"balances", mapping address (uint 256)⟩] &&
     (d.functions.map Function.signature)
@@ -63,24 +79,24 @@ def balances : Json := mappingName (typeName "address") (typeName "uint256") "ma
   | .error _ => false
 
 -- `bytesN` and `uintN` of any width, as a variable and as a parameter.
-#guard match readDeclarations (ast [var "tag" (typeName "bytes4"), var "price" (typeName "uint96"),
-    function "set" [typeName "bytes32", typeName "uint24"]]) "C" with
+#guard match declarations ([var "tag" (typeName "bytes4"), var "price" (typeName "uint96"),
+    function "set" [typeName "bytes32", typeName "uint24"]]) with
   | .ok d => d.vars == [⟨"tag", fixedBytes 4⟩, ⟨"price", uint 96⟩] &&
     d.functions.map Function.signature == ["tag()", "price()", "set(bytes32,uint24)"]
   | .error _ => false
 
 -- `intN` of any width, as a variable and as a parameter.
-#guard match readDeclarations (ast [var "pnl" (typeName "int256"), var "tick" (typeName "int24"),
-    function "move" [typeName "int24", typeName "int256"]]) "C" with
+#guard match declarations ([var "pnl" (typeName "int256"), var "tick" (typeName "int24"),
+    function "move" [typeName "int24", typeName "int256"]]) with
   | .ok d => d.vars == [⟨"pnl", int 256⟩, ⟨"tick", int 24⟩] &&
     d.functions.map Function.signature == ["pnl()", "tick()", "move(int24,int256)"]
   | .error _ => false
 
 -- A constant is no variable in storage, whatever its type; a public one has a getter.
-#guard match readDeclarations (ast [var "LIMIT" (typeName "uint256") (mutability := "constant"),
+#guard match declarations ([var "LIMIT" (typeName "uint256") (mutability := "constant"),
     var "total" (typeName "uint256") (visibility := "private"),
     var "SCALE" (typeName "uint256") (visibility := "private") (mutability := "constant"),
-    var "NAME" (typeName "string") (mutability := "constant")]) "C" with
+    var "NAME" (typeName "string") (mutability := "constant")]) with
   | .ok d => d.vars == [⟨"total", uint 256⟩] &&
     d.functions.map Function.signature == ["LIMIT()", "NAME()"]
   | .error _ => false
@@ -95,23 +111,59 @@ def balances : Json := mappingName (typeName "address") (typeName "uint256") "ma
 #guard mentions (error? [var "x" (json% {nodeType: "ArrayTypeName",
   typeDescriptions: {typeString: "uint256[]"}})]) "type `uint256[]` is outside the supported subset"
 
--- Rejected: immutable and transient variables, and inheritance.
+-- Rejected: immutable and transient variables.
 #guard mentions (error? [var "x" (typeName "uint256") (mutability := "immutable")]) "immutable"
 #guard mentions (error? [var "x" (typeName "uint256") (mutability := "transient")]) "transient"
-#guard mentions (error? [] [json% {baseName: {name: "B"}}]) "inherits"
 -- The mutability `solc` 0.8.39 gives a transient variable is `mutable`.
 #guard error? [json% {nodeType: "VariableDeclaration", name: "x", visibility: "private",
     mutability: "mutable", storageLocation: "transient", typeName: $(typeName "uint256")}]
   == some "state variable `x`: transient state variables are outside the supported subset"
 -- `contract C layout at 10 { ... }`.
-#guard match readDeclarations (json% {nodes: [{nodeType: "ContractDefinition", name: "C",
-    contractKind: "contract", baseContracts: [], nodes: [],
-    storageLayout: {nodeType: "StorageLayoutSpecifier", baseSlotExpression: {value: "10"}}}]}) "C" with
+#guard match ofC readDeclarations [(contract 1 "C" []).setObjVal! "storageLayout"
+    (json% {nodeType: "StorageLayoutSpecifier", baseSlotExpression: {value: "10"}})] with
   | .ok _ => false
   | .error e => (e.splitOn "layout at").length > 1
 
--- Rejected: a contract that is not there.
-#guard (readDeclarations (ast []) "D").toOption.isNone
+-- Rejected: what cannot be deployed, and a contract that is not there.
+#guard match ofC readDeclarations [contract 1 "C" [] (abstract := true)] with
+  | .ok _ => false
+  | .error e => e == "`C` is an abstract contract, which cannot be deployed"
+#guard match ofC readDeclarations [contract 1 "C" [] (kind := "interface")] with
+  | .ok _ => false
+  | .error e => e == "`C` is an interface, not a contract"
+#guard (ofC readDeclarations [contract 1 "D" []]).toOption.isNone
+
+/-! ## Inheritance -/
+
+/-- `C is B`, `B is A`, `A is I`, with `A` in another source. -/
+def inherited (c b a i : List Json) : List Json × List Json :=
+  ([contract 3 "B" b [2, 1] (abstract := true), contract 4 "C" c [3, 2, 1]],
+    [contract 1 "I" i (kind := "interface"), contract 2 "A" a [1] (abstract := true)])
+
+-- Storage starts with the most basic contract; functions with the contract's own. A function counts
+-- once, with those that override it, and so does one that a public variable overrides.
+#guard
+  let (a, b) := inherited
+    [var "z" (typeName "bool"), function "f" [typeName "uint256"], function "own" []]
+    [var "y" (typeName "address") (visibility := "private"), function "f" [typeName "uint256"],
+      function "f" [typeName "bool"]]
+    [var "x" (typeName "uint256"), var "y" (typeName "uint8") (visibility := "private"),
+      function "g" [] (visibility := "public")]
+    [function "x" [], function "f" [typeName "uint256"]]
+  match ofC readDeclarations a b with
+  | .ok d => d.vars == [⟨"x", uint 256⟩, ⟨"y", uint 8⟩, ⟨"y", address⟩, ⟨"z", bool⟩] &&
+      d.functions.map Function.signature == ["z()", "f(uint256)", "own()", "f(bool)", "x()", "g()"]
+  | .error _ => false
+
+-- What is outside the subset is so in a base contract too.
+#guard
+  let (a, b) := inherited [] [] [var "s" (typeName "string")] []
+  match ofC readDeclarations a b with
+  | .ok _ => false
+  | .error e => e == "state variable `s`: type `string` is outside the supported subset"
+
+-- A base contract that the output does not have.
+#guard (ofC readDeclarations [contract 1 "C" [] [7]]).toOption.isNone
 
 /-! ## The place of what is rejected -/
 
@@ -124,8 +176,8 @@ def onLine (line : Nat) (j : Json) : Json :=
 def nineLines : Sources := [⟨0, "a.sol", some (String.ofList (List.replicate 9 '\n')).toUTF8⟩]
 
 /-- The error message with its place, if reading fails. -/
-def errorAt? (members : List Json) (bases : List Json := []) : Option String :=
-  match readDeclarations (ast members bases) "C" nineLines with
+def errorAt? (members : List Json) : Option String :=
+  match declarations members nineLines with
   | .ok _ => none
   | .error e => some e
 
@@ -139,8 +191,6 @@ def errorAt? (members : List Json) (bases : List Json := []) : Option String :=
   == some "state variable `x`: transient state variables are outside the supported subset (a.sol:5)"
 #guard errorAt? [function "f" [typeName "bool", onLine 6 (typeName "bytes")]]
   == some "function `f`: type `bytes` is outside the supported subset (a.sol:6)"
-#guard errorAt? [] [onLine 7 (json% {baseName: {name: "B"}})]
-  == some "`C` inherits from other contracts, which is outside the supported subset (a.sol:7)"
 
 /-! ## The constructor's parameters -/
 
@@ -148,7 +198,7 @@ def constructor (params : List Json) : Json :=
   function "" params (kind := "constructor") (visibility := "public")
 
 def constructorParams (members : List Json) : Except String (List SolType) :=
-  readConstructorParams (ast members) "C"
+  ofC readConstructorParams [contract 1 "C" members]
 
 /-- The error message, if reading the constructor's parameters fails. -/
 def constructorError? (members : List Json) : Option String :=
@@ -178,7 +228,13 @@ def constructorError? (members : List Json) : Option String :=
 -- Such a constructor does not stop the rest of the contract from being read.
 #guard (error? [constructor [typeName "string"]]).isNone
 
-#guard (readConstructorParams (ast []) "D").toOption.isNone
+-- The contract's own constructor counts, not that of a base contract.
+#guard
+  let (a, b) := inherited [constructor [typeName "bool"]] [constructor [typeName "uint256"]] [] []
+  (ofC readConstructorParams a b).toOption == some [bool]
+#guard
+  let (a, b) := inherited [] [constructor []] [] []
+  (ofC readConstructorParams a b).toOption == some []
 
 /-- The parameters of the constructor of the one contract in `solc`'s output `text`. -/
 def constructorOf (text : String) : Option (List SolType) :=
@@ -196,16 +252,24 @@ def constructorOf (text : String) : Option (List SolType) :=
 /-! ## `receive` and `fallback` -/
 
 def unselected (members : List Json) : Option (List String) :=
-  ((readUnselected (ast members) "C").toOption).map (·.map (·.name))
+  ((ofC readUnselected [contract 1 "C" members]).toOption).map (·.map (·.name))
 
 #guard unselected [var "x" (typeName "uint256"), function "" [] (kind := "receive"),
   function "f" [], constructor [], function "" [] (kind := "fallback")] == some ["receive", "fallback"]
 #guard unselected [function "" [] (kind := "fallback")] == some ["fallback"]
+-- One that takes the calldata.
+#guard unselected [function "" [typeName "bytes"] (kind := "fallback")] == some ["fallback(bytes)"]
 -- Only the kind counts, not the name: Solidity warns about `function fallback()`, but accepts it.
 #guard unselected [function "receive" [], function "fallback" [], constructor []] == some []
 #guard unselected [] == some []
-#guard (readUnselected (ast [onLine 3 (function "" [] (kind := "receive"))]) "C" nineLines).toOption
+#guard (ofC (readUnselected · nineLines) [contract 1 "C" [onLine 3 (function "" [] (kind := "receive"))]]).toOption
   == some [⟨"receive", " (a.sol:3)"⟩]
+-- An inherited one counts, unless it is overridden.
+#guard
+  let (a, b) := inherited [onLine 2 (function "" [] (kind := "fallback"))]
+    [onLine 3 (function "" [] (kind := "receive"))] [onLine 4 (function "" [] (kind := "fallback"))] []
+  (ofC (readUnselected · nineLines) a b).toOption
+    == some [⟨"fallback", " (a.sol:2)"⟩, ⟨"receive", " (a.sol:3)"⟩]
 
 /-! ## Calldata read besides the parameters -/
 
@@ -224,32 +288,27 @@ def body (statements : List Json) : Json :=
   let ss := Json.arr statements.toArray
   json% {nodeType: "FunctionDefinition", body: {nodeType: "Block", statements: $ss}}
 
-def definition (name kind : String) (members : List Json) : Json :=
-  let ms := Json.arr members.toArray
-  json% {nodeType: "ContractDefinition", name: $name, contractKind: $kind, nodes: $ms}
-
 /-- What contract `C` of `a.sol` reads calldata with, for the top-level nodes of `a.sol` and `b.sol`. -/
 def calldataReads (a : List Json) (b : List Json := []) : Option (List String) :=
-  let a := Json.arr a.toArray
-  let b := Json.arr b.toArray
-  (readCalldataReads (json% {sources: {"a.sol": {ast: {nodes: $a}}, "b.sol": {ast: {nodes: $b}}}})
-    "a.sol" "C" nineLines).toOption.map (·.map (·.render))
+  (ofC (readCalldataReads (output a b) · nineLines) a b).toOption.map (·.map (·.render))
 
-#guard calldataReads [definition "C" "contract" [body [msgData, assembly "calldatasize",
+#guard calldataReads [contract 1 "C" [body [msgData, assembly "calldatasize",
     assembly "calldataload", assembly "calldatacopy", msgData]]]
   == some ["msg.data", "calldatasize", "calldataload", "calldatacopy"]
 -- Each place counts once.
-#guard calldataReads [definition "C" "contract" [body [onLine 2 msgData, onLine 4 msgData,
+#guard calldataReads [contract 1 "C" [body [onLine 2 msgData, onLine 4 msgData,
     onLine 4 msgData]]] == some ["msg.data (a.sol:2)", "msg.data (a.sol:4)"]
 -- Other members of `msg`, a member called `data` of something else, and other builtins.
-#guard calldataReads [definition "C" "contract" [body [member "t_magic_message" "sender",
+#guard calldataReads [contract 1 "C" [body [member "t_magic_message" "sender",
     member "t_struct$_S_$1_storage" "data", assembly "caller"]]] == some []
 -- Free functions and libraries count, in any source; other contracts do not.
-#guard calldataReads [definition "C" "contract" []] [body [msgData]] == some ["msg.data"]
-#guard calldataReads [definition "C" "contract" [], definition "L" "library" [body [msgData]]]
+#guard calldataReads [contract 1 "C" []] [body [msgData]] == some ["msg.data"]
+#guard calldataReads [contract 1 "C" [], contract 2 "L" [body [msgData]] (kind := "library")]
   == some ["msg.data"]
-#guard calldataReads [definition "C" "contract" [], definition "D" "contract" [body [msgData]]]
-  [definition "C" "contract" [body [msgData]]] == some []
+#guard calldataReads [contract 1 "C" [], contract 2 "D" [body [msgData]]]
+  [contract 3 "C" [body [msgData]]] == some []
+-- Those the contract inherits from do.
+#guard calldataReads [contract 1 "C" [] [2]] [contract 2 "D" [body [msgData]]] == some ["msg.data"]
 
 -- `solc`'s output for a contract without state variables.
 #guard match readReported (json% {storageLayout: {storage: [], types: null},

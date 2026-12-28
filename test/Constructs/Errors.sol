@@ -43,3 +43,14 @@ contract RevertLongString {
         total = x;
     }
 }
+
+contract CustomErrorWithArgument {
+    uint256 private total;
+
+    error TooLarge(uint256 x);
+
+    function run(uint256 x) external {
+        if (x > 100) revert TooLarge(x);
+        total = x;
+    }
+}

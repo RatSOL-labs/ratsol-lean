@@ -8,9 +8,11 @@ import Ratsol.Spec.Lexer
 and column. There is no partial result.
 
 ```
-file      := 'spec' NAME '{' (function | ghost | invariant)* '}'
-function  := 'function' NAME '(' (type NAME (',' type NAME)*)? ')' ('returns' '(' type ')')?
+file      := 'spec' NAME '{' (function | unselected | ghost | invariant)* '}'
+function  := 'function' NAME '(' (type NAME (',' type NAME)*)? ')' ('returns' '(' returns ')')?
              '{' clause* '}'
+unselected := ('receive' | 'fallback') '(' ')' '{' clause* '}'
+returns   := type NAME? (',' type NAME?)*
 ghost     := 'ghost' type NAME '=' NUMBER ';'
 invariant := 'invariant' expr ';'
 clause    := ('requires' | 'reverts_if' | 'ensures') expr ';' | 'update' NAME '=' expr ';'
@@ -34,9 +36,11 @@ Expressions, from the loosest to the tightest binding operator:
 | `!`, `-` (prefix), `m[k]` (postfix) | |
 
 The primary expressions are numbers, `true`, `false`, `msg.sender`, `msg.value`, `result`,
-`old(e)`, `type(T).max`, `type(T).min`, `sum(m)` for a name `m`, names, `(e)` and `forall (T x) e`, whose body
-extends as far to the right as possible. `sum`, `ghost`, `invariant` and `update` are not keywords:
-`sum` followed by `(` is a sum, and the others only start a declaration or a clause. As in Solidity, `?:` binds looser than `||`, and comparisons looser than arithmetic.
+`old(e)`, `type(T).max`, `type(T).min`, `sum(m)` for a name `m`, names, `(e)` and `forall (T x) e`,
+whose body extends as far to the right as possible. `sum`, `ghost`, `invariant`, `update`, `receive`
+and `fallback` are not keywords: `sum` followed by `(` is a sum, and the others only start a
+declaration, a block or a clause. As in Solidity, `?:` binds looser than `||`, and comparisons looser
+than arithmetic.
 
 The parser is defined by structural recursion on a fuel that the number of tokens bounds, so the
 Lean kernel can run it on a concrete text.
@@ -266,14 +270,38 @@ def params : Nat → P (List Param)
       return (⟨t, x⟩ :: ps, ts)
     | _ => return ([⟨t, x⟩], ts)
 
+/-- `T, ...` or `T x, ...` up to (not including) `)`: the types of the return values, with their names or
+    `""`. -/
+def returnValues : Nat → P (List Param)
+  | 0, ts => fail eof "fewer return values" ts
+  | fuel + 1, ts => do
+    let (t, ts) ← typeName eof ts
+    let (x, ts) ← match ts with
+      | ⟨.ident _, _⟩ :: _ => ident eof ts
+      | _ => pure ("", ts)
+    match ts with
+    | ⟨.sym ",", _⟩ :: ts => do
+      let (ps, ts) ← returnValues fuel ts
+      return (⟨t, x⟩ :: ps, ts)
+    | _ => return ([⟨t, x⟩], ts)
+
 /-- The functions, ghost variables and invariants of a file, each in the order written. -/
 structure Items where
   functions : List Function := []
   ghosts : List Ghost := []
   invariants : List Clause := []
 
-/-- `function f(...) returns (T) { clauses }`, `ghost T x = n;` or `invariant e;`, zero or more
-    times, in any order. -/
+/-- `() { clauses }`, after `receive` or `fallback`. -/
+def unselectedBlock (fuel : Nat) : P (List Clause) := fun ts => do
+  let ((), ts) ← symbol eof "(" ts
+  let ((), ts) ← symbol eof ")" ts
+  let ((), ts) ← symbol eof "{" ts
+  let (cs, ts) ← clauses eof fuel ts
+  let ((), ts) ← symbol eof "}" ts
+  return (cs, ts)
+
+/-- `function f(...) returns (...) { clauses }`, `receive() { clauses }`, `fallback() { clauses }`,
+    `ghost T x = n;` or `invariant e;`, zero or more times, in any order. -/
 def items : Nat → P Items
   | 0, ts => fail eof "fewer functions" ts
   | fuel + 1, ts =>
@@ -288,15 +316,23 @@ def items : Nat → P Items
       let (ret, ts) ← match ts with
         | ⟨.ident "returns", _⟩ :: ts => do
           let ((), ts) ← symbol eof "(" ts
-          let (t, ts) ← typeName eof ts
+          let (rs, ts) ← returnValues eof fuel ts
           let ((), ts) ← symbol eof ")" ts
-          pure (some t, ts)
-        | _ => pure (none, ts)
+          pure (rs, ts)
+        | _ => pure ([], ts)
       let ((), ts) ← symbol eof "{" ts
       let (cs, ts) ← clauses eof fuel ts
       let ((), ts) ← symbol eof "}" ts
       let (r, ts) ← items fuel ts
-      return ({ r with functions := ⟨name, ps, ret, cs, p⟩ :: r.functions }, ts)
+      return ({ r with functions := ⟨none, name, ps, ret, cs, p⟩ :: r.functions }, ts)
+    | ⟨.ident "receive", p⟩ :: ts => do
+      let (cs, ts) ← unselectedBlock eof fuel ts
+      let (r, ts) ← items fuel ts
+      return ({ r with functions := ⟨some .receive, "receive", [], [], cs, p⟩ :: r.functions }, ts)
+    | ⟨.ident "fallback", p⟩ :: ts => do
+      let (cs, ts) ← unselectedBlock eof fuel ts
+      let (r, ts) ← items fuel ts
+      return ({ r with functions := ⟨some .fallback, "fallback", [], [], cs, p⟩ :: r.functions }, ts)
     | ⟨.ident "ghost", p⟩ :: ts => do
       let (t, ts) ← typeName eof ts
       let (x, ts) ← ident eof ts

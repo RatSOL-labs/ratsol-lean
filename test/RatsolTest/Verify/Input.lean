@@ -65,23 +65,31 @@ def output (c : Json) (others : List (String × String) := []) (errors : Json :=
   | .ok _ => false
 
 /-- Why `check` refuses the one contract in `solc`'s output `text`, if it does. -/
-def refusedBy (check : Ratsol.Solc.Contract → Except String Unit) (text : String) : Option String :=
+def refusedBy {α : Type} (check : Ratsol.Solc.Contract → Except String α) (text : String) : Option String :=
   match Ratsol.Solc.readContracts text with
   | .ok [c] => match check c with
     | .ok _ => none
     | .error e => some e
   | _ => some "not one contract"
 
--- a contract with `receive` and `fallback` is refused: no specification says what they do
-#guard refusedBy checkUnselected (include_str "../Receiver/Receiver.json") ==
-  some "it has a `receive` function and a `fallback` function, which a specification cannot \
-    describe yet"
-#guard refusedBy (fun c => checkUnselected { c with unselected := [⟨"receive", " (a.sol:5)"⟩] })
+-- which of `receive` and `fallback` a contract has
+#guard refusedBy unselected (include_str "../Receiver/Receiver.json") == none
+#guard match Ratsol.Solc.readContracts (include_str "../Receiver/Receiver.json") with
+  | .ok [c] => (unselected c).toOption == some [.receive, .fallback]
+  | _ => false
+-- a `fallback` that takes the calldata, and a function with the name of one of the two, are refused
+#guard refusedBy (fun c => unselected { c with unselected := [⟨"fallback(bytes)", " (a.sol:5)"⟩] })
     (include_str "../Owner/Owner.json") ==
-  some "it has a `receive` function (a.sol:5), which a specification cannot describe yet"
-#guard refusedBy checkUnselected (include_str "../Owner/Owner.json") == none
+  some "it has a `fallback` function (a.sol:5) that takes the calldata as a parameter, which a \
+    specification cannot describe"
+#guard refusedBy (fun c => unselected { c with
+    unselected := [⟨"receive", " (a.sol:5)"⟩]
+    decls := { c.decls with functions := c.decls.functions ++ [{ name := "receive", params := [] }] } })
+    (include_str "../Owner/Owner.json") ==
+  some "it has a `receive` function (a.sol:5) and a function named receive(), which a specification \
+    cannot tell apart"
 
--- so is one that reads calldata itself; `solc`'s own reads for the parameters do not count
+-- a contract that reads calldata itself is refused; `solc`'s own reads for the parameters do not count
 #guard refusedBy checkCalldata (include_str "../Owner/Owner.json") == none
 #guard refusedBy (fun c => checkCalldata { c with calldataReads := [⟨"msg.data", " (a.sol:3)"⟩, ⟨"calldatasize", ""⟩] })
     (include_str "../Owner/Owner.json") ==

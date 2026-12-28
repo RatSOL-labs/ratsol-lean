@@ -10,7 +10,8 @@ with its place, and what it becomes in Yul, so that a reason can name what the u
 
 It looks at the code that can run: the contract's own members except internal functions, modifiers
 and constants that are not public, and the functions, modifiers and constants they refer to, in the
-contract, in libraries and outside contracts. It keeps apart what the creation code runs, from the
+contract, in the contracts it inherits from, in libraries and outside contracts. A call of a virtual
+function runs the one that overrides it (`Dispatch`). It keeps apart what the creation code runs, from the
 constructor and the initial values of variables, and what the runtime code runs, from the other
 functions and the getters of public constants. The optimizer may still remove a construct found here,
 and what is found here refuses nothing on its own.
@@ -169,24 +170,72 @@ partial def inNode (j : Json) : List (Json × String × List String) :=
       else []
     recursive ++ ((ofNode j).map fun c => (j, c)).toList ++ (children j).flatMap inNode
 
-/-- The ids of what `j` refers to. An operator defined by the user has its `function`. -/
-partial def references (j : Json) : List Nat :=
-  (nat? j "referencedDeclaration").toList ++ (nat? j "function").toList ++
-    (children j).flatMap references
+/-- How a contract finds the function or modifier that runs: the functions and modifiers of its
+    lineage that can override or be overridden, the most derived contract first, each contract with
+    its id. -/
+abbrev Dispatch := List (Nat × List Json)
+
+/-- What a function or modifier has in common with those it overrides: what it is, its name and its
+    parameters' types, without their data location, which an override may change. The constructor,
+    `receive` and `fallback` all have the name `""`, so only `kind` tells them apart. -/
+def overrideKey (n : Json) : Option String × Option String × Option String × List String :=
+  let params := ((n.getObjVal? "parameters").toOption.map (arr · "parameters")).getD []
+  let type (p : Json) : String :=
+    let t := ((p.getObjVal? "typeDescriptions").toOption.bind (str? · "typeString")).getD ""
+    ((t.splitOn " memory").head!.splitOn " calldata").head!
+  (str? n "nodeType", str? n "kind", str? n "name", params.map type)
+
+/-- The `Dispatch` of a contract with the given lineage. Private functions neither override nor are
+    overridden. -/
+def dispatch (chain : List Json) : Dispatch :=
+  chain.map fun c => ((nat? c "id").getD 0, (arr c "nodes").filter fun n =>
+    ["FunctionDefinition", "ModifierDefinition"].contains ((str? n "nodeType").getD "") &&
+      str? n "visibility" != some "private")
+
+/-- The most derived function or modifier that overrides `n`, whose id is `id`, or `id` itself. `d` may
+    be the rest of a dispatch, to look in some of the contracts only. -/
+def overriding (d : Dispatch) (n : Json) (id : Nat) : Nat :=
+  if str? n "visibility" == some "private" then id
+  else (((d.flatMap (·.2)).find? (overrideKey · == overrideKey n)).bind (nat? · "id")).getD id
+
+/-- The function or modifier that a reference to the declaration `id` in `j` runs. A name alone runs
+    the most derived one; `super.f` in the contract `C` the next one after `C`; `Base.f` the one it
+    names. -/
+def Dispatch.resolve (d : Dispatch) (j : Json) (id : Nat) : Nat :=
+  let object := ((j.getObjVal? "expression").toOption.map typeId).getD ""
+  -- `super` in the contract with the id 9 has the type `t_type$_t_super$_C_$9_$`
+  let caller? := if object.startsWith "t_type$_t_super$" then
+      (object.splitOn "_$").reverse.findSome? (·.toNat?)
+    else none
+  let after := match caller? with
+    | some c => (d.dropWhile (·.1 != c)).drop 1
+    | none => d
+  let named := str? j "nodeType" == some "MemberAccess" || ((str? j "name").getD "").contains '.'
+  if named && caller?.isNone then id
+  else
+    match (d.flatMap (·.2)).find? (nat? · "id" == some id) with
+    | some n => overriding after n id
+    | none => id
+
+/-- The ids of what `j` refers to, as it runs in a contract with the dispatch `d`. An operator defined
+    by the user has its `function`. -/
+partial def references (d : Dispatch) (j : Json) : List Nat :=
+  ((nat? j "referencedDeclaration").map (d.resolve j)).toList ++ (nat? j "function").toList ++
+    (children j).flatMap (references d)
 
 /-- Whether a member of a contract is a `constant`. -/
 def isConstant (n : Json) : Bool :=
   str? n "nodeType" == some "VariableDeclaration" && str? n "mutability" == some "constant"
 
-/-- The functions, modifiers and constants that the code of contract `name` of `source` may use, by id:
-    those of the contract, of libraries, and outside contracts. The contract's other variables are not
-    here: their initial values run in the creation code, whoever refers to them. -/
-def definitions (out : Json) (source name : String) : List (Nat × Json) :=
+/-- The functions, modifiers and constants that the code of a contract with the lineage `chain` may
+    use, by id: those of the contract and of those it inherits from, of libraries, and outside
+    contracts. The contract's other variables are not here: their initial values run in the creation code, whoever refers to them. -/
+def definitions (out : Json) (chain : List Json) : List (Nat × Json) :=
   let sources := match out.getObjVal? "sources" with
     | .ok (.obj members) => members.toList
     | _ => []
   let code := ["FunctionDefinition", "ModifierDefinition"]
-  let all := sources.flatMap fun (s, j) =>
+  let all := sources.flatMap fun (_, j) =>
     let nodes := ((j.getObjVal? "ast").toOption.map (arr · "nodes")).getD []
     nodes.flatMap fun n =>
       let of (types : List String) :=
@@ -195,7 +244,7 @@ def definitions (out : Json) (source name : String) : List (Nat × Json) :=
       else if str? n "nodeType" == some "VariableDeclaration" then [n]
       else if str? n "nodeType" != some "ContractDefinition" then []
       else if str? n "contractKind" == some "library" then of ("VariableDeclaration" :: code)
-      else if s == source && str? n "name" == some name then
+      else if chain.any fun c => nat? c "id" == nat? n "id" then
         of code ++ (arr n "nodes").filter isConstant
       else []
   all.filterMap fun n => (nat? n "id").map (·, n)
@@ -213,13 +262,14 @@ def startsRuntime (n : Json) : Bool :=
     !["internal", "private"].contains ((str? n "visibility").getD "")) ||
     (isConstant n && str? n "visibility" == some "public")
 
-/-- The constructs in what runs from the members `roots` of a contract, each with its node. -/
-def reachedFrom (defs : List (Nat × Json)) (roots : List Json) :
+/-- The constructs in what runs from the members `roots` of a contract with the dispatch `d`, each with
+    its node. -/
+def reachedFrom (d : Dispatch) (defs : List (Nat × Json)) (roots : List Json) :
     List (Json × String × List String) :=
   let known (ids : List Nat) := ids.filter fun i => defs.any (·.1 == i)
-  let next (id : Nat) := known (((defs.lookup id).map references).getD [])
+  let next (id : Nat) := known (((defs.lookup id).map (references d)).getD [])
   let own := roots.filterMap (nat? · "id")
-  let called := (reachable next (known (roots.flatMap references))).filter (!own.contains ·)
+  let called := (reachable next (known (roots.flatMap (references d)))).filter (!own.contains ·)
   let nodes := roots ++ called.filterMap fun i => defs.lookup i
   let recursive := nodes.filter fun n => (nat? n "id").any fun i => onCycle next i
   (recursive.map fun n => (n, s!"the recursive function `{(str? n "name").getD ""}`", [recursion])) ++
@@ -231,18 +281,22 @@ open Constructs in
 /-- The constructs in the code of contract `name` of `source` that can run, each once for every
     place, in the order of the source files and of the text. -/
 def constructs (out : Json) (source name : String) (sources : Sources := []) : List Construct :=
-  let ast := ((out.getObjVal? "sources" >>= (·.getObjVal? source)) >>= (·.getObjVal? "ast")).toOption
-  let contract := ast.bind fun ast => (contractDefinition ast name).toOption
-  let members := (contract.map (arr · "nodes")).getD []
-  let defs := definitions out source name
-  let part (starts : Json → Bool) (creation : Bool) : List ((Nat × Nat) × Construct) :=
-    (reachedFrom defs (members.filter starts)).map fun (j, name, yul) =>
+  let chain := (lineage out source name).toOption.getD []
+  let d := dispatch chain
+  -- the constructors and variables of every base contract, and its functions unless overridden
+  let members := chain.flatMap fun c => (arr c "nodes").filter fun n =>
+    str? n "kind" == some "constructor" || (nat? n "id").all fun i => overriding d n i == i
+  let defs := definitions out chain
+  -- `contract C is B(f())`: the creation code computes the arguments of `B`'s constructor
+  let baseArguments := chain.flatMap fun c => (arr c "baseContracts").flatMap (arr · "arguments")
+  let part (roots : List Json) (creation : Bool) : List ((Nat × Nat) × Construct) :=
+    (reachedFrom d defs roots).map fun (j, name, yul) =>
       let position := ((sources.locate j).map fun l => (l.file.id, l.offset)).getD (0, 0)
       let construct : Construct := ⟨⟨name, sources.at j⟩, yul, creation, !creation⟩
       (position, construct)
   let before (a b : Nat × Nat) : Bool := a.1 < b.1 || (a.1 == b.1 && a.2 ≤ b.2)
-  let sorted := (part startsCreation true ++ part startsRuntime false).mergeSort fun a b =>
-    before a.1 b.1
+  let sorted := (part (members.filter startsCreation ++ baseArguments) true ++
+    part (members.filter startsRuntime) false).mergeSort fun a b => before a.1 b.1
   sorted.foldl (init := []) fun acc (_, c) =>
     if acc.any (·.found == c.found) then
       acc.map fun d => if d.found == c.found then

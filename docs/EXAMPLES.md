@@ -215,6 +215,18 @@ Limits: a specification cannot say which events a call emits, so a contract that
 
 Control: `ERC20KeepsAllowance`, whose `transferFrom` does not lower the allowance, and `ERC20UncheckedAllowance`, whose `transferFrom` does not check the allowance, so that lowering it wraps around, do not meet the specification: the replay of a call confirms each bug.
 
+## Inheritance, modifiers, custom errors, several return values, `receive` and `fallback`
+
+Five small examples in `ratsol-examples`, each about one construct. Their specifications need a version of `ratsol` that is not released yet, except that of Gate. `ratsol verify` proves each of them and disproves its mutant; there is no theorem about them in this repository.
+
+| Example | Construct | Mutant that does not meet the specification |
+|---|---|---|
+| CappedCounter | A base contract and an interface, `override`, `super`, and an invariant over a variable of each contract, which the constructor establishes | CappedCounterBuggy (checks the cap before it adds) |
+| Gate | Modifiers with a check before the body, and one with code after it | GateBuggy (a function lacks its modifier) |
+| Budget | Custom errors, with `revert` and with `require` | BudgetBuggy (spends what is left, where it should revert) |
+| Quote | Functions with two return values | QuoteBuggy (the second value is wrong at the limit) |
+| Receiver | `receive` and a `fallback` that is not payable | ReceiverBuggy (`fallback` is payable) |
+
 ## Proof time: hand-written proofs and `vc_prove`
 
 The theorems above were first proved by hand: each proof ran `yul_exec` with the lemmas its path needed and closed the goal with its own steps. They are now proved by `vc_prove`, with nothing written for each theorem. The table compares the files that hold them (`AccessCheck*.lean` and `Dispatcher.lean` for Owner; `Withdraw.lean`, `Deposit.lean`, `Getter.lean` and `Calldata.lean` for Vault; `Functions.lean`, `Add.lean`, `Getters.lean` and `Calldata.lean` for Tally; `Transfer.lean`, `Getters.lean` and `Calldata.lean` for Token; `Include.lean`, `SetFrozen.lean`, `Fields.lean`, `Getters.lean` and `Calldata.lean` for Range) at commit `4abbe8e`, before the symbolic execution tactics of `Ratsol/VC/` were added, when every proof was written by hand, and today. Each file was checked alone with `lake env lean`, one after the other, at the lowest priority (`nice -n 19`), on a 10-core machine shared with other work: the load average was 5.2 to 10.4 for the first run and 3.3 to 6.4 for the second, so the numbers are rough.

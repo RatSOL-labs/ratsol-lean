@@ -34,7 +34,7 @@ def ownerSpec : String := include_str "Owner.spec"
 
 /-- What the specification is checked against: Owner's name, state variables and selectors, which
 `lake exe crossCheck` compares with `solc`'s output. -/
-def interface : Interface := ⟨"Owner", handWritten.vars, handWritten.selectors⟩
+def interface : Interface := ⟨"Owner", handWritten.vars, handWritten.selectors, []⟩
 
 /-- `owner`: the low 20 bytes of slot 0. -/
 @[vc_unfold] def ownerField : Field := ⟨0, 0, 20⟩

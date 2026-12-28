@@ -21,8 +21,8 @@ nothing is checked yet. `Ratsol.Spec.Resolve` checks a tree against the contract
 and gives the meaning of each name.
 
 Expressions are written as in Solidity, plus `old(e)` (the value of `e` before the call), `result`
-(the function's return value), `==>` (implication), `forall (T x) e` and `sum(m)` (the sum of a
-mapping's values over every address). Numbers are mathematical integers: `+`, `-` and `*` never wrap
+(the function's return value; one of several is called by the name in `returns (T x, U y)`), `==>`
+(implication), `forall (T x) e` and `sum(m)` (the sum of a mapping's values over every address). Numbers are mathematical integers: `+`, `-` and `*` never wrap
 around, so `type(uint256).max` is the largest value that does not overflow. `a / b` and `a % b` are
 Solidity's quotient, rounded toward zero, and remainder, with the sign of `a`; no expression reverts,
 so `a / 0` is 0 and `a % 0` is `a`. `-e` is `0 - e`.
@@ -111,11 +111,27 @@ structure Param where
   name : String
   deriving DecidableEq, Repr, Inhabited
 
-/-- The specification of one function, and the byte offset of its `function` keyword. -/
+/-- The two functions that no selector selects: `receive` runs on empty calldata, and `fallback` on
+calldata that nothing else handles. -/
+inductive Unselected where
+  | receive
+  | fallback
+  deriving DecidableEq, Repr, Inhabited
+
+/-- `receive` or `fallback`, as Solidity writes it. -/
+def Unselected.name : Unselected → String
+  | .receive => "receive"
+  | .fallback => "fallback"
+
+/-- The specification of one function, and the byte offset of its first word. -/
 structure Function where
+  /-- Which one it is, for a `receive() { ... }` or `fallback() { ... }` block. -/
+  unselected : Option Unselected
+  /-- The name, `receive` or `fallback` for one of those blocks. -/
   name : String
   params : List Param
-  returns : Option SolType
+  /-- The return values, with the names the specification gives them (`""` for none). -/
+  returns : List Param
   clauses : List Clause
   pos : Nat
   deriving DecidableEq, Repr, Inhabited

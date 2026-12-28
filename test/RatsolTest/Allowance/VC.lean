@@ -20,7 +20,7 @@ open Ratsol.Spec
 
 def allowanceSpec : String := include_str "Allowance.spec"
 
-def interface : Interface := ⟨"Allowance", handWritten.vars, handWritten.selectors⟩
+def interface : Interface := ⟨"Allowance", handWritten.vars, handWritten.selectors, []⟩
 
 set_option maxHeartbeats 40000000 in
 theorem allowance_meets : Meets interface allowanceCode allowanceSpec := by vc_meets

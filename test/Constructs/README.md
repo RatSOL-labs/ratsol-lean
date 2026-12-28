@@ -44,6 +44,7 @@ The table leaves out what the examples of [`ratsol-examples`](https://github.com
 | Construct | Contract | Correct | Wrong | Should be | Note |
 |---|---|---|---|---|---|
 | `revert` with a custom error | `CustomError` | PROVED | DISPROVED | as now |  |
+| custom error with an argument | `CustomErrorWithArgument` | PROVED | DISPROVED | as now | A specification cannot say what the argument is |
 | `require` with a custom error | `RequireCustomError` | PROVED | DISPROVED | as now |  |
 | `revert` with a string | `RevertString` | PROVED | DISPROVED | as now |  |
 | `require` with a string of several words | `RevertLongString` | PROVED | DISPROVED | as now |  |
@@ -92,7 +93,7 @@ The table leaves out what the examples of [`ratsol-examples`](https://github.com
 | mapping with `uint256` keys | `UintKeyMapping` | PROVED | DISPROVED | as now | A specification cannot read the mapping |
 | nested mapping | `NestedMapping` | PROVED | DISPROVED | as now | For `address` keys |
 | mapping to `bool` | `BoolMapping` | PROVED | DISPROVED | as now | A specification cannot read the mapping |
-| several return values | `SeveralReturns` | PROVED | DISPROVED | as now | A specification cannot say what they are |
+| several return values | `SeveralReturns` | PROVED | DISPROVED | as now | The specification names them |
 | named return value | `NamedReturn` | PROVED | DISPROVED | as now |  |
 | assignment of a tuple | `TupleSwap` | PROVED | DISPROVED | as now |  |
 | `delete` | `DeleteVariable` | PROVED | DISPROVED | as now |  |
@@ -126,10 +127,11 @@ The table leaves out what the examples of [`ratsol-examples`](https://github.com
 
 | Construct | Contract | Correct | Wrong | Should be | Note |
 |---|---|---|---|---|---|
-| inheritance | `Inheritance` | UNSUPPORTED | UNSUPPORTED | as now |  |
-| implementing an interface | `ImplementsInterface` | UNSUPPORTED | UNSUPPORTED | as now |  |
-| `receive` | `Receive` | UNSUPPORTED | UNSUPPORTED | as now |  |
-| `fallback` | `Fallback` | UNSUPPORTED | UNSUPPORTED | as now |  |
+| inheritance | `Inheritance` | PROVED | DISPROVED | as now |  |
+| implementing an interface | `ImplementsInterface` | PROVED | DISPROVED | as now |  |
+| `receive` | `Receive` | PROVED | DISPROVED | as now |  |
+| `fallback` | `Fallback` | PROVED | DISPROVED | as now |  |
+| `fallback(bytes calldata)` | `FallbackWithData` | UNSUPPORTED | UNSUPPORTED | as now | A specification cannot mention the calldata |
 | initial value of a variable | `InitialValue` | PROVED | UNKNOWN | as now | No counterexample is looked for in a deployment |
 | `payable` constructor | `PayableConstructor` | PROVED | UNKNOWN | as now | As above |
 | contract with a long name | `CappedCounterWithLimit` | PROVED | UNKNOWN | as now | `solc` names the deployed object after the contract, in more than 32 bytes. The constructor breaks the wrong invariant: as above |
@@ -195,10 +197,7 @@ The reason of an `UNSUPPORTED` result names the construct, with its file and lin
 | `RecoverSigner` | `` `ecrecover` (Encoding.sol:50) `` |
 | `AssemblyLoop` | `` a `for` loop in assembly (Assembly.sol:105) `` |
 | `AssemblyCalldata` | `` reads calldata directly (calldataload (Assembly.sol:117)) `` |
-| `Inheritance` | `` `Inheritance` inherits from other contracts, which is outside the supported subset (Contracts.sol:10) `` |
-| `ImplementsInterface` | `` `ImplementsInterface` inherits from other contracts, which is outside the supported subset (Contracts.sol:20) `` |
-| `Receive` | `` it has a `receive` function (Contracts.sol:35) `` |
-| `Fallback` | `` it has a `fallback` function (Contracts.sol:47) `` |
+| `FallbackWithData` | `` it has a `fallback` function (Contracts.sol:114) that takes the calldata as a parameter `` |
 | `LoopInConstructor` | `` a `for` loop (Contracts.sol:80) `` |
 | `StorageBaseSlot` | `` `StorageBaseSlot` sets its storage base slot (`layout at`), which is outside the supported subset (Contracts.sol:84) `` |
 | `LinkedLibrary` | `` a call of a deployed library (LinkedLibrary.sol:16) `` |

@@ -43,9 +43,15 @@ def function (id : Nat) (body : List Json) (visibility := "internal")
   let body := Json.arr body.toArray
   json% {nodeType: $type, id: $id, name: $name, visibility: $visibility, src: $src, body: $body}
 
-def definition (name kind : String) (members : List Json) : Json :=
+/-- A contract definition. Its id is made from the name's first letter, 1000 for `A`, 1001 for `B`, and
+    so on; `bases` are the names of those it inherits from, in the order of its linearization. -/
+def definition (name kind : String) (members : List Json) (bases : List String := []) : Json :=
   let members := Json.arr members.toArray
-  json% {nodeType: "ContractDefinition", name: $name, contractKind: $kind, nodes: $members}
+  let id (name : String) : Nat := 1000 + name.front.toNat - 'A'.toNat
+  let own := id name
+  let order := Lean.toJson ((name :: bases).map id)
+  json% {nodeType: "ContractDefinition", id: $own, name: $name, contractKind: $kind,
+    linearizedBaseContracts: $order, nodes: $members}
 
 /-- What is found for contract `C` of `a.sol` in the given nodes of `a.sol` and `b.sol`. Both files
     have nine empty lines. -/
@@ -157,6 +163,54 @@ def loop (line : Nat) (file : Nat := 0) : Json :=
 -- another contract's function runs in that contract
 #guard (found [definition "C" "contract" [function 1 [ref 2] "external"],
   definition "D" "contract" [function 2 [loop 2] "external"]]).isEmpty
+
+/-! ## Inheritance -/
+
+/-- A function named `f` with the given id, on line `id`. -/
+def f (id : Nat) (body : List Json) (visibility := "internal") : Json :=
+  (function id body visibility).setObjVal! "name" "f"
+
+/-- A call of `f` as a member of something of the given type. -/
+def memberRef (type : String) (id : Nat) : Json :=
+  (member type "f").setObjVal! "referencedDeclaration" id
+
+-- what a base contract declares runs in the contract, but not a function that is overridden
+#guard (found [definition "B" "contract" [function 1 [loop 1] "public", f 2 [loop 2] "public"],
+    definition "C" "contract" [f 3 [] "public"] ["B"]]).map (·.found.render)
+  == ["a `for` loop (a.sol:1)"]
+-- a name alone calls the function that overrides the one it refers to
+#guard (found [definition "B" "contract" [function 1 [ref 2] "public", f 2 [loop 2]],
+    definition "C" "contract" [f 3 [loop 3]] ["B"]]).map (·.found.render) == ["a `for` loop (a.sol:3)"]
+-- `super.f` calls the next one in the order of the contract, here that of `B` from `D`, though it
+-- refers to that of `A`; a private function overrides nothing
+#guard (found [definition "A" "contract" [f 1 [loop 1]], definition "B" "contract" [f 2 [loop 2]] ["A"],
+    definition "D" "contract" [f 3 [memberRef "t_type$_t_super$_D_$1003_$" 1]] ["A"],
+    definition "C" "contract" [function 4 [ref 3] "public", f 5 [loop 5] "private"]
+      ["D", "B", "A"]]).map (·.found.render) == ["a `for` loop (a.sol:2)"]
+-- `A.f` calls the one it names, and calling an overridden function is no recursion
+#guard (found [definition "A" "contract" [f 1 [loop 1] "public"],
+    definition "C" "contract" [f 2 [memberRef "t_type$_t_contract$_A_$1000_$" 1] "public"] ["A"]]).map
+      (·.found.render) == ["a `for` loop (a.sol:1)"]
+
+-- the constructor, `receive` and `fallback` have no name, and none of them overrides another
+#guard
+  let unnamed (id : Nat) (kind : String) :=
+    ((function id [loop id] "external").setObjVal! "name" "").setObjVal! "kind" kind
+  (found [definition "C" "contract" [unnamed 1 "constructor", unnamed 2 "receive",
+    unnamed 3 "fallback"]]).map (fun c => (c.found.place, c.creation, c.runtime))
+  == [(" (a.sol:1)", true, false), (" (a.sol:2)", false, true), (" (a.sol:3)", false, true)]
+-- `receive` overrides that of a base contract
+#guard
+  let receive (id : Nat) :=
+    ((function id [loop id] "external").setObjVal! "name" "").setObjVal! "kind" "receive"
+  (found [definition "B" "contract" [receive 1], definition "C" "contract" [receive 2] ["B"]]).map
+    (·.found.render) == ["a `for` loop (a.sol:2)"]
+-- the creation code computes what a contract gives the constructor of a base contract
+#guard
+  let base := json% {nodeType: "InheritanceSpecifier", arguments: [$(ref 2)]}
+  (found [definition "B" "contract" [], (definition "C" "contract" [function 2 [loop 2]] ["B"]).setObjVal!
+    "baseContracts" (Json.arr #[base])]).map (fun c => (c.found.place, c.creation, c.runtime))
+  == [(" (a.sol:2)", true, false)]
 
 -- recursion, direct and through another function; `f4` only calls a recursive function
 #guard names [ref 1] == ["the recursive function `f1` (a.sol:1)"]

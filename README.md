@@ -17,7 +17,7 @@ RatSOL aims to give Solidity smart contracts, including contracts written by AI,
 3. Symbolic execution (`vc_meets`) proves the statements, with nothing written for the contract. The SMT solver cvc5 can close goals it leaves open; its proofs are rebuilt in Lean.
 4. The Lean kernel checks the proof. If it accepts it, the result is `PROVED`. If goals stay open, `ratsol-core` asks cvc5 for a call that breaks the specification and replays it on the semantics. The result is `DISPROVED` if the replay confirms such a call, and `UNKNOWN` otherwise.
 
-Everything that decides *what is proved* lives in Lean. The eight specified contracts of [`ratsol-examples`](https://github.com/RatSOL-labs/ratsol-examples) are `PROVED` this way, and each of their eleven mutants is `DISPROVED`.
+Everything that decides *what is proved* lives in Lean. The contracts of [`ratsol-examples`](https://github.com/RatSOL-labs/ratsol-examples) are `PROVED` this way, and each of their mutants is `DISPROVED`.
 
 ## Documentation
 

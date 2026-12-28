@@ -21,7 +21,7 @@ def specified (text name : String) : Except String (List String) := do
   let some (source, _) := (← contractNames out).find? (·.2 == name) | throw s!"no contract {name}"
   let c ← readContract out source name
   -- the selectors do not matter here, and computing them needs the native keccak256
-  let iface : Interface := ⟨name, c.decls.vars, (c.decls.functions.map (·.signature)).zipIdx⟩
+  let iface : Interface := ⟨name, c.decls.vars, (c.decls.functions.map (·.signature)).zipIdx, []⟩
   let headers ← readHeaders out source name
   let checked ← checkText iface (skeleton source name (iface.vars.map (·.name)) headers)
   return checked.functions.map fun f => signature f.name (f.params.map (·.type))
@@ -73,6 +73,21 @@ def constant (type : String) : Json := json% {nodeType: "VariableDeclaration", n
 #guard (Headers.getter? (constant "uint256")).toOption == some (some ⟨"X", [], .one (.uint 256)⟩)
 #guard (Headers.getter? (constant "string")).toOption == some (some ⟨"X", [], .other ["string"]⟩)
 
+/-- A function with one parameter, as in the AST. -/
+def function (name type parameter : String) : Json := json% {nodeType: "FunctionDefinition",
+  name: $name, kind: "function", visibility: "public", returnParameters: {parameters: []},
+  parameters: {parameters: [{name: $parameter, typeName: $(elementary type)}]}}
+
+-- Inherited functions follow the contract's own; an overridden one is left out.
+#guard
+  let out : Json := json% {sources: {"a.sol": {ast: {nodes: [
+    {nodeType: "ContractDefinition", id: 1, name: "B", linearizedBaseContracts: [1],
+      nodes: [$(constant "bool"), $(function "f" "bool" "a"), $(function "g" "bool" "b")]},
+    {nodeType: "ContractDefinition", id: 2, name: "C", linearizedBaseContracts: [2, 1],
+      nodes: [$(function "g" "bool" "c"), $(function "f" "uint8" "d")]}]}}}}
+  (readHeaders out "a.sol" "C").toOption == some [⟨"g", [(.bool, "c")], .nothing⟩,
+    ⟨"f", [(.uint 8, "d")], .nothing⟩, ⟨"f", [(.bool, "a")], .nothing⟩, ⟨"X", [], .one .bool⟩]
+
 def returnParameter (t : String) : Json := json% {typeDescriptions: {typeString: $t}}
 
 #guard (Headers.returned []).toOption == some .nothing
@@ -81,7 +96,10 @@ def returnParameter (t : String) : Json := json% {typeDescriptions: {typeString:
 #guard (Headers.returned [returnParameter "address payable"]).toOption == some (.one .address)
 #guard (Headers.returned [returnParameter "string memory"]).toOption ==
   some (.other ["string memory"])
-#guard (Headers.returned [returnParameter "uint256", returnParameter "bool"]).toOption ==
-  some (.other ["uint256", "bool"])
+#guard (Headers.returned [returnParameter "uint256", returnParameter "string memory"]).toOption ==
+  some (.other ["uint256", "string memory"])
+#guard (Headers.returned [(returnParameter "uint256").setObjVal! "name" "a",
+    (returnParameter "address payable").setObjVal! "name" ""]).toOption ==
+  some (.several [(.uint 256, "a"), (.address, "")])
 
 end RatsolTest.Solc.Headers

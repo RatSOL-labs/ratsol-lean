@@ -11,7 +11,7 @@ import Ratsol.Math.Signed
 `Formula` (a proposition), in which every name has been replaced by what it denotes: a parameter, a
 bound variable, or a place in storage given by the storage layout. This module gives their meaning:
 `Term.eval` is an integer and `Formula.holds` a proposition, about one call (`Env`): the storage
-before and after it, the caller, `msg.value`, the arguments and the return value.
+before and after it, the caller, `msg.value`, the arguments and the return values.
 
 Numbers are mathematical integers (`Int`): `+`, `-` and `*` never wrap around, and a negative result
 is just negative. `/` rounds toward zero and `%` has the sign of the dividend, as in Solidity, except
@@ -62,8 +62,8 @@ inductive Term where
   | param (i : Nat)
   /-- The variable bound by the `i`-th enclosing `forall`, counting from the innermost (0). -/
   | bound (i : Nat)
-  /-- The return value. -/
-  | result
+  /-- The `i`-th return value. -/
+  | result (i : Nat)
   /-- A state variable that fills slot `slot`. -/
   | word (old : Bool) (slot : Nat)
   /-- A state variable packed in the bytes `f` of its slot. -/
@@ -126,7 +126,8 @@ structure Env where
   args : List Nat
   /-- The values of the enclosing `forall` variables, innermost first. -/
   bound : List Nat
-  result : Nat
+  /-- The return values, in order. -/
+  results : List Nat
   /-- The values of the ghost variables before the call, in the order they are declared. -/
   ghosts : List Int
 
@@ -142,7 +143,7 @@ noncomputable def Term.eval (env : Env) : Term → Int
   | .value => env.value.toNat
   | .param i => env.args.getD i 0
   | .bound i => env.bound.getD i 0
-  | .result => env.result
+  | .result i => env.results.getD i 0
   | .word old p => slotWord (env.storage old) (.ofNat p)
   | .field old f => f.get (slotWord (env.storage old) (.ofNat f.slot))
   | .entry old p k => slotWord (env.storage old) (mappingSlot (.ofNat p) (.ofNat (k.eval env).toNat))

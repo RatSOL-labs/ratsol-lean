@@ -25,6 +25,7 @@ def quoteInterface (contract : String) : Interface where
   contract := contract
   vars := []
   selectors := [("quote(uint256,uint256,uint256)", 0xad615dec)]
+  unselected := []
 
 def onceSpec : String := "spec MulDivOnce {
   function quote(uint256 x, uint256 y, uint256 d) returns (uint256) {
@@ -59,6 +60,7 @@ def sharesInterface : Interface where
   vars := [⟨"assets", .uint 256⟩, ⟨"shares", .uint 256⟩]
   selectors := [("deposit(uint256)", 0xb6b55f25), ("price()", 0xa035b1fe),
     ("assets()", 0x71a97305), ("shares()", 0x03314efa)]
+  unselected := []
 
 def sharesSpec : String := "spec MulDivShares {
   function deposit(uint256 amount) returns (uint256) {
@@ -91,6 +93,7 @@ def feeInterface : Interface where
   contract := "MulDivConstant"
   vars := []
   selectors := [("fee(uint256,uint256)", 0x939f5ea4)]
+  unselected := []
 
 def feeSpec : String := "spec MulDivConstant {
   function fee(uint256 amount, uint256 rate) returns (uint256) {
@@ -111,6 +114,7 @@ def ratesInterface : Interface where
   selectors := [("price(uint256,uint256)", 0x487a2395), ("ratio(uint256,uint256)", 0x53c48e9f),
     ("scale(uint256,uint256)", 0x6e69f38c), ("third(uint256,uint256)", 0x55eafa48),
     ("afterFee(uint256)", 0xe9498c35)]
+  unselected := []
 
 def ratesSpec : String := "spec MulDivRates {
   function price(uint256 paid, uint256 bought) returns (uint256) {

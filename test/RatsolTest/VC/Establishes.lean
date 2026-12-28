@@ -45,7 +45,7 @@ example (deploy : AccountAddress → UInt256 → List Nat → Outcome)
   intro _ caller value s _ σ hσ
   exact h caller value s σ hσ
 
-def plainIface : Interface := ⟨"C", [⟨"t", .uint 256⟩], [("f()", 7)]⟩
+def plainIface : Interface := ⟨"C", [⟨"t", .uint 256⟩], [("f()", 7)], []⟩
 
 -- without an invariant, any deployment establishes it
 example (deploy : AccountAddress → UInt256 → List Nat → Outcome) :

@@ -83,7 +83,7 @@ def Term.value? (slots : Nat) (candidates : List Nat) (env : Env) : Term → Opt
   | .value => some env.value.toNat
   | .param i => some (env.args.getD i 0)
   | .bound i => some (env.bound.getD i 0)
-  | .result => some env.result
+  | .result i => some (env.results.getD i 0)
   | .word old p => some (slotWord (env.storage old) (.ofNat p))
   | .field old f => some (f.get (slotWord (env.storage old) (.ofNat f.slot)))
   | .entry old p k => match k.value? slots candidates env with
@@ -174,7 +174,7 @@ theorem Term.value?_sound (slots : Nat) (cs : List Nat) (hinj : MappingSlotsInje
     (hnested : NestedSlotsApart slots cs) :
     (t : Term) → ∀ (env : Env) (v : Int), t.value? slots cs env = some v → t.eval env = v
   | .lit _, _, _, h | .sender, _, _, h | .value, _, _, h | .param _, _, _, h | .bound _, _, _, h
-  | .result, _, _, h | .word _ _, _, _, h | .field _ _, _, _, h | .ghost _, _, _, h => by
+  | .result _, _, _, h | .word _ _, _, _, h | .field _ _, _, _, h | .ghost _, _, _, h => by
     simp only [Term.value?, Option.some.injEq] at h
     rw [← h]
     rfl
