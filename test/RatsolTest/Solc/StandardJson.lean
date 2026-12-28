@@ -257,6 +257,8 @@ def unselected (members : List Json) : Option (List String) :=
 #guard unselected [var "x" (typeName "uint256"), function "" [] (kind := "receive"),
   function "f" [], constructor [], function "" [] (kind := "fallback")] == some ["receive", "fallback"]
 #guard unselected [function "" [] (kind := "fallback")] == some ["fallback"]
+-- One that takes the calldata.
+#guard unselected [function "" [typeName "bytes"] (kind := "fallback")] == some ["fallback(bytes)"]
 -- Only the kind counts, not the name: Solidity warns about `function fallback()`, but accepts it.
 #guard unselected [function "receive" [], function "fallback" [], constructor []] == some []
 #guard unselected [] == some []

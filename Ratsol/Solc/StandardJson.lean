@@ -249,14 +249,18 @@ def readConstructorParams (chain : List Json) (sources : Sources := []) :
 
 /-- Which of `receive` and `fallback` a contract with the given `lineage` has, its own or inherited,
 each once: the one of the most derived contract, which overrides the others. A call whose calldata has
-no selector of the interface runs them. -/
+no selector of the interface runs them. A `fallback` that takes the calldata as a parameter and returns
+data is `fallback(bytes)`. -/
 def readUnselected (chain : List Json) (sources : Sources := []) : Except String (List Found) := do
   let found ← chain.flatMapM fun c => do
     (← getArr c "nodes").filterMapM fun n => do
       if (← getStr n "nodeType") != "FunctionDefinition" then return none
       let kind ← getStr n "kind"
-      return if kind == "receive" || kind == "fallback" then some (⟨kind, sources.at n⟩ : Found) else none
-  return found.foldl (init := []) fun acc f => if acc.any (·.name == f.name) then acc else acc ++ [f]
+      unless kind == "receive" || kind == "fallback" do return none
+      let takesData := !(← getArr (← n.getObjVal? "parameters") "parameters").isEmpty
+      return some (kind, (⟨if takesData then kind ++ "(bytes)" else kind, sources.at n⟩ : Found))
+  return (found.foldl (init := []) fun acc f =>
+    if acc.any (·.1 == f.1) then acc else acc ++ [f]).map (·.2)
 
 /-- What the AST node `j`, or a node in it, reads calldata with: `msg.data`, or `calldatasize`,
 `calldataload` or `calldatacopy` in inline assembly. In the order found, repeats included. -/
