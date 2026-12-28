@@ -15,6 +15,7 @@ evaluates the specification on it (`Formula.truth?`). Its verdict:
 - `unknown`: a clause cannot be evaluated on this call (a `forall` none of whose candidates is a
   counterexample, `Ratsol.Replay.Eval`), or the call runs out of fuel;
 - `notACall`: the statement is not about this call: an argument is not a value of its type, the
+  contract is at another address or has immutables where the statement fixes them, the
   call does not give each ghost variable a value, the slots of the entries `m[a][b]` the specification
   names collide, or the invariant or `requires` does not hold before it.
 
@@ -41,7 +42,7 @@ the entry of a mapping for a key, whose slot is computed with keccak256 as the s
 
 For a contract with a mapping, the theorem `ratsol verify` proves assumes `MappingSlotsInjective n`
 (`Ratsol.Spec.Checked.statement`): collision freedom of keccak256 on the slots of the mappings. A
-counterexample refutes `f.statement` under that hypothesis (`MappingSlotsInjective 0`, which holds,
+counterexample refutes `c.statementAnywhere code f` under that hypothesis (`MappingSlotsInjective 0`, which holds,
 for a contract without a mapping), so it refutes the theorem as long as the hypothesis holds, which
 it is believed to. The same goes for `NestedSlotsApart n`, about the entries `m[a][b]` whose keys are
 values of the call: with it, the replay knows that the call meets what the statement of a function
@@ -81,6 +82,14 @@ structure Counterexample where
   ghosts : List Int := []
   /-- The calldata of a call to `fallback`. That of any other call is given by its arguments. -/
   calldata : ByteArray := .empty
+  /-- The contract's address. -/
+  self : AccountAddress := contractAddr
+  /-- The values of the contract's immutables, by the word that names each; any other is 0. -/
+  immutables : List (Nat × Nat) := []
+
+/-- The values of the immutables, as the state of the call has them. -/
+def Counterexample.immutableWords (cx : Counterexample) : Storage :=
+  cx.immutables.foldl (init := ∅) fun m (n, v) => m.insert (.ofNat n) (.ofNat v)
 
 /-- The storage before the call. A word of 0 is no entry, as `sstore` leaves it. -/
 def Counterexample.storageBefore (cx : Counterexample) : Storage :=
@@ -176,9 +185,10 @@ def run (code : Ast.YulContract) (f : FunSpec) (cx : Counterexample) :
     Except Yul.Exception (Yul.State × List Literal) :=
   match f.entry with
   | .selector n => call code cx.storageBefore cx.caller cx.value n
-      (encodeArgs (f.params.map (·.type)) cx.args)
-  | .receive => callWith code cx.storageBefore cx.caller cx.value .empty
+      (encodeArgs (f.params.map (·.type)) cx.args) cx.self cx.immutableWords
+  | .receive => callWith code cx.storageBefore cx.caller cx.value .empty cx.self cx.immutableWords
   | .fallback _ _ => callWith code cx.storageBefore cx.caller cx.value cx.calldata
+      cx.self cx.immutableWords
 
 /-- The call of `cx` reaches a function by `e`, as far as its calldata decides that. -/
 def reaches (e : Entry) (cx : Counterexample) : Bool :=
@@ -190,7 +200,7 @@ def reaches (e : Entry) (cx : Counterexample) : Bool :=
 theorem forallCalls_apply {code : Ast.YulContract} {f : FunSpec} {cx : Counterexample}
     {k : Except Yul.Exception (Yul.State × List Literal) → Prop} (hr : reaches f.entry cx = true)
     (h : f.entry.forallCalls code cx.storageBefore cx.caller cx.value
-      (encodeArgs (f.params.map (·.type)) cx.args) k) : k (run code f cx) := by
+      (encodeArgs (f.params.map (·.type)) cx.args) cx.self cx.immutableWords k) : k (run code f cx) := by
   unfold run
   cases he : f.entry with
   | selector n => simpa only [he, Entry.forallCalls] using h
@@ -208,7 +218,8 @@ def ranOutOfFuel : Except Yul.Exception (Yul.State × List Literal) → Bool
 
 /-- The call of `cx` as a specification's expressions see it, before the call. -/
 def Counterexample.env (cx : Counterexample) : Env :=
-  ⟨cx.storageBefore, cx.storageBefore, cx.caller, cx.value, cx.args, [], [], cx.ghosts⟩
+  ⟨cx.storageBefore, cx.storageBefore, cx.caller, cx.value, cx.args, [], [], cx.ghosts,
+    cx.self, cx.immutableWords⟩
 
 /-- The verdict on a call that did not revert, ended with storage `σ'` and returned `rs`: whether
     `ensures` and the invariant `inv` hold after the call. Both must, so a call after which one of
@@ -237,6 +248,10 @@ def replay (code : Ast.YulContract) (c : Checked) (f : FunSpec) (cx : Counterexa
     .notACall "the arguments are not values of the parameters' types"
   else if !reaches f.entry cx then
     .notACall "the calldata does not run the function"
+  else if c.ownAddress = false ∧ cx.self ≠ contractAddr then
+    .notACall "the theorem is about a contract at another address"
+  else if c.hasImmutables = false ∧ cx.immutables ≠ [] then
+    .notACall "the contract has no immutables"
   else if cx.ghosts.length ≠ c.ghosts.length then
     .notACall "the call does not give each ghost variable a value"
   else
@@ -258,7 +273,7 @@ def replay (code : Ast.YulContract) (c : Checked) (f : FunSpec) (cx : Counterexa
       | none => .unknown "reverts_if cannot be evaluated on this call"
       | some true => if callReverted (run code f cx) then .holds else .violated .notReverted
       | some false =>
-        match storageAfter (run code f cx) with
+        match storageAfter (run code f cx) cx.self with
         | none => match revertData (run code f cx) with
           | some d => .violated (.reverted d)
           | none => .violated .failed
@@ -393,13 +408,32 @@ theorem ensuresVerdict_violated {slots : Nat} {inv : Formula} {f : FunSpec} {cx 
       · split at h <;> cases h
       · cases h
 
+/-- What `forallSelf` says of the address `a`, if it is about it. -/
+theorem forallSelf_apply {any : Bool} {k : AccountAddress → Prop} {a : AccountAddress}
+    (h : forallSelf any k) (ha : ¬(any = false ∧ a ≠ contractAddr)) : k a := by
+  cases any
+  · have : a = contractAddr := by simpa using ha
+    exact this ▸ h
+  · exact h a
+
+/-- What `forallImmutables` says of the values of `cx`, if it is about them. -/
+theorem forallImmutables_apply {any : Bool} {k : Storage → Prop} {cx : Counterexample}
+    (h : forallImmutables any k) (hcx : ¬(any = false ∧ cx.immutables ≠ [])) :
+    k cx.immutableWords := by
+  cases any
+  · have : cx.immutables = [] := by simpa using hcx
+    unfold Counterexample.immutableWords
+    rw [this]
+    exact h
+  · exact h _
+
 /-- A `violated` verdict is right: the statement of `f` is false, under the collision freedom of
     keccak256 that `c`'s theorems assume. -/
 theorem replay_violated {code : Ast.YulContract} {c : Checked} {f : FunSpec} {cx : Counterexample}
     {v : Violation} (h : replay code c f cx = .violated v)
     (hinj : MappingSlotsInjective (slotsOf c))
     (hnested : NestedSlotsApart (slotsOf c) cx.candidates) :
-    ¬ f.statement code c.invariant c.ghosts.length := by
+    ¬ c.statementAnywhere code f := by
   intro hs
   unfold replay at h
   dsimp only at h
@@ -411,6 +445,13 @@ theorem replay_violated {code : Ast.YulContract} {c : Checked} {f : FunSpec} {cx
   swap
   · simp [hreach] at h
   simp only [hreach, Bool.not_true, Bool.false_eq_true, ite_false] at h
+  by_cases hself : c.ownAddress = false ∧ cx.self ≠ contractAddr
+  · simp [hself] at h
+  rw [ite_eq_right hself] at h
+  by_cases himm : c.hasImmutables = false ∧ cx.immutables ≠ []
+  · simp [himm] at h
+  rw [ite_eq_right himm] at h
+  have hs := forallImmutables_apply (forallSelf_apply hs hself) himm
   by_cases hlen : cx.ghosts.length = c.ghosts.length
   swap
   · simp [hlen] at h
@@ -440,7 +481,7 @@ theorem replay_violated {code : Ast.YulContract} {c : Checked} {f : FunSpec} {cx
   · cases h
   · obtain ⟨σ', hσ', hpost⟩ := hs.2 fun hr =>
       absurd ((Formula.truth?_sound _ _ hinj hnested _ _ _ hrev).1 hr) Bool.false_ne_true
-    have hσ' : storageAfter (run code f cx) = some σ' := hσ'
+    have hσ' : storageAfter (run code f cx) cx.self = some σ' := hσ'
     simp only [hσ'] at h
     rcases hret : f.returns with _ | ⟨t, ts⟩ <;> simp only [hret] at h hpost
     · exact ensuresVerdict_violated hinj hnested h hpost
