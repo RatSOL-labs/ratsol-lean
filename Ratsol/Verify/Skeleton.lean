@@ -27,7 +27,7 @@ def skeletonOf (outText name : String) (texts : List (String × ByteArray) := []
   let (r, c) ← readCompiled { status := .error, reason := none } outText name texts
   let (_, iface) ← readInterface r c
   let headers ← orStop r .error "solc's output" (readHeaders c.out c.source name)
-  let text := skeleton c.source name (iface.vars.map (·.name)) headers
+  let text := skeleton c.source name (iface.vars.map (·.name)) headers iface.unselected
   let _ ← orStop r .unsupported
     "a specification cannot be written for this contract yet; its skeleton does not check"
     (checkText iface text)
