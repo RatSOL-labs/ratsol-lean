@@ -4,6 +4,8 @@ The trusted core of RatSOL, written in Lean 4.
 
 RatSOL aims to give Solidity smart contracts, including contracts written by AI, a machine-checked proof that they meet their specification. It verifies the Yul IR that `solc` produces (via-IR pipeline), without a new programming language and without replacing `solc`.
 
+**Website:** [ratsol.dev](https://ratsol.dev) · **Documentation:** [ratsol.dev/docs](https://ratsol.dev/docs)
+
 > **Status:** public beta (0.x). This repository has no releases of its own: each release of [`ratsol-cli`](https://github.com/RatSOL-labs/ratsol-cli) is made for one commit of it, which `ratsol setup` installs, and the [release notes](https://github.com/RatSOL-labs/ratsol-cli/blob/main/CHANGELOG.md) cover both.
 
 **To verify contracts, install [`ratsol-cli`](https://github.com/RatSOL-labs/ratsol-cli#installation).** This repository is for reading how the proofs work, and for working on them. To report a problem, open an issue [in `ratsol-cli`](https://github.com/RatSOL-labs/ratsol-cli/issues/new/choose).
