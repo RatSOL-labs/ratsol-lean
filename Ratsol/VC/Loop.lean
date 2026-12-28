@@ -308,8 +308,8 @@ def isLiteral (e : Expr) : Bool :=
   let e := if e.isAppOfArity ``EvmYul.UInt256.ofNat 1 then e.appArg! else e
   e.isRawNatLit || e.nat?.isSome || e.int?.isSome
 
-/-- The propositions of the local context to rewrite with, by name (a hypothesis shadowed by a later
-    one of the same name is not used), and how.
+/-- How to rewrite with the proof `h` of `p`: `h` itself, or the parts of a conjunction, each with its
+    use.
 
     An equation whose right side contains its left side would loop as a rewrite from left to right; it
     rewrites only itself, as when a branch condition such as `x = x % 2 ^ 160` was decided. So does an
@@ -321,19 +321,24 @@ def isLiteral (e : Expr) : Bool :=
     An equation with a literal on the left only, such as the `0 = w % 256` of a `switch` on a stored
     `bool`, is used from right to left: from left to right it would replace every `0` of the goal, slot
     numbers included, by `w % 256`. -/
-def simpHyps : MetaM (Array (Expr × HypUse)) := do
+partial def hypUses (h : Term) (p : Expr) : MetaM (Array (Term × HypUse)) := do
+  if let some (_, l, r) := p.eq? then
+    if isLiteral l && !isLiteral r then return #[(h, .reversed)]
+    return #[(h, if (r.find? (· == l)).isSome then .itself else .asIs)]
+  if p.isArrow || bothWays (conjEqs p) then return #[(h, .itself)]
+  let some (p, q) := p.and? | return #[(h, .asIs)]
+  return (← hypUses (← `(And.left $h)) p) ++ (← hypUses (← `(And.right $h)) q)
+
+/-- The propositions of the local context to rewrite with, by name (a hypothesis shadowed by a later
+    one of the same name is not used), and how (`hypUses`). -/
+def simpHyps : MetaM (Array (Term × HypUse)) := do
   let mut out := #[]
-  for d in ← getLCtx do
+  let lctx ← getLCtx
+  for d in lctx do
     if d.isImplementationDetail then continue
+    if (lctx.findFromUserName? d.userName).map (·.fvarId) != some d.fvarId then continue
     unless ← isProp d.type do continue
-    let ty ← instantiateMVars d.type
-    let use : HypUse := match ty.eq? with
-      | some (_, l, r) =>
-        if isLiteral l && !isLiteral r then .reversed
-        else if (r.find? (· == l)).isSome then .itself
-        else .asIs
-      | none => if ty.isArrow || bothWays (conjEqs ty) then .itself else .asIs
-    out := out.push (d.toExpr, use)
+    out := out ++ (← hypUses (mkIdent d.userName) (← instantiateMVars d.type))
   return out
 
 /-- `vc_simp` with the propositions of the local context and the rewrites of the collision freedom
@@ -341,7 +346,6 @@ def simpHyps : MetaM (Array (Expr × HypUse)) := do
 def runVcSimp : TacticM Unit := withMainContext do
   let mut args : Array Syntax := #[]
   for (h, use) in ← simpHyps do
-    let h := mkIdent (← h.fvarId!.getUserName)
     let t : Term ← match use with
       | .asIs => pure h
       | .itself => `(eq_true $h)
