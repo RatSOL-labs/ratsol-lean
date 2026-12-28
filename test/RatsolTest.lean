@@ -90,6 +90,7 @@ import RatsolTest.VC.Fields
 import RatsolTest.VC.Loop
 import RatsolTest.VC.Mapping
 import RatsolTest.VC.Memory
+import RatsolTest.VC.Return
 import RatsolTest.VC.Revert
 import RatsolTest.VC.Switch
 import RatsolTest.VC.Prove

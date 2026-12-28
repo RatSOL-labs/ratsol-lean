@@ -6,6 +6,7 @@ import Ratsol.VC.Memory
 import Ratsol.VC.MulDiv
 import Ratsol.VC.Sqrt
 import Ratsol.VC.Log2
+import Ratsol.VC.Return
 import Ratsol.VC.Revert
 import Ratsol.VC.Signed
 import Ratsol.VC.Switch
@@ -28,7 +29,8 @@ them twice. `vc_simp` is `yul_exec` (with the mapping lemmas) that stops there i
 the conditions it leaves are arithmetic that `vc_omega` can decide, and a word returned at `128`, or
 at the free memory pointer read back with `mload(64)`, into the word itself (`return_word_at_128`,
 `Ratsol.VC.Memory`), a word read anywhere else in memory into the one written there
-(`Ratsol.Yul.WordAt`), signed comparisons and sign extensions into the terms a specification has for
+(`Ratsol.Yul.WordAt`), the data of a return of several words into these words (`Ratsol.VC.Return`),
+signed comparisons and sign extensions into the terms a specification has for
 them (`Ratsol.VC.Signed`), and the data of `solc`'s `Panic` and `Error` reverts into bytes
 (`Ratsol.VC.Revert`). An event (`log0` to `log4`) appends to a log that nothing reads
 (`Ratsol.VC.Event`). A `switch` on a variable is one `if` per case (`Ratsol.VC.Switch`). A
@@ -323,7 +325,10 @@ macro_rules
         Ratsol.Yul.wordAt_words_ge, Ratsol.VC.read_two_words, Ratsol.Yul.readWithPadding_word,
         EvmYul.Yul.ternaryMachineStateOp, EvmYul.Yul.ternaryCopyOp, Ratsol.VC.mcopy_memory,
         Ratsol.VC.calldatacopy_eq, Ratsol.VC.copyCalldata_memory,
-        Ratsol.Yul.evmReturn_H_return, Ratsol.Yul.read_writeWord,
+        Ratsol.VC.returnBytes_words, Ratsol.VC.returnBytes_short, Ratsol.VC.readWords_one, Ratsol.VC.readWords_more,
+        Ratsol.VC.word_append_inj, Ratsol.VC.exists_word_left, Ratsol.VC.exists_word_left_and,
+        Ratsol.VC.exists_bound_left, Ratsol.VC.bounds_word, Ratsol.VC.bounds_word_and,
+        Ratsol.VC.evmReturn_returnBytes, Ratsol.Yul.read_writeWord,
         Ratsol.VC.error_revert_H_return, Ratsol.VC.panic_revert_H_return,
         Ratsol.Layout.mappingSlot_fold, Ratsol.VC.nested_key_mod, Ratsol.VC.nested_outer_key_mod,
         Ratsol.Spec.getD_find?_eq_slotWord, Ratsol.Spec.slotWord_updateStorage,

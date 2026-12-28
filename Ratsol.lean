@@ -70,6 +70,7 @@ import Ratsol.VC.MulDiv
 import Ratsol.VC.Sqrt
 import Ratsol.VC.Division
 import Ratsol.VC.Log2
+import Ratsol.VC.Return
 import Ratsol.VC.Signed
 import Ratsol.VC.Code
 import Ratsol.VC.Event
