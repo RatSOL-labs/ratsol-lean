@@ -128,6 +128,28 @@ example (x y d : Nat) : x * y / d = x * d / y ∨ True := by
   fail_if_success (left; vc_omega)
   right; trivial
 
+-- One field of a word is a multiple of another one. `omega` alone does not end on these.
+example (s v : Nat) (h : ((s / 2 ^ 128 : Nat) : Int) = ((s % 2 ^ 128 : Nat) : Int) * 2)
+    (h1 : ¬(v : Int) = 0) (h2 : v = 0) : False := by vc_omega
+example (s : Nat) (hs : s < 2 ^ 256) (h : s % 2 ^ 128 * 3 = s / 2 ^ 128 % 2 ^ 128) :
+    s / 2 ^ 128 = s % 2 ^ 128 * 3 := by vc_omega
+example (s : Nat) (hs : s < 2 ^ 256) (h : s / 2 ^ 128 = s % 2 ^ 128 + s % 2 ^ 128) :
+    s % 2 ^ 128 < 2 ^ 127 := by vc_omega
+-- as two inequalities
+example (s : Nat) (hs : s < 2 ^ 256) (h : s % 2 ^ 128 * 2 ≤ s / 2 ^ 128)
+    (h' : s / 2 ^ 128 ≤ s % 2 ^ 128 * 2) : s % 2 ^ 128 < 2 ^ 127 := by vc_omega
+-- two multiples of one field
+example (s : Nat)
+    (h : s / 2 ^ 64 % 2 ^ 64 = s % 2 ^ 64 * 2 ∧ s / 2 ^ 128 = s % 2 ^ 64 * 3) :
+    s / 2 ^ 64 % 2 ^ 64 + s % 2 ^ 64 = s / 2 ^ 128 := by vc_omega
+-- the field inside a product of variables is still the same atom
+example (s x : Nat) (h : s / 2 ^ 128 = s % 2 ^ 128 * 2) (hx : s % 2 ^ 128 * x < 5) :
+    x * (s % 2 ^ 128) < 5 := by vc_omega
+-- what does not follow is not proved
+example (s : Nat) (_h : s / 2 ^ 128 = s % 2 ^ 128 * 2) : s % 2 ^ 128 = 0 ∨ True := by
+  fail_if_success (left; vc_omega)
+  right; trivial
+
 -- An `int128` written at byte 1 of a word and read back is the difference that was written. The kernel
 -- must not unfold `signedValue 128` here: it would compare a symbolic number with `2 ^ 127` by
 -- counting, and never end.
