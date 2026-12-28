@@ -81,9 +81,9 @@ def names (body : List Json) : List String :=
 #guard names [call "internal", call "objectcreation", call "keccak256", member "t_magic_message" "sender",
   member "t_struct$_S_$1_storage" "timestamp", typed "t_uint256"] == []
 
--- `this`
+-- `this` is no construct to report: the theorems are about any address of the contract
 #guard names [json% {nodeType: "Identifier", name: "this", src: "0:1:0",
-  typeDescriptions: {typeIdentifier: "t_contract$_C_$9"}}] == ["`this` (a.sol:1)"]
+  typeDescriptions: {typeIdentifier: "t_contract$_C_$9"}}] == []
 
 -- the call of a `try` is not named again, but what is in its arguments and clauses is
 #guard
