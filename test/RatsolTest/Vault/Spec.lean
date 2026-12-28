@@ -41,7 +41,11 @@ def vaultSpec : String := include_str "Vault.spec"
 
 /-- What the specification is checked against: Vault's name, state variables and selectors, which
 `lake exe crossCheck` compares with `solc`'s output. -/
-def interface : Interface := ⟨"Vault", handWritten.vars, handWritten.selectors, []⟩
+def interface : Interface :=
+  { contract := "Vault"
+    vars := handWritten.vars
+    selectors := handWritten.selectors
+    unselected := [] }
 
 /-- `balances[a]` in storage `σ`. -/
 abbrev balIn (σ : Storage) (a : Nat) : Nat := slotWord σ (mappingSlot (.ofNat 0) (.ofNat a))

@@ -36,7 +36,11 @@ def tokenSpec : String := include_str "Token.spec"
 
 /-- What the specification is checked against: Token's name, state variables and selectors, which
 `lake exe crossCheck` compares with `solc`'s output. -/
-def interface : Interface := ⟨"Token", handWritten.vars, handWritten.selectors, []⟩
+def interface : Interface :=
+  { contract := "Token"
+    vars := handWritten.vars
+    selectors := handWritten.selectors
+    unselected := [] }
 
 /-- `balanceOf[a]` in storage `σ`. -/
 abbrev balIn (σ : Storage) (a : Nat) : Nat := slotWord σ (mappingSlot (.ofNat 0) (.ofNat a))

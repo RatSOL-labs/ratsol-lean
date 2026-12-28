@@ -33,7 +33,11 @@ spec Capped {
     `total`, or `none` if it checks. -/
 def error? (hs : List Header) (source := "a.sol") : Option String :=
   let sigs := hs.map fun h => signature h.name (h.params.map (·.1))
-  let iface : Interface := ⟨"C", [⟨"total", .uint 256⟩], sigs.zipIdx, []⟩
+  let iface : Interface :=
+    { contract := "C"
+      vars := [⟨"total", .uint 256⟩]
+      selectors := sigs.zipIdx
+      unselected := [] }
   match checkText iface (skeleton source "C" ["total"] hs) with
   | .ok _ => none
   | .error e => some e

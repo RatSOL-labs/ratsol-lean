@@ -61,7 +61,10 @@ example : DeploymentEstablishes iface [] storesFour creation runtime
   vc_deployment
 
 def ledgerIface : Interface :=
-  ⟨"C", [⟨"m", .mapping .address (.uint 256)⟩, ⟨"t", .uint 256⟩], [("f()", 7)], []⟩
+  { contract := "C"
+    vars := [⟨"m", .mapping .address (.uint 256)⟩, ⟨"t", .uint 256⟩]
+    selectors := [("f()", 7)]
+    unselected := [] }
 
 /-- Gives the deployer 7 of a supply `t` of 7, then returns the runtime object. -/
 def mints : String :=
@@ -94,7 +97,7 @@ example : DeploymentEstablishes iface [.uint 256] storesFive creation runtime te
   vc_deployment
 
 def pairIface : Interface :=
-  ⟨"C", [⟨"low", .uint 256⟩, ⟨"high", .uint 256⟩], [("f()", 7)], []⟩
+  { contract := "C", vars := [⟨"low", .uint 256⟩, ⟨"high", .uint 256⟩], selectors := [("f()", 7)], unselected := [] }
 
 /-- `solc`'s steps for `constructor(uint256 x, uint256 y)`, with the free memory starting at `start`:
 copies the arguments, rejects ones that are too short, runs `body` on `x` and `y`, then returns the
@@ -136,8 +139,11 @@ theorem requiresOrder_deploys :
 #assert_proved requiresOrder_deploys
 
 def tagIface : Interface :=
-  ⟨"C", [⟨"tag", .fixedBytes 4⟩, ⟨"hash", .fixedBytes 32⟩, ⟨"tag2", .fixedBytes 4⟩,
-    ⟨"hash2", .fixedBytes 32⟩], [("f()", 7)], []⟩
+  { contract := "C"
+    vars := [⟨"tag", .fixedBytes 4⟩, ⟨"hash", .fixedBytes 32⟩, ⟨"tag2", .fixedBytes 4⟩,
+    ⟨"hash2", .fixedBytes 32⟩]
+    selectors := [("f()", 7)]
+    unselected := [] }
 
 /-- `solc`'s check that `x` is a `bytes4`, then `body`, for `constructor(bytes4 x, bytes32 y)`. -/
 def withTag (body : String) : String :=
@@ -157,7 +163,10 @@ theorem storesTag_deploys :
 #assert_proved storesTag_deploys
 
 def tickIface : Interface :=
-  ⟨"C", [⟨"tick", .int 24⟩, ⟨"pnl", .int 256⟩, ⟨"pnl2", .int 256⟩], [("f()", 7)], []⟩
+  { contract := "C"
+    vars := [⟨"tick", .int 24⟩, ⟨"pnl", .int 256⟩, ⟨"pnl2", .int 256⟩]
+    selectors := [("f()", 7)]
+    unselected := [] }
 
 /-- `solc`'s check that `x` is an `int24`, then both arguments stored, the first in the low bytes of
 its slot, for `constructor(int24 x, int256 y)`. -/
@@ -211,8 +220,11 @@ theorem mintsTwice_deploys :
 #assert_proved mintsTwice_deploys
 
 def sharesIface : Interface :=
-  ⟨"C", [⟨"m", .mapping .address (.uint 256)⟩, ⟨"n", .mapping .address (.uint 256)⟩,
-    ⟨"t", .uint 256⟩], [("f()", 7)], []⟩
+  { contract := "C"
+    vars := [⟨"m", .mapping .address (.uint 256)⟩, ⟨"n", .mapping .address (.uint 256)⟩,
+    ⟨"t", .uint 256⟩]
+    selectors := [("f()", 7)]
+    unselected := [] }
 
 /-- Gives the address `x` the supply `y` in one mapping, and the deployer in another. -/
 def mintsBoth : String :=
@@ -242,8 +254,10 @@ theorem mintsWithEvent_deploys :
 #assert_proved mintsWithEvent_deploys
 
 def scheduleIface : Interface :=
-  ⟨"C", [⟨"start", .uint 64⟩, ⟨"stop", .uint 64⟩, ⟨"fee", .uint 8⟩, ⟨"active", .bool⟩],
-    [("f()", 7)], []⟩
+  { contract := "C"
+    vars := [⟨"start", .uint 64⟩, ⟨"stop", .uint 64⟩, ⟨"fee", .uint 8⟩, ⟨"active", .bool⟩]
+    selectors := [("f()", 7)]
+    unselected := [] }
 
 /-- `solc`'s checks that `x` is a `uint64` and `y` a `uint8`, then one write of slot 0: `x`, the
 checked sum `x + 100`, `y` or a constant by `fee`, and `true`. The bits of the constants lie between
@@ -269,7 +283,11 @@ theorem packsSchedule_deploys :
 /-! ### Owner -/
 
 /-- Owner's state, with slot 0 read as a whole word rather than as the address in it. -/
-def ownerSlotIface : Interface := ⟨"Owner", [⟨"slot0", .uint 256⟩], [("owner()", 0x8da5cb5b)], []⟩
+def ownerSlotIface : Interface :=
+  { contract := "Owner"
+    vars := [⟨"slot0", .uint 256⟩]
+    selectors := [("owner()", 0x8da5cb5b)]
+    unselected := [] }
 
 /-- Owner's constructor stores the deployer's address and leaves the upper bits of the slot 0. -/
 theorem owner_deploys :

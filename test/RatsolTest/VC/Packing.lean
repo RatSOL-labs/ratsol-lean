@@ -55,9 +55,11 @@ def packed : EvmYul.Yul.Ast.YulContract := yul_runtime% "object \"P\" {
 }"
 
 def iface : Interface :=
-  ⟨"P", [⟨"a", .uint 24⟩, ⟨"b", .fixedBytes 1⟩, ⟨"c", .uint 40⟩, ⟨"d", .fixedBytes 20⟩,
-    ⟨"h", .uint 8⟩, ⟨"i", .uint 16⟩, ⟨"g", .fixedBytes 31⟩, ⟨"k", .uint 8⟩],
-    [("set(uint40,bytes1,uint8)", 0x01020304)], []⟩
+  { contract := "P"
+    vars := [⟨"a", .uint 24⟩, ⟨"b", .fixedBytes 1⟩, ⟨"c", .uint 40⟩, ⟨"d", .fixedBytes 20⟩,
+    ⟨"h", .uint 8⟩, ⟨"i", .uint 16⟩, ⟨"g", .fixedBytes 31⟩, ⟨"k", .uint 8⟩]
+    selectors := [("set(uint40,bytes1,uint8)", 0x01020304)]
+    unselected := [] }
 
 theorem packed_meets : Meets iface packed "spec P {
     function set(uint40 x, bytes1 y, uint8 z) {

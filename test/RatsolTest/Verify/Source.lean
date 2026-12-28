@@ -17,9 +17,8 @@ open Ratsol.Verify Ratsol.Spec Ratsol.Abi
 
 /-- An interface with every kind of state variable type. -/
 def sample : Interface :=
-  ⟨"Vault", [⟨"balances", .mapping .address (.uint 256)⟩, ⟨"low", .uint 128⟩, ⟨"keeper", .address⟩,
-    ⟨"frozen", .bool⟩], [("deposit()", 0xd0e30db0), ("balances(address)", 0x27e235e3)],
-    [.receive, .fallback]⟩
+  { contract := "Vault", vars := [⟨"balances", .mapping .address (.uint 256)⟩, ⟨"low", .uint 128⟩, ⟨"keeper", .address⟩, ⟨"frozen", .bool⟩],
+      selectors := [("deposit()", 0xd0e30db0), ("balances(address)", 0x27e235e3)], unselected := [.receive, .fallback] }
 
 #guard interfaceTerm sample ==
   "{ contract := \"Vault\", vars := [{ name := \"balances\", type := Ratsol.Abi.SolType.mapping \
@@ -41,7 +40,8 @@ example : ({ contract := "Vault",
 
 -- a nested mapping, whose type `repr` would break over lines, stays on one line
 def nested : Interface :=
-  ⟨"N", [⟨"allowance", .mapping .address (.mapping .address (.uint 256))⟩], [], []⟩
+  { contract := "N", vars := [⟨"allowance", .mapping .address (.mapping .address (.uint 256))⟩],
+      selectors := [], unselected := [] }
 
 #guard interfaceTerm nested ==
   "{ contract := \"N\", vars := [{ name := \"allowance\", type := Ratsol.Abi.SolType.mapping \
@@ -53,7 +53,7 @@ example : ({ contract := "N", vars := [{ name := "allowance", type := Ratsol.Abi
     Interface) = nested := rfl
 
 -- names that need escaping stay one string literal
-#guard interfaceTerm ⟨"C\"x", [], [("f\\()", 1)], []⟩ ==
+#guard interfaceTerm { contract := "C\"x", vars := [], selectors := [("f\\()", 1)], unselected := [] } ==
   "{ contract := \"C\\\"x\", vars := [], selectors := [(\"f\\\\()\", 1)], unselected := [] }"
 
 /-- Input whose source unit's name ends a comment and starts a command. -/

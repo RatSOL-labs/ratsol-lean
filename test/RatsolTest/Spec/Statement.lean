@@ -21,7 +21,11 @@ namespace RatsolTest.Spec.Statement
 
 open EvmYul EvmYul.Yul Ratsol.Spec Ratsol.Layout Ratsol.Yul
 
-def iface : Interface := ⟨"Owner", [⟨"owner", .address⟩], [("setOwner(address)", 0x13af4035), ("owner()", 0x8da5cb5b)], []⟩
+def iface : Interface :=
+  { contract := "Owner"
+    vars := [⟨"owner", .address⟩]
+    selectors := [("setOwner(address)", 0x13af4035), ("owner()", 0x8da5cb5b)]
+    unselected := [] }
 
 def text : String := "spec Owner {
   function setOwner(address newOwner) {
@@ -64,7 +68,7 @@ theorem meets_iff (code : Ast.YulContract) :
 
 -- With a mapping, every statement assumes collision freedom for the contract's slots.
 theorem translate_mapping (code : Ast.YulContract) :
-    translate ⟨"C", [⟨"m", .mapping .address (.uint 256)⟩, ⟨"n", .uint 8⟩], [("f()", 7)], []⟩ code
+    translate { contract := "C", vars := [⟨"m", .mapping .address (.uint 256)⟩, ⟨"n", .uint 8⟩], selectors := [("f()", 7)], unselected := [] } code
       "spec C { function f() { } }"
       = .ok [("f()", MappingSlotsInjective 2 → ∀ (σ : Storage) (caller : AccountAddress) (value : UInt256),
           let r := call code σ caller value 7 []
@@ -74,7 +78,7 @@ theorem translate_mapping (code : Ast.YulContract) :
 -- An entry of a mapping inside a mapping: before what the call does, the statement assumes of keccak256
 -- what `slots` says about that entry.
 theorem translate_nested (code : Ast.YulContract) :
-    translate ⟨"C", [⟨"m", .mapping .address (.mapping .address (.uint 256))⟩], [("f(address)", 7)], []⟩ code
+    translate { contract := "C", vars := [⟨"m", .mapping .address (.mapping .address (.uint 256))⟩], selectors := [("f(address)", 7)], unselected := [] } code
       "spec C { function f(address a) { ensures m[msg.sender][a] == 1; } }"
       = .ok [("f(address)", MappingSlotsInjective 1 →
           ∀ (σ : Storage) (caller : AccountAddress) (value : UInt256), ∀ a : Nat, a < 2 ^ 160 →
@@ -88,7 +92,7 @@ theorem translate_nested (code : Ast.YulContract) :
 -- A `bytesN` is at the high end of its word, as an argument and as a return value, and is the number
 -- its field holds in storage.
 theorem translate_bytes (code : Ast.YulContract) :
-    translate ⟨"C", [⟨"tag", .fixedBytes 4⟩], [("f(bytes4,bool)", 7)], []⟩ code
+    translate { contract := "C", vars := [⟨"tag", .fixedBytes 4⟩], selectors := [("f(bytes4,bool)", 7)], unselected := [] } code
       "spec C { function f(bytes4 t, bool b) returns (bytes32) { ensures tag == t; } }"
       = .ok [("f(bytes4,bool)", ∀ (σ : Storage) (caller : AccountAddress) (value : UInt256),
           ∀ t < 2 ^ 32, ∀ b < 2,
@@ -101,7 +105,7 @@ theorem translate_bytes (code : Ast.YulContract) :
 -- An `int24` has its sign in every bit above the 24, as an argument and as a return value, and a
 -- specification reads the integer it stands for.
 theorem translate_signed (code : Ast.YulContract) :
-    translate ⟨"C", [⟨"tick", .int 24⟩], [("f(int24,int256)", 7)], []⟩ code
+    translate { contract := "C", vars := [⟨"tick", .int 24⟩], selectors := [("f(int24,int256)", 7)], unselected := [] } code
       "spec C { function f(int24 t, int256 d) returns (int24) { ensures tick == t + d; } }"
       = .ok [("f(int24,int256)", ∀ (σ : Storage) (caller : AccountAddress) (value : UInt256),
           ∀ t < 2 ^ 24, ∀ d < 2 ^ 256,
@@ -119,7 +123,7 @@ theorem translate_signed (code : Ast.YulContract) :
 
 -- Several return values are as many words, one after the other.
 theorem translate_several (code : Ast.YulContract) :
-    translate ⟨"C", [], [("f()", 7)], []⟩ code
+    translate { contract := "C", vars := [], selectors := [("f()", 7)], unselected := [] } code
       "spec C { function f() returns (uint256 a, bytes4, bool b) { ensures a == 1 && b; } }"
       = .ok [("f()", ∀ (σ : Storage) (caller : AccountAddress) (value : UInt256),
           let r := call code σ caller value 7 []
@@ -132,7 +136,7 @@ theorem translate_several (code : Ast.YulContract) :
 
 -- `receive` runs on empty calldata, and `fallback` on whatever is left.
 theorem translate_unselected (code : Ast.YulContract) :
-    translate ⟨"C", [], [("f()", 7)], [.receive, .fallback]⟩ code
+    translate { contract := "C", vars := [], selectors := [("f()", 7)], unselected := [.receive, .fallback] } code
       "spec C { function f() { } receive() { reverts_if msg.value == 0; } fallback() { } }"
       = .ok [("f()", ∀ (σ : Storage) (caller : AccountAddress) (value : UInt256),
           let r := call code σ caller value 7 []
@@ -148,7 +152,10 @@ theorem translate_unselected (code : Ast.YulContract) :
   kernel_rfl
 
 def ledgerIface : Interface :=
-  ⟨"C", [⟨"m", .mapping .address (.uint 256)⟩, ⟨"t", .uint 256⟩], [("f(uint256)", 7)], []⟩
+  { contract := "C"
+    vars := [⟨"m", .mapping .address (.uint 256)⟩, ⟨"t", .uint 256⟩]
+    selectors := [("f(uint256)", 7)]
+    unselected := [] }
 
 def ledgerText : String := "spec C {
   ghost uint256 paid = 3;

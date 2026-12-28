@@ -24,7 +24,11 @@ def erc20Spec : String := include_str "ERC20.spec"
 
 /-- What the specification is checked against: ERC20's name, state variables and selectors, which
 `lake exe crossCheck` compares with `solc`'s output. -/
-def interface : Interface := ⟨"ERC20", handWritten.vars, handWritten.selectors, []⟩
+def interface : Interface :=
+  { contract := "ERC20"
+    vars := handWritten.vars
+    selectors := handWritten.selectors
+    unselected := [] }
 
 set_option maxHeartbeats 10000000 in
 /-- `erc20Code` meets `ERC20.spec`. -/

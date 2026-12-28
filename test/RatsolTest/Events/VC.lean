@@ -20,7 +20,11 @@ open Ratsol.Spec
 
 def eventsSpec : String := include_str "Events.spec"
 
-def interface : Interface := ⟨"Events", handWritten.vars, handWritten.selectors, []⟩
+def interface : Interface :=
+  { contract := "Events"
+    vars := handWritten.vars
+    selectors := handWritten.selectors
+    unselected := [] }
 
 set_option maxHeartbeats 4000000 in
 theorem events_meets : Meets interface eventsCode eventsSpec := by vc_meets
