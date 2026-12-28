@@ -15,7 +15,9 @@ function setA(uint128 x) external { a = x; }
 ```
 
 with the invariant `b == a * 2`. It is a hypothesis of every function, also of `f`, which does nothing.
-The controls: `setA` does not keep the invariant for every `x`, and `set` does not keep `b == a * 3`.
+Also without the invariant, with the multiple stated of a parameter that is equal to the field, and with
+signed fields. The controls: `setA` does not keep the invariant for every `x`, and `set` does not keep
+`b == a * 3`.
 -/
 
 namespace RatsolTest.VC.Multiples
@@ -82,6 +84,22 @@ theorem multiples_meets : Meets iface code "spec M {
   vc_meets
 
 #assert_proved multiples_meets
+
+-- `b` is a multiple of `x`, and only `x == a` makes it one of the field
+example : Meets iface code "spec M {
+    function f() { reverts_if msg.value != 0; }
+    function set(uint128 x) { requires false; }
+    function setA(uint128 x) {
+      requires x == a; requires b == x * 2; reverts_if msg.value != 0; ensures b == a * 2; } }" := by
+  vc_meets
+
+-- `int128` fields
+example : Meets { iface with vars := [⟨"a", .int 128⟩, ⟨"b", .int 128⟩] } code "spec M {
+    invariant b == a * 2;
+    function f() { reverts_if msg.value != 0; ensures a == old(a) && b == old(b); }
+    function set(uint128 x) { requires false; }
+    function setA(uint128 x) { requires false; } }" := by
+  vc_meets
 
 -- `setA` for any `x`, and only it
 /--

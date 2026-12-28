@@ -129,7 +129,7 @@ example (x y d : Nat) : x * y / d = x * d / y ∨ True := by
   right; trivial
 
 -- One field of a word is a multiple of another one. `omega` alone does not end on these.
-example (s v : Nat) (h : ((s / 2 ^ 128 : Nat) : Int) = ((s % 2 ^ 128 : Nat) : Int) * 2)
+example (s v : Nat) (_h : ((s / 2 ^ 128 : Nat) : Int) = ((s % 2 ^ 128 : Nat) : Int) * 2)
     (h1 : ¬(v : Int) = 0) (h2 : v = 0) : False := by vc_omega
 example (s : Nat) (hs : s < 2 ^ 256) (h : s % 2 ^ 128 * 3 = s / 2 ^ 128 % 2 ^ 128) :
     s / 2 ^ 128 = s % 2 ^ 128 * 3 := by vc_omega
@@ -143,8 +143,27 @@ example (s : Nat)
     (h : s / 2 ^ 64 % 2 ^ 64 = s % 2 ^ 64 * 2 ∧ s / 2 ^ 128 = s % 2 ^ 64 * 3) :
     s / 2 ^ 64 % 2 ^ 64 + s % 2 ^ 64 = s / 2 ^ 128 := by vc_omega
 -- the field inside a product of variables is still the same atom
-example (s x : Nat) (h : s / 2 ^ 128 = s % 2 ^ 128 * 2) (hx : s % 2 ^ 128 * x < 5) :
+example (s x : Nat) (_h : s / 2 ^ 128 = s % 2 ^ 128 * 2) (hx : s % 2 ^ 128 * x < 5) :
     x * (s % 2 ^ 128) < 5 := by vc_omega
+-- a variable that another hypothesis makes equal to the field
+example (s x : Nat) (hx : x = s % 2 ^ 128) (h : s / 2 ^ 128 = x * 2) (hs : s < 2 ^ 256) :
+    x < 2 ^ 127 := by vc_omega
+-- signed fields: each value is given by its field in a case of its sign
+example (s : Nat) (hs : s < 2 ^ 256)
+    (h : Ratsol.Math.signedValue 128 (s / 2 ^ 128) = Ratsol.Math.signedValue 128 (s % 2 ^ 128) * 2) :
+    Ratsol.Math.signedValue 128 (s % 2 ^ 128) < 2 ^ 126 := by vc_omega
+-- two fields read from the lower half of the word: needs `s / 2 ^ 64 / 2 ^ 64 = s / 2 ^ 128`
+example (s y : Nat) (hy : y = s % 2 ^ 128) (h : s / 2 ^ 64 % 2 ^ 64 = s % 2 ^ 64 * 2) :
+    y / 2 ^ 64 = y % 2 ^ 64 * 2 := by vc_omega
+example (s : Nat) (y : Int) (hy : y = (s : Int) % 2 ^ 128)
+    (h : (s : Int) / 2 ^ 64 % 2 ^ 64 = (s : Int) % 2 ^ 64 * 2) :
+    y / 2 ^ 64 = y % 2 ^ 64 * 2 := by vc_omega
+-- fields of a sum are for `readMod`: `vc_omega` does not prove this, but it ends
+example (s x : Nat) (_h : s / 2 ^ 64 % 2 ^ 64 = s % 2 ^ 64 * 2) :
+    (x * 2 ^ 128 + s % 2 ^ 128) / 2 ^ 64 % 2 ^ 64 = (x * 2 ^ 128 + s % 2 ^ 128) % 2 ^ 64 * 2
+      ∨ True := by
+  fail_if_success (left; vc_omega)
+  right; trivial
 -- what does not follow is not proved
 example (s : Nat) (_h : s / 2 ^ 128 = s % 2 ^ 128 * 2) : s % 2 ^ 128 = 0 ∨ True := by
   fail_if_success (left; vc_omega)
