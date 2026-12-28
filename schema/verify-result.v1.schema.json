@@ -338,7 +338,7 @@
           }
         },
         "witnesses": {
-          "description": "The other values a forall over a large type was tried on, besides the caller, the arguments and the keys in storage.",
+          "description": "The other values a forall over a large type was tried on: those the counterexample does not show otherwise, as the caller, an argument, a key in storage, the contract's address or an immutable of type address.",
           "type": "array",
           "items": { "$ref": "#/$defs/decimal" }
         },

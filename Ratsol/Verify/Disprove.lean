@@ -83,13 +83,17 @@ def withImmutables (immutables : List Ratsol.Layout.Immutable) (cx : Replay.Coun
 
 /-- The counterexample the result reports for the call `cx` to `f`, which breaks its statement in
     the way `v`. Its witnesses are the values a `forall` was tried on (`Counterexample.candidates`)
-    that it does not show otherwise, as the caller, an argument or a key in its storage. `iface` says
-    whether the contract's address is a part of the call, and names its immutables. -/
+    that it does not show otherwise, as the caller, an argument, a key in its storage, the contract's
+    address or an immutable of type `address`. `iface` says whether the contract's address is a part of
+    the call, and names its immutables. -/
 def reportCounterexample (f : FunSpec) (cx : Replay.Counterexample) (v : Replay.Violation)
     (inv : Bool := false) (ghosts : List String := [])
     (iface : Interface := { contract := "", vars := [], selectors := [], unselected := [] }) : Counterexample :=
   let storage := storageWords cx
-  let shown := cx.caller.val :: cx.args ++ storage.filterMap (·.key)
+  let self := if iface.ownAddress then some cx.self.val else none
+  let immutables := iface.immutables.map fun m => (m.name, m.type, immutableValue cx m)
+  let shown := cx.caller.val :: cx.args ++ storage.filterMap (·.key) ++ self.toList ++
+    immutables.filterMap fun (_, t, v) => if t = .address then some v else none
   { requirement := brokenHalf f inv v, violation := describeViolation f v, caller := cx.caller.val,
     value := cx.value.toNat, args := (f.params.zip cx.args).map fun (p, x) => (p.name, p.type, x),
     storage, witnesses := (cx.candidates.filter (· ∉ shown)).eraseDups,
@@ -101,8 +105,7 @@ def reportCounterexample (f : FunSpec) (cx : Replay.Counterexample) (v : Replay.
       | .selector _ => none
       | .receive => some "0x"
       | .fallback _ _ => some ("0x" ++ Sha256.hex cx.calldata),
-    self := if iface.ownAddress then some cx.self.val else none,
-    immutables := iface.immutables.map fun m => (m.name, m.type, immutableValue cx m) }
+    self, immutables }
 
 /-- The values of the model the solver gives for `script`, written to `file` first: `none` if it
     gives none, or values that do not parse (the query is then skipped like one without a model).

@@ -107,6 +107,15 @@ def deployed : Interface where
   let r := reportCounterexample f cx .notReverted (iface := deployed)
   cx.immutables == [(word 7, 0x01020304 * 2 ^ 224), (word 9, 1)] && r.self == some 3 &&
     r.immutables == [("tag", .fixedBytes 4, 0x01020304), ("on", .bool, 1)]
+-- the contract's address and an immutable that is an address are shown, so they are no witnesses; an
+-- immutable of another type can have the value of one
+#guard
+  let word (id : Nat) := Ratsol.Yul.Lower.immutableWord id
+  let iface := { deployed with immutables := [⟨"owner", .address, 7⟩, ⟨"cap", .uint 128, 9⟩] }
+  let cx := withImmutables iface.immutables
+    { cx with self := 3, immutables := [(word 7, 13), (word 9, 11)], witnesses := [3, 13, 11] }
+  (reportCounterexample f cx .notReverted (iface := iface)).witnesses == [9, 11] &&
+    (reportCounterexample f cx .notReverted).witnesses == [9, 3, 13, 11]
 
 /-- An UNKNOWN result with two open functions. -/
 def unknown : Result :=
