@@ -362,6 +362,30 @@
               }
             }
           }
+        },
+        "address": {
+          "description": "The contract's address, only if its code or the specification reads address(this).",
+          "$ref": "#/$defs/address"
+        },
+        "immutables": {
+          "description": "The values of the contract's immutables, in the order they are declared; only for a contract that has any.",
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["name", "type", "value"],
+            "additionalProperties": false,
+            "properties": {
+              "name": { "type": "string" },
+              "type": {
+                "description": "The immutable's type, such as uint256, int24, bytes32, address or bool.",
+                "type": "string"
+              },
+              "value": {
+                "description": "The value, written as an argument's.",
+                "type": "string"
+              }
+            }
+          }
         }
       }
     },

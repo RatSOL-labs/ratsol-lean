@@ -25,8 +25,8 @@ spec Owner {
 This is version 0 of the language. A function has three kinds of clauses: `requires`, assumed of the storage
 before the call; `reverts_if`, which says exactly when the call reverts (several are joined with
 `||`); and `ensures`, which holds after a call that does not revert (several are joined with `&&`).
-Expressions are made of `msg.sender`, `msg.value`, the parameters, the state variables (a packed
-variable is read as its own field), `m[k]` for a mapping from `address` to `uint256`, `m[a][b]` for a
+Expressions are made of `msg.sender`, `msg.value`, `address(this)`, the parameters, the state variables (a packed
+variable is read as its own field), the immutables, `m[k]` for a mapping from `address` to `uint256`, `m[a][b]` for a
 mapping from `address` to such a mapping, `old(e)` (the
 value of `e` before the call, in `ensures`), `result` (the single return value; several have names, see [below](#several-return-values)), `forall (T x) e`
 (over the values of `uintN`, `intN`, `bytesN`, `address` or `bool`; its body extends as far right as
@@ -43,7 +43,7 @@ tighter than `*` and associates to the right, as in Solidity; a negative exponen
 not allow, gives 1. A `bool` is true when it is not 0. A `bytesN` is the number its bytes write,
 whatever its place in a word; it can only be compared, with `==` and `!=`, to another `bytesN` of the
 same size, and has no literals. A `constant` of the contract has no name in a specification: write its
-value. A key of `m[a][b]` is `msg.sender`, a parameter, a state variable or,
+value. A key of `m[a][b]` is `msg.sender`, `address(this)`, a parameter, a state variable, an immutable or,
 in `ensures`, a variable of a `forall`; an invariant cannot read `m[a][b]`, and `sum` is only of a
 mapping from `address` to `uint256`. Not in v0: revert data, events, other mappings
 and calls. So a custom error is like any other revert: `reverts_if` says when the call reverts, not
@@ -66,7 +66,7 @@ function quote(uint256 amountIn) returns (uint256 amountOut, bool capped) {
 ```
 
 The names are the specification's own: they need not be the contract's, which may have none, but they cannot be
-those of parameters, state variables or ghost variables. A single return value is `result`, and may have a name too.
+those of parameters, state variables, immutables or ghost variables. A single return value is `result`, and may have a name too.
 
 ### `receive` and `fallback`
 
@@ -93,8 +93,8 @@ not supported. Neither is a contract that has `receive` or `fallback` next to an
 ### Inherited variables and functions
 
 This is not in a release yet. A specification is about one contract, with what it inherits: it names the
-state variables of the base contracts as its own, and specifies each public function the contract has in the end,
-the version that overrides the others. If two state variables of the contract and its bases have the same name, which Solidity
+state variables and immutables of the base contracts as its own, and specifies each public function the contract has in the end,
+the version that overrides the others. If two state variables or immutables of the contract and its bases have the same name, which Solidity
 allows if one is `private`, a specification cannot use the name.
 
 ## Invariants and ghost variables
@@ -104,8 +104,8 @@ storage that every call must keep. `sum(m)` is the sum of a mapping's values ove
 on integers. `ghost uint256 x = n;` declares a ghost variable: a value that is not in the storage,
 `n` at deployment, that a function changes with `update x = e;` (read like `ensures`, with `x` its
 value before the call) and keeps when it has no `update`. A ghost variable is read only in
-invariants and updates, and an invariant reads only the state: the storage, the sums and the ghost
-variables, not `msg.sender`, `msg.value`, parameters, `result` or `old`. For example:
+invariants and updates, and an invariant reads only the state: the storage, the sums, the immutables,
+`address(this)` and the ghost variables, not `msg.sender`, `msg.value`, parameters, `result` or `old`. For example:
 
 ```
 spec Vault {
@@ -120,13 +120,37 @@ spec Vault {
 }
 ```
 
+## Immutables
+
+This is not in a release yet. An `immutable` is named like a state variable, whatever its visibility. A function's theorem holds for
+all values of the immutables, as it does for any storage, so what a function relies on is said in an
+invariant, which the deployment establishes with the values the constructor sets:
+
+```
+spec Sale {
+  invariant __self == address(this);
+  invariant price != 0;
+  invariant sold <= cap;
+  ...
+}
+```
+
+Without the first one, a function that starts with `require(address(this) == __self)` could revert for a
+reason its `reverts_if` does not give. A `private immutable __self = address(this)` like this one is how
+a contract finds out that a proxy runs its code with `delegatecall`. The theorem is about calls of the
+contract itself, not about a proxy that runs its code.
+
+An immutable never changes, so `old` makes no difference to it.
+
 ## What a specification means
 
 `Ratsol.Spec.translate` gives one Lean statement per function: for
-any storage, caller, `msg.value` and arguments of the declared types (well-encoded calldata), if
+any storage, values of the immutables, caller, `msg.value` and arguments of the declared types (well-encoded calldata), if
 `requires` holds, then the call reverts if `reverts_if` holds, and otherwise it ends normally (with a
 return value that fits the declared type, if there is one) and `ensures` holds of the storage before
-and after the call. For a contract with a mapping, each statement assumes `MappingSlotsInjective n`,
+and after the call. If the contract's code or its specification reads `address(this)`, the statement is
+also for any address of the contract (`Interface.ownAddress`); otherwise the address makes no difference,
+and it is `contractAddr`. For a contract with a mapping, each statement assumes `MappingSlotsInjective n`,
 with `n` the number of slots its variables use, and a function's statement assumes the same of the
 slots of the entries `m[a][b]` its clauses name (see [Assumption: keccak256](#assumption-keccak256)). With an invariant,
 each statement also quantifies over the ghost variables' values before the call, assumes the
@@ -202,7 +226,7 @@ spec Owner {
 
 No clause is inferred from the code, since the specification would then repeat the code's bugs. The comments are not clauses, so the skeleton checks as it is, but it says that no function ever reverts: a function that is not payable does not meet it.
 
-- A parameter that a specification cannot name as Solidity does (it has no name, or the name is a keyword of the specification language, has a `$` or is a state variable's) is called `arg0`, `arg1`, ... by its position.
+- A parameter that a specification cannot name as Solidity does (it has no name, or the name is a keyword of the specification language, has a `$` or is a state variable's or an immutable's) is called `arg0`, `arg1`, ... by its position.
 - Several return values get the names they have in Solidity, or `ret0`, `ret1`, ... by position for one that a specification cannot name.
 - A function that returns a value that is not a `uintN`, an `intN`, a `bytesN`, an `address` or a `bool` gets a comment with the types in place of `returns (...)`.
 - `receive` and `fallback` get their blocks after the functions.

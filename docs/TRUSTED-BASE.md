@@ -25,7 +25,7 @@ The theorems run the contract on [RatSOL-labs/EVMYulLean](https://github.com/Rat
 git diff upstream-047f630 ratsol-v0.6 -- EvmYul
 ```
 
-The changes port it to a newer Lean, fix bugs of the Yul interpreter, keep the data of a `revert`, let creation code read its own bytes, and define zero padding so that the kernel can compute it.
+The changes port it to a newer Lean, fix bugs of the Yul interpreter, keep the data of a `revert`, let creation code read its own bytes, keep the values of immutables, and define zero padding so that the kernel can compute it.
 
 What supports it, in the fork's `docs/` and in this repository:
 
@@ -54,7 +54,7 @@ The theorem is about two texts, `solc`'s `irOptimized` output and the specificat
 - the parser and its lowering to the semantics' syntax tree (`Ratsol/Yul/`). The tree is printed again and must give back the text (see [READING-SOLC.md](READING-SOLC.md#reading-solcs-yul));
 - the translation of a specification into statements (`Ratsol/Spec/`). Each mutant in `ratsol-examples` with a specification must fail it.
 
-The theorem also takes the contract's interface: its state variables and selectors. `ratsol-core` reads the declarations from `solc`'s AST, computes slots and selectors by Lean's own rules (`Ratsol/Layout/`, `Ratsol/Abi/`), and stops with `ERROR` if they differ from the ones `solc` reports. For the theorem about the deployment it also takes the bytecode and the types of the constructor's parameters from `solc`'s output; nothing compares those types with the Yul.
+The theorem also takes the contract's interface: its state variables, immutables and selectors, and whether its address matters. `ratsol-core` reads the declarations from `solc`'s AST, computes slots and selectors by Lean's own rules (`Ratsol/Layout/`, `Ratsol/Abi/`), and stops with `ERROR` if they differ from the ones `solc` reports. For the theorem about the deployment it also takes the bytecode and the types of the constructor's parameters from `solc`'s output; nothing compares those types with the Yul. An immutable has no place that `solc` reports, so its name, type and number are taken from the AST as they are. (Contracts with immutables, and `address(this)`, are supported on `main`, not in a release yet.)
 
 ## ratsol-core and ratsol-cli
 
