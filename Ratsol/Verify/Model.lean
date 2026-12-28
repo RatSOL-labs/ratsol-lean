@@ -124,7 +124,8 @@ def unmatchedCalldata (size selector : Nat) : ByteArray :=
     keccak256 gives (`innerSlot`); the other keys become witnesses, so that `forall` tries them. The
     ghost variables are as the model gives them, and each sum over a mapping before the call is made
     up with entries for other addresses (`fillSum`), as the query allows: it only bounds a sum from
-    below by the entries it reads. -/
+    below by the entries it reads. The contract is at the address the model gives, and at `contractAddr` if
+    the query has none; the words of its immutables are as given. -/
 def counterexample (q : VC.Smt.Query) (model : List (String × Int)) : Counterexample :=
   let val (c : String) : Nat := ((model.lookup c).getD 0).toNat
   let opt (c : Option String) : Nat := (c.map val).getD 0
@@ -142,7 +143,11 @@ def counterexample (q : VC.Smt.Query) (model : List (String × Int)) : Counterex
         | .entry p keys => (entry p (keys.map val), val w)
       witnesses := q.witnesses.map val ++ outerKeys
       ghosts := q.ghosts.map fun c => ((c.bind fun c => model.lookup c).getD 0)
-      calldata := unmatchedCalldata (opt q.calldataSize) (opt q.selector) }
+      calldata := unmatchedCalldata (opt q.calldataSize) (opt q.selector)
+      self := match q.self with
+        | some c => ⟨val c % AccountAddress.size, Nat.mod_lt _ (by decide)⟩
+        | none => Ratsol.Yul.contractAddr
+      immutables := q.immutables.map fun (n, c) => (n, val c) }
   q.sums.foldl (init := cx) fun cx (p, c) => fillSum cx p (val c)
 
 end Ratsol.Verify

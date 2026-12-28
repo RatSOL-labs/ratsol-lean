@@ -77,7 +77,7 @@ def named : FunSpec :=
   let byOwner := .apart 2 1 (.field true ⟨0, 0, 20⟩) .sender
   { f with slots := .and byOwner (.apart 2 1 .sender (.param 0)) }
 
-def checked : Checked := ⟨"C", some 2, [named], [], .tt⟩
+def checked : Checked := { contract := "C", slotsHyp := some 2, functions := [named], ghosts := [], invariant := .tt }
 
 -- a key read from storage becomes a witness, once, and the caller and the arguments do not; with it,
 -- the replay knows that the named entries are apart
@@ -89,6 +89,24 @@ def checked : Checked := ⟨"C", some 2, [named], [], .tt⟩
   named.slots.truth? slots cx.candidates cx.env == none &&
     named.slots.truth? slots cx'.candidates cx'.env == some true
 #guard (withNamedKeys checked f cx).witnesses == cx.witnesses
+
+/-- A contract whose address matters, with two immutables. -/
+def deployed : Interface where
+  contract := "C"
+  vars := []
+  selectors := []
+  unselected := []
+  immutables := [⟨"tag", .fixedBytes 4, 7⟩, ⟨"on", .bool, 9⟩]
+  ownAddress := true
+
+-- a model may choose bits a constructor cannot set: the replay gets the words of the values
+#guard
+  let word (id : Nat) := Ratsol.Yul.Lower.immutableWord id
+  let cx := withImmutables deployed.immutables
+    { cx with self := 3, immutables := [(word 7, 0x01020304 * 2 ^ 224 + 1), (word 9, 6)] }
+  let r := reportCounterexample f cx .notReverted (iface := deployed)
+  cx.immutables == [(word 7, 0x01020304 * 2 ^ 224), (word 9, 1)] && r.self == some 3 &&
+    r.immutables == [("tag", .fixedBytes 4, 0x01020304), ("on", .bool, 1)]
 
 /-- An UNKNOWN result with two open functions. -/
 def unknown : Result :=

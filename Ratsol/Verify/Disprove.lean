@@ -66,12 +66,28 @@ def brokenHalf (f : FunSpec) (inv : Bool := false) : Replay.Violation → String
   | .notReverted => VC.Half.describe f inv .reverts
   | _ => VC.Half.describe f inv .succeeds
 
+/-- The value of the immutable `m` in the call `cx`: the bits of its word that hold a value of its
+    type. -/
+def immutableValue (cx : Replay.Counterexample) (m : Ratsol.Layout.Immutable) : Nat :=
+  let word := ((cx.immutables.lookup (Ratsol.Yul.Lower.immutableWord m.id)).getD 0) % 2 ^ 256
+  match m.type with
+  | .bool => if word = 0 then 0 else 1
+  | t => t.decode word % t.bound
+
+/-- `cx` with a word for each of the contract's `immutables` that a constructor can set: the word of
+    its value, without the other bits a model may choose. -/
+def withImmutables (immutables : List Ratsol.Layout.Immutable) (cx : Replay.Counterexample) :
+    Replay.Counterexample :=
+  { cx with immutables := immutables.map fun m =>
+      (Ratsol.Yul.Lower.immutableWord m.id, m.type.encode (immutableValue cx m)) }
+
 /-- The counterexample the result reports for the call `cx` to `f`, which breaks its statement in
     the way `v`. Its witnesses are the values a `forall` was tried on (`Counterexample.candidates`)
-    that it does not show otherwise, as the caller, an argument or a key in its storage. -/
+    that it does not show otherwise, as the caller, an argument or a key in its storage. `iface` says
+    whether the contract's address is a part of the call, and names its immutables. -/
 def reportCounterexample (f : FunSpec) (cx : Replay.Counterexample) (v : Replay.Violation)
-    (inv : Bool := false) (ghosts : List String := []) :
-    Counterexample :=
+    (inv : Bool := false) (ghosts : List String := [])
+    (iface : Interface := { contract := "", vars := [], selectors := [], unselected := [] }) : Counterexample :=
   let storage := storageWords cx
   let shown := cx.caller.val :: cx.args ++ storage.filterMap (·.key)
   { requirement := brokenHalf f inv v, violation := describeViolation f v, caller := cx.caller.val,
@@ -84,7 +100,9 @@ def reportCounterexample (f : FunSpec) (cx : Replay.Counterexample) (v : Replay.
     calldata := match f.entry with
       | .selector _ => none
       | .receive => some "0x"
-      | .fallback _ _ => some ("0x" ++ Sha256.hex cx.calldata) }
+      | .fallback _ _ => some ("0x" ++ Sha256.hex cx.calldata),
+    self := if iface.ownAddress then some cx.self.val else none,
+    immutables := iface.immutables.map fun m => (m.name, m.type, immutableValue cx m) }
 
 /-- The values of the model the solver gives for `script`, written to `file` first: `none` if it
     gives none, or values that do not parse (the query is then skipped like one without a model).
@@ -110,7 +128,7 @@ def withNamedKeys (c : Checked) (f : FunSpec) (cx : Replay.Counterexample) : Rep
 /-- A counterexample to `f` from the queries of its open halves, the first the replay confirms,
     if any. The queries are written into `workDir`, as `<prefix>-<n>.smt2`. -/
 def searchFunction (s : Solver) (workDir : System.FilePath) (filePrefix : String)
-    (code : EvmYul.Yul.Ast.YulContract) (c : Checked) (f : FunSpec) (report : Json) :
+    (code : EvmYul.Yul.Ast.YulContract) (iface : Interface) (c : Checked) (f : FunSpec) (report : Json) :
     IO (Except String (Option Counterexample)) := do
   let mut n := 0
   for q in openQueries report do
@@ -119,9 +137,9 @@ def searchFunction (s : Solver) (workDir : System.FilePath) (filePrefix : String
     | .error e => return .error e
     | .ok none => pure ()
     | .ok (some model) =>
-      let cx := withNamedKeys c f (counterexample q model)
+      let cx := withNamedKeys c f (withImmutables iface.immutables (counterexample q model))
       if let .violated v := Replay.replay code c f cx then
-        return .ok (some (reportCounterexample f cx v c.hasInvariant (c.ghosts.map (·.1))))
+        return .ok (some (reportCounterexample f cx v c.hasInvariant (c.ghosts.map (·.1)) iface))
   return .ok none
 
 /-- `r` with the counterexamples `found` for its functions, of `n`, by signature: `DISPROVED` if
@@ -163,7 +181,7 @@ def disprove (s : Solver) (workDir : System.FilePath) (p : Prepared) (reports : 
     index := index + 1
     let some sig := (report.getObjValAs? String "signature").toOption | continue
     let some f := checked.functions.find? (·.signature == sig) | continue
-    match ← searchFunction s workDir s!"query-{index}" code checked f report with
+    match ← searchFunction s workDir s!"query-{index}" code p.iface checked f report with
     | .error e =>
       stopped := some s!"the search for a counterexample stopped: {e}"
       break
