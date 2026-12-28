@@ -33,9 +33,9 @@ integers. For each, `vc_omega` adds that the two are equal, with the exponent as
 (`powerFacts`), that a power of a positive number is positive, which powers of two fit in a word,
 and how `b ^ (k - n)` relates to `b ^ k`.
 
-A fact that multiplies a remainder by a literal, such as an invariant `b == a * 2` over two fields of
-one slot, is given to `omega` with a variable for the remainder (`omegaWithFields`): as written, it can
-make `omega` run without end.
+For each remainder by a literal, such as a field read from a word, `omega` is first given the word as
+the sum of its parts (`omegaWithFields`): without it, a fact that makes one field a multiple of another
+one of the word, such as an invariant `b == a * 2`, can make `omega` run without end.
 -/
 
 namespace Ratsol.VC
@@ -381,85 +381,83 @@ def omegaWithSigns (g : MVarId) (facts : List Expr) : MetaM Unit := g.withContex
       mkLambdaFVars (xs ++ hs) (← instantiateMVars m)
   g.assign (mkAppN pf (signs ++ facts.map (·.1)))
 
-/-- Is `e` a remainder by a literal, such as a field read from a word, on `Nat` or `Int`? -/
-def isRemainder (e : Expr) : Bool :=
-  match e.getAppFnArgs with
-  | (``HMod.hMod, #[.const t _, _, _, _, a, m]) =>
-    (t == ``Nat || t == ``Int) && a.hasFVar && !m.hasFVar && !m.hasMVar
-  | _ => false
+/-- The dividend, the divisor and the value of the divisor, if `e` is a remainder by a positive literal,
+    such as a field read from a word, on `Nat` or `Int`. Not for a sum, a difference or a product, such as
+    a word put together from fields: `readMod` (`Ratsol.VC.Fields`) reads a field from one, and to take it
+    apart here again can make `omega` run without end. -/
+def remainder? (e : Expr) : Option (Expr × Expr × Nat) := do
+  let (``HMod.hMod, #[.const t _, _, _, _, a, m]) := e.getAppFnArgs | none
+  guard ((t == ``Nat || t == ``Int) && a.hasFVar)
+  guard !([``HAdd.hAdd, ``HSub.hSub, ``HMul.hMul].any a.isAppOf)
+  let v ← Lean.Elab.Tactic.Omega.groundInt? m
+  guard (v > 0)
+  return (a, m, v.toNat)
 
-/-- What `nameRemainders` has found. -/
-structure Remainders where
-  /-- The remainders, each once. -/
-  terms : Array Expr := #[]
-  /-- Those in the equation or inequality at hand. -/
-  here : Array Expr := #[]
-  /-- Does an equation or inequality multiply a remainder by a literal, or have one twice? -/
-  scaled : Bool := false
+theorem nat_eq_div_add {a m r : Nat} (h : r = a % m) : a = m * (a / m) + r := by
+  rw [h, Nat.div_add_mod]
 
-/-- Replaces the remainders that `omega` reads as terms of the equations and inequalities in the
-    proposition `e` by the variables `xs`, in the order of `Remainders.terms`; without a variable, a
-    remainder stays. A remainder inside an atom, such as a product of two variables, stays too: the atom
-    would no longer be the one of the other facts. `scaled`: is `e` multiplied by a literal? -/
-partial def nameRemainders (xs : Array Expr) (e : Expr) (scaled : Bool := false) :
-    StateM Remainders Expr := do
-  let last (n : Nat) (scaled : Bool) : StateM Remainders Expr := do
-    let args := e.getAppArgs
-    let mut out := args
-    for i in [args.size - n:args.size] do
-      out := out.set! i (← nameRemainders xs args[i]! scaled)
-    return mkAppN e.getAppFn out
-  if isRemainder e then
-    modify fun s => { s with
-      terms := if s.terms.contains e then s.terms else s.terms.push e
-      here := s.here.push e
-      scaled := s.scaled || scaled || s.here.contains e }
-    return ((← get).terms.idxOf? e).bind (xs[·]?) |>.getD e
-  match e.getAppFnArgs with
-  | (``And, #[_, _]) | (``Or, #[_, _]) | (``Iff, #[_, _]) => last 2 false
-  | (``Not, #[_]) => last 1 false
-  | (``Eq, #[_, _, _]) | (``Ne, #[_, _, _]) | (``LE.le, #[_, _, _, _]) | (``LT.lt, #[_, _, _, _])
-  | (``GE.ge, #[_, _, _, _]) | (``GT.gt, #[_, _, _, _]) =>
-    modify fun s => { s with here := #[] }
-    last 2 false
-  | (``HAdd.hAdd, #[_, _, _, _, _, _]) | (``HSub.hSub, #[_, _, _, _, _, _]) => last 2 scaled
-  | (``Neg.neg, #[_, _, _]) | (``Nat.cast, #[_, _, _]) => last 1 scaled
-  | (``HMul.hMul, #[_, _, _, _, a, b]) =>
-    if a.hasFVar && b.hasFVar then return e else last 2 true
-  | _ => return e
+theorem int_eq_div_add {a m r : Int} (h : r = a % m) : a = m * (a / m) + r := by
+  rw [h, Int.mul_ediv_add_emod]
 
-/-- `omegaWithSigns`, with a variable for each remainder in the facts that multiply one by a literal.
+theorem nat_div_div {a b c n : Nat} (h : b * c = n) : a / b / c = a / n := by
+  rw [Nat.div_div_eq_div_mul, h]
+
+theorem int_div_div {a b c n : Int} (hb : 0 ≤ b) (h : b * c = n) : a / b / c = a / n := by
+  rw [Int.ediv_ediv_of_nonneg hb, h]
+
+/-- For a dividend `a / b` with a positive literal `b`, and a divisor `c` with the value `v`: that
+    `a / b / c` is the quotient of `a` by the literal `b * c`. -/
+def quotientFact? (dividend c : Expr) (v : Nat) : MetaM (Option Expr) := do
+  let (``HDiv.hDiv, #[.const t _, _, _, _, a, b]) := dividend.getAppFnArgs | return none
+  let some w := Lean.Elab.Tactic.Omega.groundInt? b | return none
+  unless w > 0 do return none
+  let isNat := t == ``Nat
+  let n := if isNat then mkNatLit (w.toNat * v) else mkIntLit (w * v)
+  let h ← mkDecideProof (← mkEq (← mkAppM ``HMul.hMul #[b, c]) n)
+  if isNat then return some (← mkAppOptM ``nat_div_div #[a, b, c, n, h])
+  let hb ← mkDecideProof (← mkAppM ``LE.le #[mkIntLit 0, b])
+  return some (← mkAppOptM ``int_div_div #[a, b, c, n, hb, h])
+
+/-- `omegaWithSigns`, with a variable for each remainder by a literal in the facts.
 
 `omega` reads `s % m` as `s - m * (s / m)`. For two fields of one word, the equation
 `s / m = s % m * 2` is then `(2 * m + 1) * (s / m) = 2 * s`: no variable has the coefficient 1, and
-the steps `omega` takes to get one do not end when `m` is large. With `x = s % m`, both
-`s / m = x * 2` and `x = s - m * (s / m)` have such a variable. `omega` solves the equations in the
-order of the facts, so the ones with `x` come first and what `x` stands for last; the other way
-around, it would put `s - m * (s / m)` back in place of `x`. -/
+the steps `omega` takes to get one do not end when `m` is large. So the first facts are
+`s = m * (s / m) + r` and `r = s % m`, with a variable `r`. `omega` solves an equation for its first
+variable with the coefficient 1, here `s`, and what is left in every other fact are the fields.
+
+With two remainders of one word, the second equation has no `s` left and is solved for the remainder of
+the first one. That should not be a field that another one is a multiple of, so the larger divisors
+come first: `s % 2 ^ 128` is then given by the two fields of 64 bits in it. For a field in the middle of
+a word, such as `s / 2 ^ 64 % 2 ^ 64`, a fact says that what is above it is `s / 2 ^ 128`
+(`quotientFact?`). `omega` finds that by the bounds of the parts, but not when an equation has made one
+of them a multiple of another. -/
 def omegaWithFields (g : MVarId) (facts : List Expr) : MetaM Unit := g.withContext do
-  let mut named := #[]
-  let mut others := #[]
-  let mut found : Array Expr := #[]
+  let acc ← IO.mkRef (#[] : Array (Expr × Expr × Expr × Nat))
   for h in facts do
     let ty ← instantiateMVars (← inferType h)
-    let (_, s) := (nameRemainders #[] ty).run { terms := found }
-    if s.scaled && (← isProp ty) then
-      named := named.push (h, ty)
-      found := s.terms
-    else others := others.push h
-  if named.isEmpty then
+    if ← isProp ty then
+      ty.forEach' fun e => do
+        if e.hasLooseBVars then return true
+        if let some r := remainder? e then
+          acc.modify fun rs => if rs.any (·.1 == e) then rs else rs.push (e, r)
+        return true
+  let rems := (← acc.get).insertionSort fun (_, _, _, v) (_, _, _, w) => v > w
+  if rems.isEmpty then
     omegaWithSigns g facts
     return
-  let vars ← found.mapIdxM fun i t => return (Name.mkSimple s!"r{i}", ← inferType t)
+  let vars ← rems.mapIdxM fun i (e, _) => return (Name.mkSimple s!"r{i}", ← inferType e)
   let pf ← withLocalDeclsDND vars fun xs => do
-    let hyps := named.mapIdx fun i (_, ty) =>
-      (Name.mkSimple s!"h{i}", ((nameRemainders xs ty).run { terms := found }).1)
-    let eqs ← xs.mapIdxM fun i x => return (Name.mkSimple s!"e{i}", ← mkEq x found[i]!)
-    withLocalDeclsDND (hyps ++ eqs) fun hs => do
+    let eqs ← xs.mapIdxM fun i x => return (Name.mkSimple s!"e{i}", ← mkEq x rems[i]!.1)
+    withLocalDeclsDND eqs fun hs => do
+      let defs ← hs.mapIdxM fun i h => do
+        let isNat := (← inferType xs[i]!).isConstOf ``Nat
+        mkAppM (if isNat then ``nat_eq_div_add else ``int_eq_div_add) #[h]
+      let quotients ← rems.filterMapM fun (_, a, c, v) => quotientFact? a c v
       let m ← mkFreshExprMVar (mkConst ``False)
-      omegaWithSigns m.mvarId! ((hs.extract 0 hyps.size ++ others ++ hs.extract hyps.size).toList)
+      omegaWithSigns m.mvarId! (defs.toList ++ quotients.toList ++ hs.toList ++ facts)
       mkLambdaFVars (xs ++ hs) (← instantiateMVars m)
-  g.assign (mkAppN pf (found ++ named.map (·.1) ++ (← found.mapM (mkEqRefl ·))))
+  g.assign (mkAppN pf (rems.map (·.1) ++ (← rems.mapM (mkEqRefl ·.1))))
 
 /-- Closes `g` by `omega` with the local hypotheses and `facts`, or throws. -/
 def omegaWith (g : MVarId) (facts : List Expr) : MetaM Unit := do
