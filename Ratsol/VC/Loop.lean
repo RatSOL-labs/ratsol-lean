@@ -293,33 +293,63 @@ partial def conjEqs (p : Expr) : List (Expr × Expr) :=
 /-- Is one of the equations there in the other direction too? -/
 def bothWays (eqs : List (Expr × Expr)) : Bool := eqs.any fun (l, r) => eqs.contains (r, l)
 
+/-- How `runVcSimp` rewrites with a hypothesis `h`. -/
+inductive HypUse where
+  /-- As `simp` uses it: an equation from left to right. -/
+  | asIs
+  /-- As `eq_true h`, which rewrites only the proposition itself, to `True`. -/
+  | itself
+  /-- As `h.symm`: an equation from right to left. -/
+  | reversed
+  deriving BEq, Repr
+
+/-- Is `e` a number written out, or the word of one? -/
+def isLiteral (e : Expr) : Bool :=
+  let e := if e.isAppOfArity ``EvmYul.UInt256.ofNat 1 then e.appArg! else e
+  e.isRawNatLit || e.nat?.isSome || e.int?.isSome
+
+/-- How to rewrite with the proof `h` of `p`: `h` itself, or the parts of a conjunction, each with its
+    use.
+
+    An equation whose right side contains its left side would loop as a rewrite from left to right; it
+    rewrites only itself, as when a branch condition such as `x = x % 2 ^ 160` was decided. So does an
+    implication, such as the condition of a checked signed sum: `simp` would use it to rewrite its
+    conclusion, not itself, and the branch it decides would stay undecided. So does a conjunction with
+    an equation in both directions, such as `a = b ∧ b = a`, which says that the entries `m[a][b]` and
+    `m[b][a]` are the same: its parts would rewrite each other for ever.
+
+    An equation with a literal on the left only, such as the `0 = w % 256` of a `switch` on a stored
+    `bool`, is used from right to left: from left to right it would replace every `0` of the goal, slot
+    numbers included, by `w % 256`. -/
+partial def hypUses (h : Term) (p : Expr) : MetaM (Array (Term × HypUse)) := do
+  if let some (_, l, r) := p.eq? then
+    if isLiteral l && !isLiteral r then return #[(h, .reversed)]
+    return #[(h, if (r.find? (· == l)).isSome then .itself else .asIs)]
+  if p.isArrow || bothWays (conjEqs p) then return #[(h, .itself)]
+  let some (p, q) := p.and? | return #[(h, .asIs)]
+  return (← hypUses (← `(And.left $h)) p) ++ (← hypUses (← `(And.right $h)) q)
+
 /-- The propositions of the local context to rewrite with, by name (a hypothesis shadowed by a later
-    one of the same name is not used). An equation whose right side contains its left side would
-    loop as a rewrite from left to right; it is marked (`true`) and used as `eq_true h` instead, which
-    rewrites the equation itself to `True`, as when a branch condition such as `x = x % 2 ^ 160` was
-    decided. So is an implication, such as the condition of a checked signed sum: `simp` would use it to
-    rewrite its conclusion, not itself, and the branch it decides would stay undecided. So is a
-    conjunction with an equation in both directions, such as `a = b ∧ b = a`, which says that the entries
-    `m[a][b]` and `m[b][a]` are the same: its parts would rewrite each other for ever. -/
-def simpHyps : MetaM (Array (Expr × Bool)) := do
+    one of the same name is not used), and how (`hypUses`). -/
+def simpHyps : MetaM (Array (Term × HypUse)) := do
   let mut out := #[]
-  for d in ← getLCtx do
+  let lctx ← getLCtx
+  for d in lctx do
     if d.isImplementationDetail then continue
+    if (lctx.findFromUserName? d.userName).map (·.fvarId) != some d.fvarId then continue
     unless ← isProp d.type do continue
-    let ty ← instantiateMVars d.type
-    let loops := match ty.eq? with
-      | some (_, l, r) => (r.find? (· == l)).isSome
-      | none => ty.isArrow || bothWays (conjEqs ty)
-    out := out.push (d.toExpr, loops)
+    out := out ++ (← hypUses (mkIdent d.userName) (← instantiateMVars d.type))
   return out
 
 /-- `vc_simp` with the propositions of the local context and the rewrites of the collision freedom
     hypotheses (`mappingArgs`). -/
 def runVcSimp : TacticM Unit := withMainContext do
   let mut args : Array Syntax := #[]
-  for (h, loops) in ← simpHyps do
-    let h := mkIdent (← h.fvarId!.getUserName)
-    let t ← if loops then `(eq_true $h) else pure h
+  for (h, use) in ← simpHyps do
+    let t : Term ← match use with
+      | .asIs => pure h
+      | .itself => `(eq_true $h)
+      | .reversed => `(Eq.symm $h)
     args := args.push (← `(Lean.Parser.Tactic.simpLemma| $t:term)).raw
   args := args ++ (← mappingArgs).map (·.raw)
   let sep : Syntax.TSepArray [``Lean.Parser.Tactic.simpStar, ``Lean.Parser.Tactic.simpErase,

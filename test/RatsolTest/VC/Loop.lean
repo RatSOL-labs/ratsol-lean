@@ -291,8 +291,34 @@ set_option linter.unusedTactic false in
 open Lean Elab Tactic in
 example (a b c : Nat) (_h : a = b ∧ b = a) (_h' : a = b ∧ b = c) : True := by
   run_tac withMainContext do
-    let loops := (← Ratsol.VC.simpHyps).map (·.2)
-    unless loops == #[true, false] do throwError "{loops}"
+    let uses := (← Ratsol.VC.simpHyps).map (·.2)
+    unless uses == #[.itself, .asIs, .asIs] do throwError "{repr uses}"
   trivial
+
+-- an equation with a literal on the left only is used from right to left, on numbers, words and
+-- integers, and one between two literals or with the literal on the right as it is
+set_option linter.unusedTactic false in
+open Lean Elab Tactic in
+example (c : Nat) (i : Int) (w : EvmYul.UInt256) (_h₁ : 0 = c % 256) (_h₂ : .ofNat 0 = w)
+    (_h₃ : -1 = i) (_h₄ : c % 256 = 0) (_h₅ : 0 = 1) : True := by
+  run_tac withMainContext do
+    let uses := (← Ratsol.VC.simpHyps).map (·.2)
+    unless uses == #[.reversed, .reversed, .reversed, .asIs, .asIs] do throwError "{repr uses}"
+  trivial
+
+-- such an equation replaces the term, not the literals of the goal
+example (c : Nat) (P : Nat → Nat → Prop) (_h : 0 = c % 256) (_h0 : P 0 0) : P 0 (c % 256) := by
+  run_tac Ratsol.VC.runVcSimp
+
+-- so does each part of a conjunction
+example (a b : Nat) (P : Nat → Prop) (_h : 0 = a % 256 ∧ b % 256 = 1 ∧ 0 = b % 7) (_h0 : P 0) :
+    P 0 ∧ P (a % 256) ∧ P (b % 7) := by
+  run_tac Ratsol.VC.runVcSimp
+
+-- a hypothesis shadowed by a later one of the same name is not used
+set_option linter.unusedVariables false in
+example (c : Nat) (P : Nat → Prop) (h : 0 = c) (_h0 : P 5) : c < 7 → P 5 := by
+  intro h
+  run_tac Ratsol.VC.runVcSimp
 
 end RatsolTest.VC
