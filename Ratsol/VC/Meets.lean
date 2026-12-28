@@ -119,7 +119,8 @@ syntax "unfold_statement" : tactic
 macro_rules | `(tactic| unfold_statement) => `(tactic|
   simp only [Ratsol.Spec.Checked.statement, Ratsol.Spec.FunSpec.statement, Ratsol.Spec.forallArgs,
     Ratsol.Spec.forallGhosts, Ratsol.Spec.andAlso, Ratsol.Spec.assuming, Ratsol.Spec.Formula.holds,
-    Ratsol.Spec.Term.eval, Ratsol.Spec.Env.storage, Ratsol.Spec.Succeeds, Ratsol.Abi.SolType.bound,
+    Ratsol.Spec.Term.eval, Ratsol.Spec.Env.storage, Ratsol.Spec.Succeeds, Ratsol.Spec.existsResults,
+    Ratsol.Spec.wordBytes, Ratsol.Abi.SolType.bound,
     Ratsol.Abi.encodeArgs_nil, Ratsol.Abi.encodeArgs_cons, Ratsol.Abi.SolType.encode,
     Ratsol.Abi.signExtend_word, Nat.reduceSub, Nat.reduceMul, Nat.pow_zero, Nat.one_mul, List.map,
     List.length_nil, List.length_cons, Nat.zero_add, Nat.reduceAdd, List.getD_cons_zero,
@@ -279,7 +280,7 @@ def proveHalf (g : MVarId) (h : Name) : TacticM (List MVarId) := do
 inductive Half where
   /-- `reverts_if → the call reverts`. -/
   | reverts
-  /-- `¬reverts_if → the call ends normally, returns a value if it should, and ensures holds`. -/
+  /-- `¬reverts_if → the call ends normally, returns its values if it has any, and ensures holds`. -/
   | succeeds
 
 set_option hygiene false in
@@ -384,14 +385,20 @@ def tidyGoal (g : MVarId) : TacticM MVarId := do
     s.restore
     return g
 
+/-- The values a function with the return types `ts` returns, in words: `a value of type bool`. -/
+def describeReturns : List Ratsol.Abi.SolType → String
+  | [] => "nothing"
+  | [t] => s!"a value of type {t.name}"
+  | ts => s!"values of the types {", ".intercalate (ts.map (·.name))}"
+
 /-- What a half of the statement of `f` asks of the call, for the report, in a specification with
     an invariant if `inv`. -/
 def Half.describe (f : FunSpec) (inv : Bool := false) : Half → String
   | .reverts => "when reverts_if holds, the call must revert"
   | .succeeds =>
     let ret := match f.returns with
-      | some t => s!", return a value of type {t.name}"
-      | none => ""
+      | [] => ""
+      | ts => s!", return {describeReturns ts}"
     let post := if inv then "ensures and the invariant must hold" else "ensures must hold"
     s!"when reverts_if does not hold, the call must end normally{ret} and {post}"
 

@@ -46,11 +46,11 @@ example (env : Env) : (Formula.all 5 (.lt (.bound 0) (.param 1))).holds env
     ↔ ∀ x : Nat, x < 5 → (x : Int) < env.args.getD 1 0 := Iff.rfl
 
 -- A `bool` is true when it is not zero.
-example (env : Env) : (Formula.isTrue .result).holds env ↔ (env.result : Int) ≠ 0 := Iff.rfl
+example (env : Env) : (Formula.isTrue (.result 0)).holds env ↔ (env.results.getD 0 0 : Int) ≠ 0 := Iff.rfl
 
 -- An `intN` is the integer its bits stand for in two's complement.
-example (env : Env) : (Term.signed 24 .result).eval env
-    = Ratsol.Math.signedValue 24 (env.result : Int).toNat := rfl
+example (env : Env) : (Term.signed 24 (.result 0)).eval env
+    = Ratsol.Math.signedValue 24 (env.results.getD 0 0 : Int).toNat := rfl
 example : [0, 2 ^ 23 - 1, 2 ^ 23, 2 ^ 24 - 1].map (Ratsol.Math.signedValue 24)
     = [0, 8388607, -8388608, -1] := by decide
 

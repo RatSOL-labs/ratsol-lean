@@ -11,9 +11,9 @@ variables in declaration order, and the selector of each function by signature) 
 clauses their meaning, as `Formula`s (`Ratsol.Spec.Term`), or fails with the line and column of the
 clause at fault.
 
-Names. A name is, in this order of lookup, a `forall` variable, a parameter or a state variable. A
-name may be declared once: a parameter or a `forall` variable cannot reuse the name of a state
-variable, a parameter or an enclosing `forall` variable. A state variable is placed by
+Names. A name is, in this order of lookup, a `forall` variable, a parameter, a return value or a state
+variable. A name may be declared once: a parameter, a return value or a `forall` variable cannot reuse
+the name of a state variable, a parameter, a return value or an enclosing `forall` variable. A state variable is placed by
 `Ratsol.Layout.layout`, the rule `lake exe crossCheck` compares with `solc`'s `storageLayout`.
 
 Types. Every expression is a number (`uintN` and `intN` values, `msg.value`, literals, arithmetic), an
@@ -31,8 +31,8 @@ connectives):
 - `type(T).max` and `type(T).min` need `T = uintN` or `T = intN`; `forall (T x) e` ranges over the values of `T`;
 - every clause is a proposition.
 
-Where. `old(e)` and `result` are only allowed in `ensures` and `update`, `result` only for a
-function that returns a value, and `old` cannot be nested. Outside `old`, a state variable in
+Where. `old(e)`, `result` and the names of return values are only allowed in `ensures` and `update`,
+`result` only for a function that returns one value, and `old` cannot be nested. Outside `old`, a state variable in
 `ensures` and `update` is read after the call; in `requires` and `reverts_if` there is only the
 state before it. `m[a][b]` is not allowed in an invariant, and with a `forall` variable as a key it is
 only allowed in `ensures`.
@@ -86,7 +86,7 @@ structure Interface where
 structure FunSpec where
   name : String
   params : List Param
-  returns : Option SolType
+  returns : List SolType
   selector : Nat
   requires : Formula
   revertsIf : Formula
@@ -159,8 +159,8 @@ structure Scope where
   params : List Param
   /-- The enclosing `forall` variables, innermost first. -/
   bound : List Param
-  /-- The type of `result`, if it may be used here. -/
-  result : Option SolType
+  /-- The return values of the function, which may be used where `ensures` is true. -/
+  returns : List Param
   /-- Whether this is an `ensures` or `update` clause, about the state after the call. -/
   ensures : Bool
   /-- Whether this is inside `old(...)`. -/
@@ -198,8 +198,8 @@ def stateVar (old : Bool) (p : Placed) : Except String Typed :=
 
 /-- Whether `x` is already declared where `s` is. -/
 def Scope.declares (s : Scope) (x : String) : Bool :=
-  (lookup x s.bound).isSome || (lookup x s.params).isSome || (findPlaced? s.vars x).isSome ||
-    s.ghosts.contains x
+  (lookup x s.bound).isSome || (lookup x s.params).isSome || (lookup x s.returns).isSome ||
+    (findPlaced? s.vars x).isSome || s.ghosts.contains x
 
 /-- The state variable `x`, if there is one. A contract and its base contracts may each have a private
     variable of the same name, and the name alone does not say which one is meant. -/
@@ -212,7 +212,8 @@ def Scope.variable (s : Scope) (x : String) : Except String (Option Placed) :=
 
 /-- The mapping state variable `x`, for `m[k]` and `sum(m)`. -/
 def Scope.mapping (s : Scope) (x : String) : Except String Placed :=
-  if (lookup x s.bound).isSome || (lookup x s.params).isSome || s.ghosts.contains x then
+  if (lookup x s.bound).isSome || (lookup x s.params).isSome || (lookup x s.returns).isSome ||
+      s.ghosts.contains x then
     .error s!"'{x}' is not a mapping"
   else do match ← s.variable x with
     | some p =>
@@ -226,7 +227,8 @@ def Scope.mapping (s : Scope) (x : String) : Except String Placed :=
 
 /-- The mapping state variable `x`, for `m[a][b]`. -/
 def Scope.nestedMapping (s : Scope) (x : String) : Except String Placed :=
-  if (lookup x s.bound).isSome || (lookup x s.params).isSome || s.ghosts.contains x then
+  if (lookup x s.bound).isSome || (lookup x s.params).isSome || (lookup x s.returns).isSome ||
+      s.ghosts.contains x then
     .error s!"'{x}' is not a mapping"
   else do match ← s.variable x with
     | some p =>
@@ -270,26 +272,31 @@ def resolve (s : Scope) : Expr → Except String Typed
     if s.invariant then .error "msg.value is not part of the state: an invariant cannot read it"
     else .ok (.num .value)
   | .result =>
-    match s.result with
-    | some t => .ok (typed t .result)
-    | none =>
-      if s.ensures then .error "result needs a function that returns a value"
-      else .error "result is only allowed in ensures and update"
+    if !s.ensures then .error "result is only allowed in ensures and update"
+    else match s.returns with
+    | [r] => .ok (typed r.type (.result 0))
+    | [] => .error "result needs a function that returns a value"
+    | _ => .error "result needs a function that returns one value: give each a name in returns (...)"
   | .name x =>
     match lookup x s.bound with
     | some (i, t) => .ok (typed t (.bound i))
     | none =>
       match lookup x s.params with
       | some (i, t) => .ok (typed t (.param i))
-      | none => do
-        match ← s.variable x with
-        | some p => stateVar s.old p
-        | none =>
-          match indexOf? x s.ghosts with
-          | some i =>
-            if s.readGhosts then .ok (.num (.ghost i))
-            else .error s!"the ghost variable '{x}' can only be read in an invariant or an update"
-          | none => .error s!"unknown name '{x}'"
+      | none =>
+        match lookup x s.returns with
+        | some (i, t) =>
+          if s.ensures then .ok (typed t (.result i))
+          else .error s!"the return value '{x}' is only allowed in ensures and update"
+        | none => do
+          match ← s.variable x with
+          | some p => stateVar s.old p
+          | none =>
+            match indexOf? x s.ghosts with
+            | some i =>
+              if s.readGhosts then .ok (.num (.ghost i))
+              else .error s!"the ghost variable '{x}' can only be read in an invariant or an update"
+            | none => .error s!"unknown name '{x}'"
   | .index (.index (.name x) a) b => do
     let p ← s.nestedMapping x
     let outer ← s.nestedKey x (← resolve s a)
@@ -406,7 +413,7 @@ def clauseScope (vars : List Placed) (ghosts : List String) (entries : List Nest
   let readGhosts := match k with
     | .update _ => true
     | _ => false
-  ⟨vars, f.params, [], if after then f.returns else none, after, false, ghosts, readGhosts, false,
+  ⟨vars, f.params, [], f.returns, after, false, ghosts, readGhosts, false,
     slotCount vars, entries⟩
 
 /-- The meaning of one clause of `f`, a proposition. -/
@@ -451,6 +458,14 @@ def function (i : Interface) (vars : List Placed) (ghosts : List String) (f : Fu
     throw ⟨f.pos, s!"the parameter '{x}' has the name of a state variable"⟩
   if let some x := names.find? ghosts.contains then
     throw ⟨f.pos, s!"the parameter '{x}' has the name of a ghost variable"⟩
+  let returned := (f.returns.map (·.name)).filter (· != "")
+  if let some x := duplicate? returned then throw ⟨f.pos, s!"the return value '{x}' is declared twice"⟩
+  if let some x := returned.find? names.contains then
+    throw ⟨f.pos, s!"the return value '{x}' has the name of a parameter"⟩
+  if let some x := returned.find? (fun x => (findPlaced? vars x).isSome) then
+    throw ⟨f.pos, s!"the return value '{x}' has the name of a state variable"⟩
+  if let some x := returned.find? ghosts.contains then
+    throw ⟨f.pos, s!"the return value '{x}' has the name of a ghost variable"⟩
   let sig := signature f.name (f.params.map (·.type))
   let some sel := i.selectors.lookup sig | throw ⟨f.pos, s!"the contract has no function {sig}"⟩
   let resolved (entries : List NestedEntry) : Except Error FunSpec := do
@@ -458,7 +473,7 @@ def function (i : Interface) (vars : List Placed) (ghosts : List String) (f : Fu
     let revertsIf ← clausesOf vars ghosts entries f .revertsIf
     let ensures ← clausesOf vars ghosts entries f .ensures
     let ups ← updates vars ghosts entries f
-    return ⟨f.name, f.params, f.returns, sel, conj requires, disj revertsIf, conj ensures, ups,
+    return ⟨f.name, f.params, f.returns.map (·.type), sel, conj requires, disj revertsIf, conj ensures, ups,
       conj (slotFacts (slotCount vars) [] entries)⟩
   -- a `forall` assumes that its entries `m[a][b]` do not collide with those of the whole function, so
   -- the clauses are read once to find these
@@ -483,7 +498,7 @@ def ghostDecls (vars : List Placed) (gs : List Ghost) : Except Error (List (Stri
 
 /-- The meaning of an invariant: a proposition about one state. -/
 def invariant (vars : List Placed) (ghosts : List String) (c : Clause) : Except Error Formula :=
-  match resolve ⟨vars, [], [], none, false, false, ghosts, true, true, slotCount vars, []⟩ c.expr with
+  match resolve ⟨vars, [], [], [], false, false, ghosts, true, true, slotCount vars, []⟩ c.expr with
   | .ok (.prop p) => .ok p
   | .ok r => .error ⟨c.pos, s!"an invariant must be a proposition, not {r.describe}"⟩
   | .error msg => .error ⟨c.pos, msg⟩

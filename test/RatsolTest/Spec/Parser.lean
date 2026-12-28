@@ -27,24 +27,30 @@ def n (x : String) : Expr := .name x
 -- A whole file: functions, parameters, `returns`, clauses in the order written, and positions.
 example : parse "spec Vault {\n function withdraw(uint256 amount) {\n  reverts_if msg.value != 0;\n  ensures balances[msg.sender] == old(balances[msg.sender]) - amount;\n }\n function balances(address a) returns (uint) { }\n}" =
     .ok ⟨"Vault", 5, [
-      ⟨"withdraw", [⟨.uint 256, "amount"⟩], none, [
+      ⟨"withdraw", [⟨.uint 256, "amount"⟩], [], [
         ⟨.revertsIf, .bin .ne .value (.num 0), 52⟩,
         ⟨.ensures, .bin .eq (.index (n "balances") .sender)
           (.bin .sub (.old (.index (n "balances") .sender)) (n "amount")), 81⟩], 14⟩,
-      ⟨"balances", [⟨.address, "a"⟩], some (.uint 256), [], 153⟩], [], []⟩ := by decide
+      ⟨"balances", [⟨.address, "a"⟩], [⟨.uint 256, ""⟩], [], 153⟩], [], []⟩ := by decide
+
+-- Several return values, with names or without.
+example : (parse "spec C { function f() returns (uint256 a, bool, int8 c) { } }").map
+    (·.functions.map (·.returns)) = .ok [[⟨.uint 256, "a"⟩, ⟨.bool, ""⟩, ⟨.int 8, "c"⟩]] := by decide
+example : parse "spec C { function f() returns () { } }" =
+    .error "line 1, column 32: expected a type, found ')'" := by decide
 
 -- An empty specification, and `requires`.
 example : parse "spec C { }" = .ok ⟨"C", 5, [], [], []⟩ := by decide
 example : parse "spec C { function f(bool b, uint8 x) { requires b; } }" =
-    .ok ⟨"C", 5, [⟨"f", [⟨.bool, "b"⟩, ⟨.uint 8, "x"⟩], none, [⟨.requires, n "b", 39⟩], 9⟩], [], []⟩ := by decide
+    .ok ⟨"C", 5, [⟨"f", [⟨.bool, "b"⟩, ⟨.uint 8, "x"⟩], [], [⟨.requires, n "b", 39⟩], 9⟩], [], []⟩ := by decide
 
 -- A function may be named like a keyword (a getter `result()`, say); a parameter may not (below).
-example : parse "spec C { function result() { } }" = .ok ⟨"C", 5, [⟨"result", [], none, [], 9⟩], [], []⟩ := by
+example : parse "spec C { function result() { } }" = .ok ⟨"C", 5, [⟨"result", [], [], [], 9⟩], [], []⟩ := by
   decide
 
 -- Ghost variables, invariants and functions, in any order; `update` clauses among the others.
 example : parse "spec C {\n invariant sum(m) <= g;\n ghost uint256 g = 0;\n function f() {\n  update g = g + msg.value;\n  ensures true;\n }\n ghost uint h = 0x10;\n}" =
-    .ok ⟨"C", 5, [⟨"f", [], none, [
+    .ok ⟨"C", 5, [⟨"f", [], [], [
         ⟨.update "g", .bin .add (n "g") .value, 73⟩, ⟨.ensures, .bool true, 101⟩], 56⟩],
       [⟨.uint 256, "g", 0, 34⟩, ⟨.uint 256, "h", 16, 119⟩],
       [⟨.invariant, .bin .le (.sum "m") (n "g"), 10⟩]⟩ := by decide

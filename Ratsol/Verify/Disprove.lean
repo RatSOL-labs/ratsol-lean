@@ -46,10 +46,7 @@ def describeViolation (f : FunSpec) : Replay.Violation → String
   | .failed => "reverts_if does not hold, but the call failed without reverting (an exception \
       other than revert)"
   | .badReturn =>
-    let t := match f.returns with
-      | some t => t.name
-      | none => "none"
-    s!"reverts_if does not hold, but the call did not return a value of type {t}"
+    s!"reverts_if does not hold, but the call did not return {VC.describeReturns f.returns}"
   | .ensuresFails => "reverts_if does not hold and the call returned, but ensures does not hold"
   | .invariantBroken => "reverts_if does not hold and the call returned, but the invariant does not \
       hold after it"

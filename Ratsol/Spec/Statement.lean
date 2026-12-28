@@ -27,8 +27,9 @@ bits above the `N`, and a `bytesN`, whose bytes are at the high end of the word 
 `σ` under `old`). So the call reverts exactly when `reverts_if` holds: a function that always reverts
 fails the second part, one that never does fails the first. A call that does not revert must end
 normally (with `stop`, `return` or the end of the code), not with another exception or by running out
-of fuel. For a function that returns a value of type `T`, it must also return one word, the ABI
-encoding of some `res < bound T`, and `result` in `ensures` is `res`.
+of fuel. For a function that returns values of the types `T₁, ..., Tₖ`, it must also return `k` words, the
+ABI encodings of some `r₁ < bound T₁`, ..., `rₖ < bound Tₖ`, and these are the return values in
+`ensures`.
 
 The arguments range over the values of their types, encoded as the ABI encodes them: a call with
 other calldata (dirty upper bits, too short, an unknown selector) is not covered. The storage, the
@@ -96,16 +97,27 @@ def assuming (p : Formula) (env : Env) (q : Prop) : Prop :=
   | .tt => q
   | p => p.holds env → q
 
+/-- `∃ x₁ < bound T₁, ..., ∃ xₙ < bound Tₙ, k [x₁, ..., xₙ]`. -/
+def existsResults : List SolType → (List Nat → Prop) → Prop
+  | [], k => k []
+  | t :: ts, k => ∃ res : Nat, res < t.bound ∧ existsResults ts fun rs => k (res :: rs)
+
+/-- The return data that consists of the given words, of 32 bytes each. -/
+def wordBytes : List Nat → ByteArray
+  | [] => .empty
+  | [w] => (UInt256.ofNat w).toByteArray
+  | w :: w' :: ws => (UInt256.ofNat w).toByteArray ++ wordBytes (w' :: ws)
+
 /-- What a call that does not revert must do: end normally with some storage `σ'` and, for a function
-that returns a value of type `T`, return the 32-byte encoding of some `res < bound T`; then
-`post σ' res` (`res` is 0 for a function that returns nothing). -/
-def Succeeds (returns : Option SolType) (r : Except Yul.Exception (Yul.State × List Literal))
-    (post : Storage → Nat → Prop) : Prop :=
+that returns values, return the encoding, 32 bytes each, of some values `rs` of the types `returns`;
+then `post σ' rs` (`rs` is empty for a function that returns nothing). -/
+def Succeeds (returns : List SolType) (r : Except Yul.Exception (Yul.State × List Literal))
+    (post : Storage → List Nat → Prop) : Prop :=
   ∃ σ', storageAfter r = some σ' ∧
     match returns with
-    | none => post σ' 0
-    | some t => ∃ res, res < t.bound ∧
-        returnData r = some (UInt256.ofNat (t.encode res)).toByteArray ∧ post σ' res
+    | [] => post σ' []
+    | ts => existsResults ts fun rs =>
+        returnData r = some (wordBytes (encodeArgs ts rs)) ∧ post σ' rs
 
 /-- The theorem that `code` meets the specification `f`, for a specification with the invariant
 `inv` and `ghosts` ghost variables, without the keccak256 hypothesis on the contract's mappings. -/
@@ -113,15 +125,15 @@ def FunSpec.statement (code : Ast.YulContract) (inv : Formula) (ghosts : Nat) (f
   ∀ (σ : Storage) (caller : AccountAddress) (value : UInt256),
     forallGhosts ghosts fun gs =>
     forallArgs (f.params.map (·.type)) fun args =>
-      let env : Env := ⟨σ, σ, caller, value, args, [], 0, gs⟩
+      let env : Env := ⟨σ, σ, caller, value, args, [], [], gs⟩
       assuming f.slots env <|
       assuming inv env <|
       assuming f.requires env <|
         let r := call code σ caller value f.selector (encodeArgs (f.params.map (·.type)) args)
         (f.revertsIf.holds env → callReverted r = true) ∧
         (¬ f.revertsIf.holds env →
-          Succeeds f.returns r fun σ' res =>
-            let env' := { env with post := σ', result := res }
+          Succeeds f.returns r fun σ' rs =>
+            let env' := { env with post := σ', results := rs }
             andAlso (f.ensures.holds env') inv { env' with ghosts := f.updates.map (·.eval env') })
 
 /-- The signature of a specified function, `f(T1,T2)`. -/
@@ -145,7 +157,7 @@ def Checked.initStatement (c : Checked) (params : List SolType)
   let s := ∀ (caller : AccountAddress) (value : UInt256),
     forallArgs params fun args =>
       ∀ σ, storageAfter (deploy caller value (encodeArgs params args)) = some σ →
-        c.invariant.holds ⟨σ, σ, caller, value, args, [], 0, c.ghosts.map fun g => (g.2 : Int)⟩
+        c.invariant.holds ⟨σ, σ, caller, value, args, [], [], c.ghosts.map fun g => (g.2 : Int)⟩
   match c.slotsHyp with
   | none => s
   | some n => MappingSlotsInjective n → s

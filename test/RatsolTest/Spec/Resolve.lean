@@ -33,6 +33,20 @@ def err (text : String) : String :=
   | .ok _ => "ok"
   | .error e => e
 
+/-- The `ensures` formula of `f() returns (uint256 a, bool, int24 b)` with the clause `e`. -/
+def ensuresOfSeveral (e : String) : Except String Formula :=
+  (checkText ⟨"C", [⟨"total", .uint 256⟩], [("f()", 1)]⟩
+    ("spec C { function f() returns (uint256 a, bool, int24 b) { ensures " ++ e ++ "; } }")).map
+      fun c => (c.functions.map (·.ensures)).headD .ff
+
+-- Several return values are called by their names, of which `result` is none.
+example : ensuresOfSeveral "a == old(total) && b < 0" =
+    .ok (.and (.eq (.result 0) (.word true 0)) (.lt (.signed 24 (.result 2)) (.lit 0))) := rfl
+example : ensuresOfSeveral "result == 0" = .error "line 1, column 60: result needs a function that \
+    returns one value: give each a name in returns (...)" := rfl
+example : ensuresOfSeveral "forall (uint8 a) a == 0" =
+    .error "line 1, column 60: the name 'a' is already used" := rfl
+
 -- Two private variables of the same name, of a contract and of its base contract: the name says neither,
 -- and the other variables can still be read.
 example : (checkText ⟨"C", [⟨"x", .bool⟩, ⟨"y", .uint 256⟩, ⟨"x", .uint 256⟩], [("f()", 1)]⟩
@@ -53,16 +67,16 @@ example : ensuresOf "low <= high && !frozen && keeper == a" =
 -- A variable that fills its slot is the word; `?:`, `result`, `>` as `<` swapped.
 example : ensuresOf "total == old(total) + (x < 5 ? x : 5) && result > 0" =
     .ok (.and (.eq (.word false 3) (.add (.word true 3) (.ite (.lt (.param 0) (.lit 5)) (.param 0) (.lit 5))))
-      (.lt (.lit 0) .result)) := rfl
+      (.lt (.lit 0) (.result 0))) := rfl
 
 -- A quotient and a remainder are numbers.
 example : ensuresOf "result == x * total / 3 && x % 2 == 0" =
-    .ok (.and (.eq .result (.div (.mul (.param 0) (.word false 3)) (.lit 3)))
+    .ok (.and (.eq (.result 0) (.div (.mul (.param 0) (.word false 3)) (.lit 3)))
       (.eq (.mod (.param 0) (.lit 2)) (.lit 0))) := rfl
 
 -- So is a power.
 example : ensuresOf "2 ** result <= x" =
-    .ok (.le (.pow (.lit 2) .result) (.param 0)) := rfl
+    .ok (.le (.pow (.lit 2) (.result 0)) (.param 0)) := rfl
 
 -- `forall` binds a variable below the type's bound; `bound 0` is the innermost one.
 example : ensuresOf "forall (address b) b != a ==> balances[b] == old(balances[b])" =
@@ -137,7 +151,7 @@ def bytesEnsures (e : String) : Except String Formula :=
 
 example : bytesEnsures "tag == t && hash != h && result == old(code)" =
     .ok (.and (.and (.eq (.field false ⟨0, 0, 4⟩) (.param 0)) (.not (.eq (.word false 1) (.param 1))))
-      (.eq .result (.field true ⟨0, 7, 20⟩))) := rfl
+      (.eq (.result 0) (.field true ⟨0, 7, 20⟩))) := rfl
 example : bytesEnsures "tag == (stage == 0 ? t : old(tag))" =
     .ok (.eq (.field false ⟨0, 0, 4⟩) (.ite (.eq (.field false ⟨0, 4, 3⟩) (.lit 0)) (.param 0)
       (.field true ⟨0, 0, 4⟩))) := rfl
@@ -164,7 +178,7 @@ def signedEnsures (e : String) : Except String Formula :=
 
 example : signedEnsures "pnl == old(pnl) + d && result <= upper" =
     .ok (.and (.eq (.signed 256 (.word false 1)) (.add (.signed 256 (.word true 1)) (.signed 256 (.param 1))))
-      (.le (.signed 24 .result) (.signed 24 (.field false ⟨0, 3, 3⟩)))) := rfl
+      (.le (.signed 24 (.result 0)) (.signed 24 (.field false ⟨0, 3, 3⟩)))) := rfl
 example : signedEnsures "t + stage >= -5" =
     .ok (.le (.sub (.lit 0) (.lit 5)) (.add (.signed 24 (.param 0)) (.field false ⟨0, 6, 3⟩))) := rfl
 example : signedEnsures "type(int24).min <= t && t <= type(int24).max" =

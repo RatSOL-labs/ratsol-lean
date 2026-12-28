@@ -117,6 +117,19 @@ theorem translate_signed (code : Ast.YulContract) :
                   + Ratsol.Math.signedValue 256 (d : Int).toNat))] := by
   kernel_rfl
 
+-- Several return values are as many words, one after the other.
+theorem translate_several (code : Ast.YulContract) :
+    translate ⟨"C", [], [("f()", 7)]⟩ code
+      "spec C { function f() returns (uint256 a, bytes4, bool b) { ensures a == 1 && b; } }"
+      = .ok [("f()", ∀ (σ : Storage) (caller : AccountAddress) (value : UInt256),
+          let r := call code σ caller value 7 []
+          (False → callReverted r = true) ∧ (¬False → ∃ σ', storageAfter r = some σ' ∧
+            ∃ a, a < 2 ^ 256 ∧ ∃ x, x < 2 ^ 32 ∧ ∃ b, b < 2 ∧
+              returnData r = some ((UInt256.ofNat a).toByteArray ++
+                ((UInt256.ofNat (2 ^ 224 * x)).toByteArray ++ (UInt256.ofNat b).toByteArray)) ∧
+              ((a : Int) = (1 : Nat) ∧ (b : Int) ≠ 0)))] := by
+  kernel_rfl
+
 def ledgerIface : Interface :=
   ⟨"C", [⟨"m", .mapping .address (.uint 256)⟩, ⟨"t", .uint 256⟩], [("f(uint256)", 7)]⟩
 

@@ -9,8 +9,9 @@ and column. There is no partial result.
 
 ```
 file      := 'spec' NAME '{' (function | ghost | invariant)* '}'
-function  := 'function' NAME '(' (type NAME (',' type NAME)*)? ')' ('returns' '(' type ')')?
+function  := 'function' NAME '(' (type NAME (',' type NAME)*)? ')' ('returns' '(' returns ')')?
              '{' clause* '}'
+returns   := type NAME? (',' type NAME?)*
 ghost     := 'ghost' type NAME '=' NUMBER ';'
 invariant := 'invariant' expr ';'
 clause    := ('requires' | 'reverts_if' | 'ensures') expr ';' | 'update' NAME '=' expr ';'
@@ -266,13 +267,28 @@ def params : Nat → P (List Param)
       return (⟨t, x⟩ :: ps, ts)
     | _ => return ([⟨t, x⟩], ts)
 
+/-- `T, ...` or `T x, ...` up to (not including) `)`: the types of the return values, with their names or
+    `""`. -/
+def returnValues : Nat → P (List Param)
+  | 0, ts => fail eof "fewer return values" ts
+  | fuel + 1, ts => do
+    let (t, ts) ← typeName eof ts
+    let (x, ts) ← match ts with
+      | ⟨.ident _, _⟩ :: _ => ident eof ts
+      | _ => pure ("", ts)
+    match ts with
+    | ⟨.sym ",", _⟩ :: ts => do
+      let (ps, ts) ← returnValues fuel ts
+      return (⟨t, x⟩ :: ps, ts)
+    | _ => return ([⟨t, x⟩], ts)
+
 /-- The functions, ghost variables and invariants of a file, each in the order written. -/
 structure Items where
   functions : List Function := []
   ghosts : List Ghost := []
   invariants : List Clause := []
 
-/-- `function f(...) returns (T) { clauses }`, `ghost T x = n;` or `invariant e;`, zero or more
+/-- `function f(...) returns (...) { clauses }`, `ghost T x = n;` or `invariant e;`, zero or more
     times, in any order. -/
 def items : Nat → P Items
   | 0, ts => fail eof "fewer functions" ts
@@ -288,10 +304,10 @@ def items : Nat → P Items
       let (ret, ts) ← match ts with
         | ⟨.ident "returns", _⟩ :: ts => do
           let ((), ts) ← symbol eof "(" ts
-          let (t, ts) ← typeName eof ts
+          let (rs, ts) ← returnValues eof fuel ts
           let ((), ts) ← symbol eof ")" ts
-          pure (some t, ts)
-        | _ => pure (none, ts)
+          pure (rs, ts)
+        | _ => pure ([], ts)
       let ((), ts) ← symbol eof "{" ts
       let (cs, ts) ← clauses eof fuel ts
       let ((), ts) ← symbol eof "}" ts

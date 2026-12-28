@@ -33,7 +33,7 @@ def queryJson (script : String) : Json :=
 def f : FunSpec where
   name := "f"
   params := [⟨.address, "to"⟩, ⟨.uint 256, "amount"⟩]
-  returns := some .bool
+  returns := [.bool]
   selector := 0
   requires := .tt
   revertsIf := .ff

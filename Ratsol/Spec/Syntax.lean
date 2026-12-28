@@ -21,7 +21,7 @@ nothing is checked yet. `Ratsol.Spec.Resolve` checks a tree against the contract
 and gives the meaning of each name.
 
 Expressions are written as in Solidity, plus `old(e)` (the value of `e` before the call), `result`
-(the function's return value), `==>` (implication), `forall (T x) e` and `sum(m)` (the sum of a
+(the function's return value; one of several is called by the name in `returns (T x, U y)`), `==>` (implication), `forall (T x) e` and `sum(m)` (the sum of a
 mapping's values over every address). Numbers are mathematical integers: `+`, `-` and `*` never wrap
 around, so `type(uint256).max` is the largest value that does not overflow. `a / b` and `a % b` are
 Solidity's quotient, rounded toward zero, and remainder, with the sign of `a`; no expression reverts,
@@ -115,7 +115,8 @@ structure Param where
 structure Function where
   name : String
   params : List Param
-  returns : Option SolType
+  /-- The return values, with the names the specification gives them (`""` for none). -/
+  returns : List Param
   clauses : List Clause
   pos : Nat
   deriving DecidableEq, Repr, Inhabited
