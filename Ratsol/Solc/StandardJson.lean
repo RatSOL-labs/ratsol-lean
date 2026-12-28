@@ -22,8 +22,8 @@ contract from that output, in two parts that come from different places:
 
 `Ratsol.Solc.CrossCheck` recomputes the second from the first in Lean and compares.
 
-Reading is strict: a contract with anything outside the supported subset (a storage base slot set with `layout at`, an `immutable` or `transient` state variable, a type that is
-not in `Ratsol.Abi.SolType`) is an error, not something to skip, so that no part of the contract's
+Reading is strict: a contract with anything outside the supported subset (a storage base slot set
+with `layout at`, an `immutable` or `transient` state variable, a type that is not in `Ratsol.Abi.SolType`) is an error, not something to skip, so that no part of the contract's
 storage or interface goes unchecked. Only a constructor parameter outside the subset does not stop the
 reading: `Contract.constructorParams` then holds the reason, for whoever needs the constructor. Nor
 do `receive` and `fallback`, which have no selector: `Contract.unselected` names the ones the contract

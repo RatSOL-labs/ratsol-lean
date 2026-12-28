@@ -13,7 +13,8 @@ clause at fault.
 
 Names. A name is, in this order of lookup, a `forall` variable, a parameter, a return value or a state
 variable. A name may be declared once: a parameter, a return value or a `forall` variable cannot reuse
-the name of a state variable, a parameter, a return value or an enclosing `forall` variable. A state variable is placed by
+the name of a state variable, a parameter, a return value or an enclosing `forall` variable. A state
+variable is placed by
 `Ratsol.Layout.layout`, the rule `lake exe crossCheck` compares with `solc`'s `storageLayout`.
 
 Types. Every expression is a number (`uintN` and `intN` values, `msg.value`, literals, arithmetic), an
@@ -32,8 +33,8 @@ connectives):
 - every clause is a proposition.
 
 Where. `old(e)`, `result` and the names of return values are only allowed in `ensures` and `update`,
-`result` only for a function that returns one value, and `old` cannot be nested. Outside `old`, a state variable in
-`ensures` and `update` is read after the call; in `requires` and `reverts_if` there is only the
+`result` only for a function that returns one value, and `old` cannot be nested. Outside `old`, a
+state variable in `ensures` and `update` is read after the call; in `requires` and `reverts_if` there is only the
 state before it. `m[a][b]` is not allowed in an invariant, and with a `forall` variable as a key it is
 only allowed in `ensures`.
 
@@ -59,7 +60,8 @@ The specification must name the contract (`spec C`), and specify each of its fun
 signature with a selector in the interface, public getters included) exactly once: a function that
 is not in the interface, specified twice or left out is an error. So a specification that is met
 says something about every function the contract's dispatcher selects. The same goes for `receive` and
-`fallback`, which have blocks of their own. A function's clauses combine into one formula of each kind: `requires` clauses with `∧`,
+`fallback`, which have blocks of their own. A function's clauses combine into one formula of each
+kind: `requires` clauses with `∧`,
 `reverts_if` clauses with `∨` and `ensures` clauses with `∧` (none: `true`, `false` and `true`).
 
 If the contract has a mapping, the theorems for its specification assume that keccak256 gives
@@ -538,7 +540,8 @@ def check (i : Interface) (s : SpecFile) : Except Error Checked := do
   let fs ← s.functions.mapM (Resolve.function i vars names)
   if let some u := s.functions.findSome? fun f => f.unselected.bind fun u =>
       (i.selectors.lookup (u.name ++ "()")).map fun _ => (u, f.pos) then
-    throw ⟨u.2, s!"the contract also has a function named {u.1.name}(): a specification cannot tell the two apart"⟩
+    throw ⟨u.2, s!"the contract also has a function named {u.1.name}(): a specification cannot tell \
+      the two apart"⟩
   let sigs := s.functions.map fun f => (signature f.name (f.params.map (·.type)), f.pos)
   if let some (sig, pos) := Resolve.repeated? sigs then
     throw ⟨pos, s!"the function {sig} is specified twice"⟩

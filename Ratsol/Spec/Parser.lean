@@ -300,8 +300,8 @@ def unselectedBlock (fuel : Nat) : P (List Clause) := fun ts => do
   let ((), ts) ← symbol eof "}" ts
   return (cs, ts)
 
-/-- `function f(...) returns (...) { clauses }`, `receive() { clauses }`, `fallback() { clauses }`, `ghost T x = n;` or `invariant e;`, zero or more
-    times, in any order. -/
+/-- `function f(...) returns (...) { clauses }`, `receive() { clauses }`, `fallback() { clauses }`,
+    `ghost T x = n;` or `invariant e;`, zero or more times, in any order. -/
 def items : Nat → P Items
   | 0, ts => fail eof "fewer functions" ts
   | fuel + 1, ts =>
