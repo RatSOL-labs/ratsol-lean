@@ -63,8 +63,9 @@ structure Declarations where
   functions : List Function
   /-- The immutables, in the order of the variables. Two may have the same name, if they are private. -/
   immutables : List Immutable := []
-  /-- The structs that `vars` and the parameters of `functions` have the types of, and those these need,
-  each after the ones its members have the types of. -/
+  /-- The structs that `vars` and the parameters and return values of `functions` have the types of, and
+  those these need, each after the ones its members have the types of. A return value may have a type
+  outside the supported subset: then its structs are left out. -/
   structs : List StructDecl := []
   deriving Repr
 
@@ -236,6 +237,15 @@ def readParams (n : Json) (sources : Sources := []) (structs : Structs := fun _ 
       throw s!"only value-type parameters are in the supported subset{sources.at p}"
     return (ts ++ [t], ← mergeStructs ss needed)
 
+/-- The structs that the return values of a function definition need, without those outside the supported
+subset. -/
+def returnedStructs (n : Json) (structs : Structs) : Except String (List StructDecl) := do
+  (← getArr (← n.getObjVal? "returnParameters") "parameters").foldlM (init := []) fun acc p => do
+    let some name := (p.getObjVal? "typeName").toOption | return acc
+    match structsOfTypeName name structs with
+    | .ok needed => mergeStructs acc needed
+    | .error _ => return acc
+
 /-- What one member of a contract adds to its declarations. A function that `decls` already has
 overrides the one of `n`: a call never reaches `n` by selector. -/
 def readMember (decls : Declarations) (n : Json) (sources : Sources := [])
@@ -276,8 +286,9 @@ def readMember (decls : Declarations) (n : Json) (sources : Sources := [])
       let name ← getStr n "name"
       withContext s!"function `{name}`" do
         let (params, needed) ← readParams n sources structs
+        let all ← mergeStructs needed (← returnedStructs n structs)
         return { decls with functions := withFunction ⟨name, params, structTuples needed⟩,
-                             structs := ← mergeStructs decls.structs needed }
+                             structs := ← mergeStructs decls.structs all }
     else
       -- Constructors, `receive`, `fallback`, internal and private functions have no selector.
       return decls

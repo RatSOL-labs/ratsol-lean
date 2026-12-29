@@ -24,11 +24,12 @@ def var (name : String) (t : Json) (visibility := "public") (mutability := "muta
   json% {nodeType: "VariableDeclaration", name: $name, visibility: $visibility,
     mutability: $mutability, typeName: $t}
 
-def function (name : String) (params : List Json) (kind := "function") (visibility := "external") :
-    Json :=
+def function (name : String) (params : List Json) (kind := "function") (visibility := "external")
+    (returns : List Json := []) : Json :=
   let ps := Json.arr (params.map (fun t => json% {typeName: $t})).toArray
+  let rs := Json.arr (returns.map (fun t => json% {typeName: $t})).toArray
   json% {nodeType: "FunctionDefinition", name: $name, kind: $kind, visibility: $visibility,
-    parameters: {parameters: $ps}}
+    parameters: {parameters: $ps}, returnParameters: {parameters: $rs}}
 
 /-- A contract definition; `bases` are the ids of the contracts it inherits from, in the order of its
     linearization. -/
@@ -153,6 +154,12 @@ def structError? (members : List Json) : Option String :=
 def named : Json := structDefinition 12 "Named" [("name", typeName "string")]
 def linked : Json := structDefinition 13 "Linked"
   [("next", mappingName (typeName "address") (structName 13 "Linked") "")]
+
+-- A struct that is only returned, next to a return value outside the subset.
+#guard match withStructs [position, range, named,
+    function "f" [] (returns := [structName 11 "Range", structName 12 "Named", typeName "string"])] with
+  | .ok d => d.structs == [⟨"C.Range", [⟨"low", int 24⟩, ⟨"high", int 24⟩]⟩]
+  | .error _ => false
 
 -- Rejected: a struct with a member outside the subset, and one that contains itself. One that nothing
 -- uses is not read.

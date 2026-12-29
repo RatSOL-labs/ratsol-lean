@@ -12,7 +12,7 @@ contracts' interfaces; and the parts of a header the examples do not have.
 namespace RatsolTest.Solc.Headers
 
 open Lean (Json)
-open Ratsol.Abi Ratsol.Solc Ratsol.Spec
+open Ratsol.Abi Ratsol.Layout Ratsol.Solc Ratsol.Spec
 
 /-- The skeleton of contract `name`, the only one with that name in `text`, checked against its
     interface; the signatures it specifies, in order. -/
@@ -105,5 +105,34 @@ def returnParameter (t : String) : Json := json% {typeDescriptions: {typeString:
 #guard (Headers.returned [(returnParameter "uint256").setObjVal! "name" "a",
     (returnParameter "address payable").setObjVal! "name" ""]).toOption ==
   some (.several [(.uint 256, "a"), (.address, "")])
+
+/-! ## Structs -/
+
+/-- `C.Limits`, with a mapping among its members, and `C.Flag`, with a single member. -/
+def structs : Structs
+  | 1 => some (.ok [⟨"C.Limits", [⟨"cap", .uint 128⟩, ⟨"used", .mapping .address .bool⟩, ⟨"open", .bool⟩]⟩])
+  | 2 => some (.ok [⟨"C.Flag", [⟨"on", .bool⟩]⟩])
+  | _ => none
+
+def structName (id : Nat) (name : String) : Json := json% {nodeType: "UserDefinedTypeName",
+  referencedDeclaration: $id, typeDescriptions: {typeString: $("struct " ++ name)}}
+
+def structVar (type : Json) : Json := json% {nodeType: "VariableDeclaration", name: "x",
+  visibility: "public", mutability: "mutable", typeName: $type}
+
+-- a getter returns the members, without the mappings: one of them as a value without a name
+#guard (Headers.getter? (structVar (mapping "who" (elementary "address") (structName 1 "C.Limits")))
+    structs).toOption ==
+  some (some ⟨"x", [(.address, "who")], .several [(.uint 128, "cap"), (.bool, "open")]⟩)
+#guard (Headers.getter? (structVar (structName 2 "C.Flag")) structs).toOption ==
+  some (some ⟨"x", [], .one .bool⟩)
+
+def structReturn (id : Nat) (name : String) : Json := json% {name: "",
+  typeDescriptions: {typeString: $("struct " ++ name ++ " memory")}, typeName: $(structName id name)}
+
+-- a struct can be described if its members can
+#guard (Headers.returned [structReturn 2 "C.Flag"] structs).toOption == some (.one (.struct "C.Flag"))
+#guard (Headers.returned [structReturn 1 "C.Limits"] structs).toOption ==
+  some (.other ["struct C.Limits memory"])
 
 end RatsolTest.Solc.Headers

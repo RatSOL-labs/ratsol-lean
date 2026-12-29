@@ -168,7 +168,8 @@ def readInterface (r : Result) (c : Compiled) : Except Result (Contract × Inter
     vars := contract.decls.vars
     selectors := contract.decls.functions.map fun f => (f.signature, Ratsol.Abi.selector f.signature)
     unselected
-    immutables := contract.decls.immutables })
+    immutables := contract.decls.immutables
+    structs := contract.decls.structs })
 
 /-- Step 6: the specification `spec` checked against the interface `iface`, and that interface with
     `ownAddress` set if the code reads the contract's address (`codeReads`) or the specification

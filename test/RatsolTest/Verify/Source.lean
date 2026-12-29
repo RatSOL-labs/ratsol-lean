@@ -69,6 +69,19 @@ def deployed : Interface :=
 example : ({ contract := "D", vars := [], selectors := [], unselected := [], immutables := [{ name := "cap", type := Ratsol.Abi.SolType.uint 128, id := 7 }], ownAddress := true } :
     Interface) = deployed := rfl
 
+-- so are the structs
+def withStruct : Interface :=
+  { contract := "S", vars := [⟨"a", .struct "S.P"⟩], selectors := [], unselected := [],
+    structs := [⟨"S.P", [⟨"x", .uint 8⟩, ⟨"y", .bool⟩]⟩] }
+
+#guard interfaceTerm withStruct ==
+  "{ contract := \"S\", vars := [{ name := \"a\", type := Ratsol.Abi.SolType.struct \"S.P\" }], selectors := [], \
+  unselected := [], structs := [{ name := \"S.P\", members := [{ name := \"x\", type := Ratsol.Abi.SolType.uint \
+  8 }, { name := \"y\", type := Ratsol.Abi.SolType.bool }] }] }"
+
+example : ({ contract := "S", vars := [{ name := "a", type := Ratsol.Abi.SolType.struct "S.P" }], selectors := [], unselected := [], structs := [{ name := "S.P", members := [{ name := "x", type := Ratsol.Abi.SolType.uint 8 }, { name := "y", type := Ratsol.Abi.SolType.bool }] }] } :
+    Interface) = withStruct := rfl
+
 -- names that need escaping stay one string literal
 #guard interfaceTerm { contract := "C\"x", vars := [], selectors := [("f\\()", 1)], unselected := [] } ==
   "{ contract := \"C\\\"x\", vars := [], selectors := [(\"f\\\\()\", 1)], unselected := [] }"

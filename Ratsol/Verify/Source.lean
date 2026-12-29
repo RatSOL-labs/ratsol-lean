@@ -92,8 +92,10 @@ def interfaceTerm (i : Interface) : String :=
   let imms := ", ".intercalate (i.immutables.map fun m => (repr m).pretty (width := 1000000))
   let immutables := if i.immutables.isEmpty then "" else s!", immutables := [{imms}]"
   let ownAddress := if i.ownAddress then ", ownAddress := true" else ""
+  let strs := ", ".intercalate (i.structs.map fun s => (repr s).pretty (width := 1000000))
+  let structs := if i.structs.isEmpty then "" else s!", structs := [{strs}]"
   s!"\{ contract := {i.contract.quote}, vars := [{vars}], selectors := [{sels}], \
-    unselected := [{unselected}]{immutables}{ownAddress} }"
+    unselected := [{unselected}]{immutables}{ownAddress}{structs} }"
 
 /-- The part of the Lean file about the deployment of contract `name`, whose constructor has
     parameters of the types `params`. -/
