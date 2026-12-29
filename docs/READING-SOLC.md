@@ -46,8 +46,9 @@ calldata that calls another function. Three layers keep these numbers honest.
    `lake exe crossCheck` reads each snapshot and compares, line by line: the layout Lean computes
    from the declarations in the AST with `storageLayout` (name, type, slot, offset, size); the
    selector Lean computes for each external or public function and getter with `methodIdentifiers`,
-   and both lists of functions with each other; and the example's hand-written variables and
-   selector constants with the same output. Selectors are hashed with the native keccak256 the
+   and both lists of functions with each other; the topic Lean computes for each event with the
+   AST's `eventSelector`; and the example's hand-written variables, selector constants and events
+   with the same output. Selectors and topics are hashed with the native keccak256 the
    semantics uses, which the kernel cannot run, so this layer is a check by two independent
    implementations, not a proof.
 3. **Getters.** For each public variable, a theorem runs its getter on the whole dispatcher with

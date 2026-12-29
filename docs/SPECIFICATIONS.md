@@ -28,7 +28,7 @@ before the call; `reverts_if`, which says exactly when the call reverts (several
 Expressions are made of `msg.sender`, `msg.value`, `address(this)`, the parameters, the state variables (a packed
 variable is read as its own field), the immutables, `m[k]` for a mapping from `address` to `uint256`, `m[a][b]` for a
 mapping from `address` to such a mapping, `old(e)` (the
-value of `e` before the call, in `ensures`), `result` (the single return value; several have names, see [below](#several-return-values)), `forall (T x) e`
+value of `e` before the call, in `ensures` and `emits`), `result` (the single return value; several have names, see [below](#several-return-values)), `forall (T x) e`
 (over the values of `uintN`, `intN`, `bytesN`, `address` or `bool`; its body extends as far right as
 possible), `type(T).max` and `type(T).min` for `uintN` and `intN`, `-e`, `true`, `false`,
 `+ - * / % **`, `< <= > >= == !=`, `&& || ! ==>` and `c ? a : b`. Arithmetic is on mathematical
@@ -44,8 +44,8 @@ not allow, gives 1. A `bool` is true when it is not 0. A `bytesN` is the number 
 whatever its place in a word; it can only be compared, with `==` and `!=`, to another `bytesN` of the
 same size, and has no literals. A `constant` of the contract has no name in a specification: write its
 value. A key of `m[a][b]` is `msg.sender`, `address(this)`, a parameter, a state variable, an immutable or,
-in `ensures`, a variable of a `forall`; an invariant cannot read `m[a][b]`, and `sum` is only of a
-mapping from `address` to `uint256`. Events are described [below](#events). Not in v0: revert data, other mappings
+in `ensures` and `emits`, a variable of a `forall`; an invariant cannot read `m[a][b]`, and `sum` is only of a
+mapping from `address` to `uint256`. A fourth kind of clause, `emits`, lists [events](#events). Not in v0: revert data, other mappings
 and calls. So a custom error is like any other revert: `reverts_if` says when the call reverts, not
 with which error. A specification names its contract (`spec Owner`) and specifies every function the
 contract's dispatcher selects, public getters and inherited functions included, and `receive` and
