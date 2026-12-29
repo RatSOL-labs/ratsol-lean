@@ -160,7 +160,7 @@ def readInterface (r : Result) (c : Compiled) : Except Result (Contract × Inter
   let contract ← orStop r .unsupported outside (readContract c.out c.source c.name c.sources)
   let diffs := (check contract).filter (!·.ok)
   unless diffs.isEmpty do
-    stop r .error s!"solc's storage layout or selectors differ from Lean's:\n\
+    stop r .error s!"solc's storage layout, selectors or event topics differ from Lean's:\n\
       {"\n".intercalate (diffs.map Finding.render)}"
   let unselected ← orStop r .unsupported outside (unselected contract)
   return (contract, {
@@ -168,18 +168,23 @@ def readInterface (r : Result) (c : Compiled) : Except Result (Contract × Inter
     vars := contract.decls.vars
     selectors := contract.decls.functions.map fun f => (f.signature, Ratsol.Abi.selector f.signature)
     unselected
-    immutables := contract.decls.immutables })
+    immutables := contract.decls.immutables
+    events := contract.events })
 
 /-- Step 6: the specification `spec` checked against the interface `iface`, and that interface with
     `ownAddress` set if the code reads the contract's address (`codeReads`) or the specification
-    does. A specification that checks only for an interface with `ownAddress` is one that reads it. -/
+    does, and without the events if no clause names one. A specification that checks only for an interface
+    with `ownAddress` is one that reads it. -/
 def checkSpec (iface : Interface) (codeReads : Bool) (spec : String) :
     Except String (Interface × Checked) :=
   let fixed := { iface with ownAddress := false }
   let any := { iface with ownAddress := true }
+  let withEvents (iface : Interface) (checked : Checked) : Interface × Checked :=
+    if checked.functions.all (·.emits.isEmpty) then ({ iface with events := [] }, checked)
+    else (iface, checked)
   match codeReads, checkText fixed spec with
-  | false, .ok checked => .ok (fixed, checked)
-  | _, _ => (checkText any spec).map (any, ·)
+  | false, .ok checked => .ok (withEvents fixed checked)
+  | _, _ => (checkText any spec).map (withEvents any)
 
 /-- Refuses runtime code that reads an immutable of a contract that declares none: the theorem would
     be about the value 0. `solc` does not write such code. -/
