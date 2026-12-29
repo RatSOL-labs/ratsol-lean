@@ -114,6 +114,7 @@ import RatsolTest.VC.Meets
 import RatsolTest.VC.Establishes
 import RatsolTest.VC.Deployment
 import RatsolTest.VC.DeploymentSolver
+import RatsolTest.VC.Structs
 import RatsolTest.VC.Sum
 import RatsolTest.VC.Invariants
 import RatsolTest.VC.Packing
