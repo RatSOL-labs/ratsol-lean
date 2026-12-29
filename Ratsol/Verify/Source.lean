@@ -97,6 +97,10 @@ def interfaceTerm (i : Interface) : String :=
   s!"\{ contract := {i.contract.quote}, vars := [{vars}], selectors := [{sels}], \
     unselected := [{unselected}]{immutables}{ownAddress}{structs} }"
 
+/-- How deep Lean may recurse in a proof. The default, 512, is not enough for the memory of a function
+    that returns a struct of many members. It only limits the search for the proof. -/
+def maxRecDepth : Nat := 4096
+
 /-- The part of the Lean file about the deployment of contract `name`, whose constructor has
     parameters of the types `params`. -/
 def deploymentSource (name : String) (params : List Ratsol.Abi.SolType) (maxHeartbeats : Nat) :
@@ -114,6 +118,7 @@ def contractRuntime : ByteArray :=
   solc_bytecode% contractOutput {name.quote} \"deployedBytecode\"
 
 set_option maxHeartbeats {maxHeartbeats} in
+set_option maxRecDepth {maxRecDepth} in
 set_option ratsol.vc.jsonReport true in
 set_option Elab.async false in
 theorem contractDeploys :
@@ -165,6 +170,7 @@ theorem contractCode_read : Ratsol.Yul.readRuntime contractYul = .ok contractCod
   kernel_rfl
 
 set_option maxHeartbeats {maxHeartbeats} in
+set_option maxRecDepth {maxRecDepth} in
 set_option ratsol.vc.jsonReport true in
 set_option ratsol.vc.solver true in
 set_option Elab.async false in
