@@ -89,7 +89,7 @@ def entriesSum (storage : List (Replay.Place × Nat)) (p : Nat) : Nat :=
   let last := storage.foldl (init := ([] : List (Nat × Nat))) fun acc (place, w) =>
     match place with
     | .entry q k => if q == p && k < 2 ^ 160 then (k, w % 2 ^ 256) :: acc.filter (·.1 != k) else acc
-    | .slot _ => acc
+    | .slot _ | .member _ _ _ => acc
   (last.map (·.2)).sum
 
 /-- `cx` with entries of the mapping at slot `p` added, for addresses it does not use, so that the
@@ -141,6 +141,7 @@ def counterexample (q : VC.Smt.Query) (model : List (String × Int)) : Counterex
       storage := q.storage.map fun (p, w) => match p with
         | .slot n => (.slot n, val w)
         | .entry p keys => (entry p (keys.map val), val w)
+        | .member p key i => (.member p (val key) i, val w)
       witnesses := q.witnesses.map val ++ outerKeys
       ghosts := q.ghosts.map fun c => ((c.bind fun c => model.lookup c).getD 0)
       calldata := unmatchedCalldata (opt q.calldataSize) (opt q.selector)

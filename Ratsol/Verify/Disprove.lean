@@ -59,6 +59,7 @@ def storageWords (cx : Replay.Counterexample) : List StorageWord :=
   (last.reverse.filter (·.2 % 2 ^ 256 != 0)).map fun (p, w) => match p with
     | .slot n => { slot := n, word := w % 2 ^ 256 }
     | .entry m k => { slot := m, key := some k, word := w % 2 ^ 256 }
+    | .member m k i => { slot := m, key := some k, offset := i, word := w % 2 ^ 256 }
 
 /-- The half of the statement of `f` that a call breaks in the way `v`, as the report says it, in a
     specification with an invariant if `inv`. -/

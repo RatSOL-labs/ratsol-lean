@@ -17,7 +17,7 @@ open Ratsol.Replay
 def verdict (revertsIf : Ratsol.Spec.Formula) : Except String Verdict := do
   let code ← Ratsol.Yul.readRuntime
     "object \"C\" { code { } object \"C_deployed\" { code { sstore(0, 1) invalid() } } }"
-  return replay code ⟨"C", none, [], [], .tt, false, false⟩ ⟨"f", [], [], .selector 0, .tt, revertsIf, .tt, [], .tt⟩
+  return replay code ⟨"C", none, [], [], .tt, false, false, none⟩ ⟨"f", [], [], .selector 0, .tt, revertsIf, .tt, [], .tt, none⟩
     { caller := 0, value := .ofNat 0, args := [], storage := [] }
 
 #guard verdict .tt matches .ok .holds

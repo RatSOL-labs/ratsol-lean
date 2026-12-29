@@ -50,7 +50,7 @@ For a `PROVED` result, `theorem.statement` is `Ratsol.Spec.Verified` applied to 
 - under its `requires`, a call reverts when `reverts_if` holds;
 - when `reverts_if` does not hold, the call ends normally, returns its values if the function has any, and `ensures` holds.
 
-This covers every storage, caller, `msg.value` and well-encoded argument. A specification over a contract with a mapping adds one hypothesis: keccak256 does not collide on the storage slots of the mapping keys the theorem names.
+This covers every storage, caller, `msg.value` and well-encoded argument. A specification over a contract with a mapping adds one hypothesis: keccak256 does not collide on the storage slots of the mapping keys the theorem names, and the slots of two structs in a mapping do not overlap.
 
 The theorem is about the two texts as `ratsol-core` received them. `hashes.yul` and `hashes.specification` are the SHA-256 hashes of exactly those bytes.
 
@@ -94,7 +94,7 @@ A counterexample gives:
 - `violation`: how, such as `reverts_if holds, but the call did not revert`;
 - `caller`, `value` and `args`: the call, each argument with its name, type and value (an address or a `bytesN` in hexadecimal, a `bool` as `true` or `false`, an integer in decimal, with a minus sign if it is negative);
 - `calldata`: the calldata of a call that runs `receive` or `fallback`, in hexadecimal; `null` for a function, whose calldata is its selector and `args`. The field was added to version 1 later, and is not in a release yet, so a result written before does not have it;
-- `storage`: the words of the storage before the call, by `slot`, or by `mapping` slot and `key` for a mapping entry (the word is in the slot keccak256 gives for them); every other slot holds 0. For an entry of a mapping inside a mapping, `mapping` is the slot of the inner mapping, which keccak256 gives for the outer key; the outer key is in `witnesses`, unless the counterexample shows it otherwise, as the caller or an argument, say. A word is the number its 256 bits write, so a negative `int256` in it is that number plus `2^256`. Numbers that may not fit in a JSON number are decimal strings;
+- `storage`: the words of the storage before the call, by `slot`, or by `mapping` slot and `key` for a mapping entry (the word is in the slot keccak256 gives for them); every other slot holds 0. For a struct in a mapping, `offset` is how many slots after that one the word is, if it is not in the first. For an entry of a mapping inside a mapping, `mapping` is the slot of the inner mapping, which keccak256 gives for the outer key; the outer key is in `witnesses`, unless the counterexample shows it otherwise, as the caller or an argument, say. A word is the number its 256 bits write, so a negative `int256` in it is that number plus `2^256`. Numbers that may not fit in a JSON number are decimal strings;
 - `witnesses`: the other values a `forall` over a large type was tried on, as decimal strings (for `intN`, the number its `N` bits write);
 - `revertData`: the revert data, if the call reverted (`0x` after `invalid`);
 - `ghosts`: the ghost variables' values before the call, by `name`, as decimal strings (empty for a specification without ghost variables). A sum over a mapping in an invariant is the sum of the entries in `storage`: entries the solver did not read but the sum needs are added for addresses the call does not use.

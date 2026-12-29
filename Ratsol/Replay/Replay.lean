@@ -38,7 +38,8 @@ keccak256 included, not in the kernel.
 
 The storage of a counterexample is given by the places a specification names (`Place`): a slot, or
 the entry of a mapping for a key, whose slot is computed with keccak256 as the semantics computes it
-(`mappingSlot`). Every other slot holds 0.
+(`mappingSlot`), or a slot after it, of a member of the struct there (`memberSlot`). Every other slot
+holds 0.
 
 For a contract with a mapping, the theorem `ratsol verify` proves assumes `MappingSlotsInjective n`
 (`Ratsol.Spec.Checked.statement`): collision freedom of keccak256 on the slots of the mappings. A
@@ -47,6 +48,8 @@ for a contract without a mapping), so it refutes the theorem as long as the hypo
 it is believed to. The same goes for `NestedSlotsApart n`, about the entries `m[a][b]` whose keys are
 values of the call: with it, the replay knows that the call meets what the statement of a function
 that reads such entries assumes of their slots (`FunSpec.slots`).
+For a contract with a mapping to a struct, the theorem also assumes `MemberSlotsInjective n w`, which
+the replay does not need: it runs the call on the slots keccak256 gives.
 -/
 
 namespace Ratsol.Replay
@@ -59,12 +62,15 @@ inductive Place where
   | slot (n : Nat)
   /-- The entry for `key` of the mapping at slot `p`. -/
   | entry (p key : Nat)
+  /-- The `i`-th slot, counted from 0, of the struct for `key` in the mapping at slot `p`. -/
+  | member (p key i : Nat)
   deriving DecidableEq, Repr
 
 /-- The slot a place is at. -/
 def Place.key : Place → UInt256
   | .slot n => .ofNat n
   | .entry p key => mappingSlot (.ofNat p) (.ofNat key)
+  | .member p key i => memberSlot (.ofNat p) (.ofNat key) i
 
 /-- One call: who calls with which value and arguments, on which storage. -/
 structure Counterexample where
@@ -100,7 +106,7 @@ def Counterexample.storageBefore (cx : Counterexample) : Storage :=
     witnesses. -/
 def Counterexample.candidates (cx : Counterexample) : List Nat :=
   let keys := cx.storage.filterMap fun
-    | (.entry _ k, _) => some k
+    | (.entry _ k, _) | (.member _ k _, _) => some k
     | _ => none
   cx.caller.val :: cx.args ++ keys ++ cx.witnesses
 

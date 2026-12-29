@@ -58,6 +58,8 @@ structure StorageWord where
   slot : Nat
   /-- The key, for a mapping entry. -/
   key : Option Nat := none
+  /-- How many slots after the first of the entry the word is, for an entry that is a struct. -/
+  offset : Nat := 0
   word : Nat
   deriving DecidableEq, Repr
 
@@ -155,8 +157,8 @@ def trusted : List String := [
     specification byte for byte to the files the theorem reads, builds the contract's interface \
     from solc's output, and reads Lean's messages into this result.",
   "The Lean kernel and the axioms listed under theorem.axioms.",
-  "keccak256 does not collide on the storage slots of the mapping keys a function's theorem names; \
-    this is a hypothesis of the theorem, not an axiom.",
+  "keccak256 does not collide on the storage slots of the mapping keys a function's theorem names, and \
+    the slots of two structs in a mapping do not overlap; this is a hypothesis of the theorem, not an axiom.",
   "Gas is not modelled: the result says nothing about running out of gas.",
   "solc's translation of the verified Yul into bytecode, optimizer included.",
   "That the Yul and the bytecode come from the same solc run, which ratsol-cli makes."]
@@ -184,8 +186,8 @@ def trustedDisproved : List String := [
     function's statement (Ratsol.Replay.replay_violated); the compiled code is trusted to compute \
     the replay as defined. The solver that proposed the call is not trusted.",
   "The Lean kernel, which checked Ratsol.Replay.replay_violated when ratsol-lean was built.",
-  "keccak256 does not collide on the storage slots of the mapping keys a function's theorem names: \
-    the counterexample refutes the function's statement and the theorem as long as this holds (the \
+  "keccak256 does not collide on the storage slots of the mapping keys a function's theorem names, and \
+    the slots of two structs in a mapping do not overlap: the counterexample refutes the function's statement and the theorem as long as this holds (the \
     value of a sum over a mapping, as the replay computes it, relies on it too).",
   "Gas is not modelled: the call may need more gas than a transaction can give.",
   "solc's translation of the verified Yul into bytecode, optimizer included.",
@@ -221,7 +223,11 @@ def valueText (t : Ratsol.Abi.SolType) (n : Nat) : String :=
 def StorageWord.toJson (w : StorageWord) : Json :=
   match w.key with
   | none => .mkObj [("slot", toString w.slot), ("word", toString w.word)]
-  | some k => .mkObj [("mapping", toString w.slot), ("key", toString k), ("word", toString w.word)]
+  | some k =>
+    -- only for a struct of several slots
+    let offset : List (String × Json) := if w.offset = 0 then [] else [("offset", toString w.offset)]
+    .mkObj ([("mapping", Json.str (toString w.slot)), ("key", toString k)] ++ offset ++
+      [("word", Json.str (toString w.word))])
 
 def Counterexample.toJson (c : Counterexample) : Json :=
   let values (vs : List (String × Ratsol.Abi.SolType × Nat)) : Json :=
