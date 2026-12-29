@@ -93,6 +93,12 @@ def Term.value? (slots : Nat) (candidates : List Nat) (env : Env) : Term → Opt
     | some x, some y => some (slotWord (env.storage old)
         (mappingSlot (mappingSlot (.ofNat p) (.ofNat x.toNat)) (.ofNat y.toNat)))
     | _, _ => none
+  | .member old p k i => match k.value? slots candidates env with
+    | some v => some (slotWord (env.storage old) (memberSlot (.ofNat p) (.ofNat v.toNat) i))
+    | none => none
+  | .memberField old p k f => match k.value? slots candidates env with
+    | some v => some (f.get (slotWord (env.storage old) (memberSlot (.ofNat p) (.ofNat v.toNat) f.slot)))
+    | none => none
   | .sum old p => (sumOver? slots candidates (env.storage old) p).map Int.ofNat
   | .ghost i => some (env.ghosts.getD i 0)
   | .self => some env.self.val
@@ -186,7 +192,7 @@ theorem Term.value?_sound (slots : Nat) (cs : List Nat) (hinj : MappingSlotsInje
     simp only [Term.value?] at h
     obtain ⟨s, hs, rfl⟩ := Option.map_eq_some_iff.1 h
     simp [Term.eval, sumOver?_sound hinj hnested hs]
-  | .entry old p k, env, v, h => by
+  | .entry old p k, env, v, h | .member old p k _, env, v, h | .memberField old p k _, env, v, h => by
     simp only [Term.value?] at h
     split at h
     · rename_i x hx

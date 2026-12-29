@@ -1,4 +1,5 @@
 import EvmYul.Yul.Interpreter
+import Ratsol.Layout.MemberSlot
 import Ratsol.Layout.NestedMapping
 import Ratsol.Layout.Packed
 import Ratsol.Ghost.Sum
@@ -26,7 +27,9 @@ An `intN` is kept as its `N` bits, as an argument, a return value or a field in 
 Storage is read as the semantics stores it: the word in slot `k` is `σ.find? k`, or 0 if the slot is
 absent (`slotWord`). A state variable that fills its slot is that word; a packed one is its bytes of
 the word (`Ratsol.Layout.Field.get`); `m[k]` is the word at `mappingSlot p k`, and `m[a][b]` the word
-at `mappingSlot (mappingSlot p a) b`.
+at `mappingSlot (mappingSlot p a) b`. For a mapping to a struct, the member of `m[k]` in the struct's
+`i`-th slot is read from the word at `mappingSlot p k + i` (`Ratsol.Layout.memberSlot`) in the same two ways
+as a state variable.
 
 An immutable is read from the word its name has in the contract's code, which the constructor sets once
 (`Env.immutables`). `solc` keeps a value there as on the stack: an `address`, `uintN` or `intN` in the
@@ -79,6 +82,12 @@ inductive Term where
   /-- `m[outer][inner]` for the mapping of mappings `m` at slot `slot`, whose values fill their
       slots. -/
   | nested (old : Bool) (slot : Nat) (outer inner : Term)
+  /-- A member of the struct `m[key]` that fills the struct's `i`-th slot, for the mapping `m` at slot
+      `slot`. -/
+  | member (old : Bool) (slot : Nat) (key : Term) (i : Nat)
+  /-- A member of the struct `m[key]` packed in the bytes `f` of a slot; `f.slot` is its position in the
+      struct. -/
+  | memberField (old : Bool) (slot : Nat) (key : Term) (f : Field)
   /-- `sum(m)`: the sum of `m[a]` over every address `a`, for the mapping `m` at slot `slot`. -/
   | sum (old : Bool) (slot : Nat)
   /-- The `i`-th ghost variable, before the call. -/
@@ -165,6 +174,9 @@ noncomputable def Term.eval (env : Env) : Term → Int
   | .entry old p k => slotWord (env.storage old) (mappingSlot (.ofNat p) (.ofNat (k.eval env).toNat))
   | .nested old p a b => slotWord (env.storage old)
       (mappingSlot (mappingSlot (.ofNat p) (.ofNat (a.eval env).toNat)) (.ofNat (b.eval env).toNat))
+  | .member old p k i => slotWord (env.storage old) (memberSlot (.ofNat p) (.ofNat (k.eval env).toNat) i)
+  | .memberField old p k f => f.get
+      (slotWord (env.storage old) (memberSlot (.ofNat p) (.ofNat (k.eval env).toNat) f.slot))
   | .sum old p => Ratsol.Ghost.mappingSum (slotWord (env.storage old)) p
   | .ghost i => env.ghosts.getD i 0
   | .self => env.self.val
