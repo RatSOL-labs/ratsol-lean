@@ -68,6 +68,41 @@ function quote(uint256 amountIn) returns (uint256 amountOut, bool capped) {
 The names are the specification's own: they need not be the contract's, which may have none, but they cannot be
 those of parameters, state variables, immutables or ghost variables. A single return value is `result`, and may have a name too.
 
+### Structs
+
+This is not in a release yet. A specification reads a struct by its members: `limits.maxDebt` for a
+state variable, `positions[msg.sender].debt` for an entry of a mapping from `address`, `next.maxDebt` for
+a parameter, and `position.range.low` for a member of a struct inside a struct:
+
+```
+function deposit(uint128 amount) {
+  reverts_if msg.value != 0;
+  reverts_if positions[msg.sender].amount + amount > type(uint128).max;
+  ensures positions[msg.sender].amount == old(positions[msg.sender].amount) + amount;
+  ensures positions[msg.sender].debt == old(positions[msg.sender].debt);
+  ensures forall (address a) a != msg.sender ==> positions[a].amount == old(positions[a].amount);
+}
+
+function setLimits(Limits next) {
+  reverts_if msg.value != 0 || msg.sender != limits.keeper;
+  ensures limits.maxDebt == next.maxDebt;
+}
+
+function positionOf(address who) returns (Position) {
+  reverts_if msg.value != 0;
+  ensures result.debt == positions[who].debt;
+}
+```
+
+The type of a parameter or return value is the name of the struct, without `memory` or `calldata`. If several
+structs share the name, write it with the contract that defines it (`Lending.Position`). A struct as a
+whole is no value: it cannot be compared, and `ensures` says of each member what becomes of it. The getter of
+a public struct, or of a mapping to structs, returns the members one by one, as [several return
+values](#several-return-values).
+
+Every member must have a value type or be such a struct. An array, a `string` or a mapping inside a struct is
+not supported, nor is a mapping inside a mapping whose entries are structs, and `sum` cannot add up a member.
+
 ### `receive` and `fallback`
 
 This is not in a release yet. Each has a block of its own, without `function`:
@@ -151,7 +186,7 @@ return value that fits the declared type, if there is one) and `ensures` holds o
 and after the call. If the contract's code or its specification reads `address(this)`, the statement is
 also for any address of the contract (`Interface.ownAddress`); otherwise the address makes no difference,
 and it is `contractAddr`. For a contract with a mapping, each statement assumes `MappingSlotsInjective n`,
-with `n` the number of slots its variables use, and a function's statement assumes the same of the
+with `n` the number of slots its variables use, and `MemberSlotsInjective n w` if it has a mapping to structs that take up to `w` slots, more than one; a function's statement assumes the same of the
 slots of the entries `m[a][b]` its clauses name (see [Assumption: keccak256](#assumption-keccak256)). With an invariant,
 each statement also quantifies over the ghost variables' values before the call, assumes the
 invariant before the call, and asks for it after a call that does not revert, with the ghost
@@ -195,6 +230,8 @@ than intended.
 The semantics computes keccak256 with a C function that is opaque to the Lean kernel, so a proof knows nothing about its values. Proofs that need different keys to have different slots state what they assume as an explicit hypothesis, `MappingSlotsInjective n` (`Ratsol/Layout/Mapping.lean`): for address keys and mappings at slots below `n`, different (slot, key) pairs give different slots, and none of them is below `n`. No axiom is added, so the axiom policy is unchanged, and every theorem that relies on the assumption says so in its statement.
 
 The hypothesis is restricted on purpose. Stated for all inputs, or for 256-bit keys, it would be false for every function, and a theorem assuming it would hold for no reason. `slotsInjective_satisfiable` proves that some function does have the property as stated. Mappings with `uint256` keys will need a weaker form.
+
+A struct in a mapping starts at the slot of its entry and goes on in the slots after it, so for a mapping to structs of several slots it is not enough that the first slots differ. `MemberSlotsInjective n w` (`Ratsol/Layout/MemberSlot.lean`), with `w` the most slots an entry takes, says that the first `w` slots of two different entries have none in common, and that none of them is below `n`. A theorem assumes it only if the contract has such a mapping. `memberSlots_satisfiable` proves that some function has the property.
 
 `MappingSlotsInjective` says nothing of an entry `m[a][b]` of a mapping inside a mapping, whose slot is a hash of another entry's slot. Nor could a hypothesis about all of them: there are `2^320` pairs of addresses and only `2^256` slots. So a theorem assumes it only of the entries its specification names (`Ratsol/Layout/NestedMapping.lean`): `NestedSlotApart n p a b`, the entry's slot is neither below `n` nor the slot of an entry of a mapping at a slot below `n`, and `NestedSlotsDistinct`, for each two named entries, their slots are different unless the mappings and the keys are the same. For an entry whose keys a `forall` binds, the assumption is made inside the `forall`, for each value separately: `forall (address a) forall (address b) allowance[a][b] == …` speaks of every pair whose slot does not collide with the ones the function's specification names. So the specification of a function that writes `m[a][b]` should name that entry: of the slot of an entry it does not name nothing is assumed, and what it says of the rest of the storage may then stay `UNKNOWN`. `nestedSlots_satisfiable` proves that some function has all these properties for any list of entries.
 
