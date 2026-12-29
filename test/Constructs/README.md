@@ -66,10 +66,10 @@ The table leaves out what the examples of [`ratsol-examples`](https://github.com
 
 | Construct | Contract | Correct | Wrong | Should be | Note |
 |---|---|---|---|---|---|
-| `struct` in storage | `StructStorage` | UNSUPPORTED | UNSUPPORTED | as now |  |
-| mapping to a `struct` | `StructInMapping` | UNSUPPORTED | UNSUPPORTED | as now |  |
+| `struct` in storage | `StructStorage` | PROVED | DISPROVED | as now |  |
+| mapping to a `struct` | `StructInMapping` | PROVED | DISPROVED | as now |  |
 | `struct` in memory | `StructMemory` | PROVED | DISPROVED | as now |  |
-| `struct` parameter | `StructParameter` | UNSUPPORTED | UNSUPPORTED | as now |  |
+| `struct` parameter | `StructParameter` | PROVED | DISPROVED | as now |  |
 | fixed-size array in storage | `FixedArrayStorage` | UNSUPPORTED | UNSUPPORTED | as now |  |
 | dynamic array in storage | `DynamicArrayStorage` | UNSUPPORTED | UNSUPPORTED | as now |  |
 | array in memory | `ArrayMemory` | PROVED | DISPROVED | as now |  |
@@ -178,9 +178,6 @@ The reason of an `UNSUPPORTED` result names the construct, with its file and lin
 | `DoWhileLoop` | `` a `do`/`while` loop (ControlFlow.sol:56) `` |
 | `Recursion` | `` the recursive function `_twice` (ControlFlow.sol:70) `` |
 | `DeepRecursion` | `` the recursive function `_twice` (ControlFlow.sol:85) `` |
-| `StructStorage` | `` state variable `point`: type `struct StructStorage.Point` is outside the supported subset (DataTypes.sol:12) `` |
-| `StructInMapping` | `` state variable `points`: type `struct StructInMapping.Point` is outside the supported subset (DataTypes.sol:27) `` |
-| `StructParameter` | `` function `run`: type `struct StructParameter.Point` is outside the supported subset (DataTypes.sol:59) `` |
 | `FixedArrayStorage` | `` state variable `values`: type `uint256[3]` is outside the supported subset (DataTypes.sol:65) `` |
 | `DynamicArrayStorage` | `` state variable `values`: type `uint256[]` is outside the supported subset (DataTypes.sol:75) `` |
 | `ArrayParameter` | `` function `run`: type `uint256[]` is outside the supported subset (DataTypes.sol:115) `` |
