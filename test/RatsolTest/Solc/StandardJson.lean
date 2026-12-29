@@ -111,6 +111,59 @@ def balances : Json := mappingName (typeName "address") (typeName "uint256") "ma
 #guard mentions (error? [var "x" (json% {nodeType: "ArrayTypeName",
   typeDescriptions: {typeString: "uint256[]"}})]) "type `uint256[]` is outside the supported subset"
 
+/-- The definition of the struct `C.name`, with the number `id`. -/
+def structDefinition (id : Nat) (name : String) (members : List (String × Json)) : Json :=
+  let ms := Json.arr (members.map fun (x, t) => json% {name: $x, typeName: $t}).toArray
+  let full := "C." ++ name
+  json% {nodeType: "StructDefinition", id: $id, canonicalName: $full, members: $ms}
+
+/-- The struct with the definition `id`, as a type name. -/
+def structName (id : Nat) (name : String) : Json :=
+  let full := "struct C." ++ name
+  json% {nodeType: "UserDefinedTypeName", referencedDeclaration: $id,
+    typeDescriptions: {typeString: $full}}
+
+/-- The declarations of a contract with the given members, which may use the structs among them. -/
+def withStructs (members : List Json) : Except String Declarations := do
+  let nodes := [contract 1 "C" members]
+  let structs ← readStructs (output nodes)
+  ofC (readDeclarations · [] structs) nodes
+
+def position : Json :=
+  structDefinition 10 "Position" [("amount", typeName "uint128"), ("range", structName 11 "Range")]
+def range : Json := structDefinition 11 "Range" [("low", typeName "int24"), ("high", typeName "int24")]
+
+-- A struct in storage, in a mapping and as a parameter: the struct it needs comes first.
+#guard match withStructs [position, range, var "one" (structName 10 "Position"),
+    var "positions" (mappingName (typeName "address") (structName 10 "Position") ""),
+    function "open" [structName 10 "Position", typeName "bool"]] with
+  | .ok d => d.vars == [⟨"one", struct "C.Position"⟩,
+      ⟨"positions", mapping address (struct "C.Position")⟩] &&
+    d.functions.map Function.signature
+      == ["one()", "positions(address)", "open((uint128,(int24,int24)),bool)"] &&
+    d.structs == [⟨"C.Range", [⟨"low", int 24⟩, ⟨"high", int 24⟩]⟩,
+      ⟨"C.Position", [⟨"amount", uint 128⟩, ⟨"range", struct "C.Range"⟩]⟩]
+  | .error _ => false
+
+def structError? (members : List Json) : Option String :=
+  match withStructs members with
+  | .ok _ => none
+  | .error e => some e
+
+def named : Json := structDefinition 12 "Named" [("name", typeName "string")]
+def linked : Json := structDefinition 13 "Linked"
+  [("next", mappingName (typeName "address") (structName 13 "Linked") "")]
+
+-- Rejected: a struct with a member outside the subset, and one that contains itself. One that nothing
+-- uses is not read.
+#guard mentions (structError? [named, var "x" (structName 12 "Named")])
+  "state variable `x`: struct `C.Named`: type `string` is outside the supported subset"
+#guard mentions (structError? [linked, var "x" (structName 13 "Linked")]) "contains itself"
+#guard (structError? [named, linked]).isNone
+-- Rejected: a mapping in a parameter, even inside a struct.
+#guard mentions (structError? [structDefinition 14 "Book" [("m", balances)],
+  function "f" [structName 14 "Book"]]) "only value-type parameters"
+
 -- An immutable is no variable in storage either, and is kept with the number of its declaration.
 def immutable (name type : String) (id : Nat) (visibility := "public") : Json :=
   (var name (typeName type) visibility "immutable").setObjVal! "id" id

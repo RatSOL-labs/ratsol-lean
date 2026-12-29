@@ -1,4 +1,4 @@
-import Ratsol.Abi.Types
+import Ratsol.Abi.Selector
 import Ratsol.Layout.Packed
 
 /-!
@@ -75,6 +75,16 @@ def structItems (structs : List StructDecl) : List (String × List Item) :=
 /-- `ds` with each struct replaced by its members. -/
 def expand (structs : List StructDecl) (ds : List Decl) : List Item :=
   expandWith (structItems structs) false ds
+
+/-- The types `ts` with each struct replaced by the types of its members: the ABI encodes a struct whose
+members have value types as these, one after the other. -/
+def expandTypes (structs : List StructDecl) (ts : List SolType) : List SolType :=
+  (expand structs (ts.map (⟨"", ·⟩))).map (·.type)
+
+/-- The ABI name of each struct of `structs`: the tuple of its members' types. A struct must come after
+the ones its members have the types of. -/
+def structTuples (structs : List StructDecl) : List (String × String) :=
+  structs.foldl (fun done s => done ++ [(s.name, tupleName done (s.members.map (·.type)))]) []
 
 /-- An immutable's declaration. It has no place in storage: its value is a part of the runtime code. -/
 structure Immutable where
