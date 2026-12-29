@@ -54,7 +54,7 @@ empty specification is not met by every contract.
 
 ### Several return values
 
-This is not in a release yet. A function that returns several values names each of them, and `ensures`
+A function that returns several values names each of them, and `ensures`
 reads them by these names:
 
 ```
@@ -70,7 +70,7 @@ those of parameters, state variables, immutables or ghost variables. A single re
 
 ### Structs
 
-This is not in a release yet. A specification reads a struct by its members: `limits.maxDebt` for a
+A specification reads a struct by its members: `limits.maxDebt` for a
 state variable, `positions[msg.sender].debt` for an entry of a mapping from `address`, `next.maxDebt` for
 a parameter, and `position.range.low` for a member of a struct inside a struct:
 
@@ -107,7 +107,7 @@ storage after a function that writes one may stay `UNKNOWN`. `sum` cannot add up
 
 ### Events
 
-This is not in a release yet. `emits` lists the events of a call that does not revert, in the order of the calls to `emit`:
+`emits` lists the events of a call that does not revert, in the order of the calls to `emit`:
 
 ```
 function pay(address to, uint128 amount) {
@@ -140,7 +140,7 @@ the words of its `indexed` arguments as topics, and those of the others as data.
 
 ### `receive` and `fallback`
 
-This is not in a release yet. Each has a block of its own, without `function`:
+Each has a block of its own, without `function`:
 
 ```
 receive() {
@@ -162,7 +162,7 @@ not supported. Neither is a contract that has `receive` or `fallback` next to an
 
 ### Inherited variables and functions
 
-This is not in a release yet. A specification is about one contract, with what it inherits: it names the
+A specification is about one contract, with what it inherits: it names the
 state variables and immutables of the base contracts as its own, and specifies each public function the contract has in the end,
 the version that overrides the others. If two state variables or immutables of the contract and its bases have the same name, which Solidity
 allows if one is `private`, a specification cannot use the name.
@@ -192,7 +192,7 @@ spec Vault {
 
 ## Immutables
 
-This is not in a release yet. An `immutable` is named like a state variable, whatever its visibility. A function's theorem holds for
+An `immutable` is named like a state variable, whatever its visibility. A function's theorem holds for
 all values of the immutables, as it does for any storage, so what a function relies on is said in an
 invariant, which the deployment establishes with the values the constructor sets:
 

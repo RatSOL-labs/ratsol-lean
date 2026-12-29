@@ -19,7 +19,7 @@ A `PROVED` result is a theorem the Lean kernel accepted. This page lists what ha
 
 ## The semantics
 
-The theorems run the contract on [RatSOL-labs/EVMYulLean](https://github.com/RatSOL-labs/EVMYulLean), a fork of Nethermind's formal model of Yul and the EVM. `lakefile.lean` pins it by the tag `ratsol-v0.7`, and `lake-manifest.json` by commit. That is the version on `main`, which is not in a release yet: `ratsol` 0.1.0 uses `ratsol-v0.6`. The fork starts from upstream commit `047f630`, and what the fork changed in the semantics can be reviewed as one diff:
+The theorems run the contract on [RatSOL-labs/EVMYulLean](https://github.com/RatSOL-labs/EVMYulLean), a fork of Nethermind's formal model of Yul and the EVM. `lakefile.lean` pins it by the tag `ratsol-v0.7`, and `lake-manifest.json` by commit. `ratsol` 0.2.0 uses this version, and 0.1.0 uses `ratsol-v0.6`. The fork starts from upstream commit `047f630`, and what the fork changed in the semantics can be reviewed as one diff:
 
 ```bash
 git diff upstream-047f630 ratsol-v0.7 -- EvmYul
@@ -43,9 +43,9 @@ These are tests and a review, not a proof that the model is the EVM.
 ### What the theorem does not cover
 
 - **Other calldata.** The theorem is about calls whose calldata is exactly the selector of a function and its encoded arguments, and, for a contract with `receive` or `fallback`, about the calls that run them. For any other calldata, what happens is up to the code `solc` writes to select a function and decode its arguments. That code reverts on an unknown selector, on arguments that are too short and on a value outside its type, and ignores bytes after the arguments. For Owner, Vault, Tally, Token and Range, theorems prove the reverts on an unknown selector and on short calldata; for other contracts this is trusted. A contract whose source reads calldata itself, with `msg.data` or in inline assembly, is `UNSUPPORTED`, and so is one that inherits from a contract that does, or is compiled with a library or a free function that does, even if it does not call that code.
-- **`receive` and `fallback`.** The released version reports a contract that has one as `UNSUPPORTED`. The next one proves them: `receive` for empty calldata, and `fallback` for every calldata that selects no function and does not go to `receive`. A specification cannot mention the calldata, so a `fallback` that takes it as a parameter stays `UNSUPPORTED`.
+- **`receive` and `fallback`.** `receive` is proved for empty calldata, and `fallback` for every calldata that selects no function and does not go to `receive`. A specification cannot mention the calldata, so a `fallback` that takes it as a parameter stays `UNSUPPORTED`.
 - **The types in `returns (...)`.** They are not compared with the contract's. A wrong one changes what the specification says about the returned values. Only a struct is compared by name, for parameters and return values: the ABI tuple does not say which member is which.
-- **Events.** In the released version, a specification cannot say which events a call emits. In the next one, `emits` lists them; a function without `emits` clauses says nothing about its events, and neither does any specification about those of the constructor.
+- **Events.** `emits` lists the events of a call; a function without `emits` clauses says nothing about its events, and neither does any specification about those of the constructor.
 
 ## Reading the Yul and the specification
 
@@ -54,7 +54,7 @@ The theorem is about two texts, `solc`'s `irOptimized` output and the specificat
 - the parser and its lowering to the semantics' syntax tree (`Ratsol/Yul/`). The tree is printed again and must give back the text (see [READING-SOLC.md](READING-SOLC.md#reading-solcs-yul));
 - the translation of a specification into statements (`Ratsol/Spec/`). Each mutant in `ratsol-examples` with a specification must fail it.
 
-The theorem also takes the contract's interface: its state variables, immutables, selectors and, if the specification has `emits` clauses, events, and whether its address matters. `ratsol-core` reads the declarations from `solc`'s AST, computes slots, selectors and the topics of events by Lean's own rules (`Ratsol/Layout/`, `Ratsol/Abi/`), and stops with `ERROR` if they differ from the ones `solc` reports. For the theorem about the deployment it also takes the bytecode and the types of the constructor's parameters from `solc`'s output; nothing compares those types with the Yul. An immutable has no place that `solc` reports, so its name, type and number are taken from the AST as they are. (Contracts with immutables, and `address(this)`, are supported on `main`, not in a release yet.)
+The theorem also takes the contract's interface: its state variables, immutables, selectors and, if the specification has `emits` clauses, events, and whether its address matters. `ratsol-core` reads the declarations from `solc`'s AST, computes slots, selectors and the topics of events by Lean's own rules (`Ratsol/Layout/`, `Ratsol/Abi/`), and stops with `ERROR` if they differ from the ones `solc` reports. For the theorem about the deployment it also takes the bytecode and the types of the constructor's parameters from `solc`'s output; nothing compares those types with the Yul. An immutable has no place that `solc` reports, so its name, type and number are taken from the AST as they are.
 
 ## ratsol-core and ratsol-cli
 
