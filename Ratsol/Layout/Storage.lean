@@ -94,8 +94,8 @@ structure Immutable where
   id : Nat
   deriving DecidableEq, Repr
 
-/-- A state variable, or a member of one, and its place in storage: its slot, and the byte offset within the slot's word
-where it starts. -/
+/-- A state variable, or a member of one, and its place in storage: its slot, and the byte offset within
+the slot's word where it starts. -/
 structure Placed where
   name : String
   type : SolType

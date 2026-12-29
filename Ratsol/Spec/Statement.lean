@@ -235,8 +235,8 @@ def Checked.statement (c : Checked) (code : Ast.YulContract) (f : FunSpec) : Pro
 arguments of the types `params`, a deployment `deploy caller value words`, for the ABI words of the
 arguments, that ends normally leaves a storage in which the invariant holds, with the ghost
 variables at their values at deployment and the immutables at the values the constructor set
-(`immutablesAfter`). `self` is the address `deploy` deploys to. Under the specification's keccak256 hypotheses. A
-deployment that reverts establishes nothing and needs nothing. -/
+(`immutablesAfter`). `self` is the address `deploy` deploys to. Under the specification's keccak256
+hypotheses. A deployment that reverts establishes nothing and needs nothing. -/
 def Checked.initStatement (c : Checked) (params : List SolType)
     (deploy : AccountAddress → UInt256 → List Nat → Except Yul.Exception (Yul.State × List Literal))
     (self : AccountAddress := contractAddr) : Prop :=

@@ -96,8 +96,9 @@ structure Contract where
   source : String
   name : String
   decls : Declarations
-  /-- The types of the constructor's parameters, a struct as the types of its members, or why they are outside the supported subset. The
-  reason is kept instead of failing: the functions' theorems do not need the constructor. -/
+  /-- The types of the constructor's parameters, a struct as the types of its members, or why they are
+  outside the supported subset. The reason is kept instead of failing: the functions' theorems do not need
+  the constructor. -/
   constructorParams : Except String (List SolType)
   /-- `receive` and `fallback`, those the contract has: a call runs them without their selector. -/
   unselected : List Found
@@ -345,9 +346,9 @@ def readDeclarations (chain : List Json) (sources : Sources := [])
            immutables := parts.flatMap (·.immutables),
            structs := ← parts.foldlM (init := []) fun acc p => mergeStructs acc p.structs }
 
-/-- The types of the constructor's parameters, in order, a struct as the types of its members, for a contract with the given `lineage`: none
-if the contract declares no constructor. An error if one is outside the supported subset. The
-constructors of base contracts do not count: the contract itself gives them their arguments. -/
+/-- The types of the constructor's parameters, in order, a struct as the types of its members, for a
+contract with the given `lineage`: none if the contract declares no constructor. An error if one is
+outside the supported subset. The constructors of base contracts do not count: the contract itself gives them their arguments. -/
 def readConstructorParams (chain : List Json) (sources : Sources := [])
     (structs : Structs := fun _ => none) : Except String (List SolType) := do
   let c :: _ := chain | throw "no contract"

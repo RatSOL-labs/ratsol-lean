@@ -15,8 +15,8 @@ A parameter keeps its Solidity name unless a specification cannot use it: it has
 keyword or has a `$`, or it is the name of a state variable or an immutable, which Solidity
 lets a parameter shadow. It is then called `arg0`, `arg1`, ... by its position. Several return values keep their names in the
 same way, or are called `ret0`, `ret1`, ...; a single one is `result`. A specification can describe
-return values of type `uintN`, `intN`, `bytesN`, `address` or `bool` and structs of these; for a function that returns
-anything else, a comment gives the types instead.
+return values of type `uintN`, `intN`, `bytesN`, `address` or `bool` and structs of these; for a function
+that returns anything else, a comment gives the types instead.
 -/
 
 namespace Ratsol.Spec
