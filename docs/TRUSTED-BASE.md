@@ -44,7 +44,7 @@ These are tests and a review, not a proof that the model is the EVM.
 
 - **Other calldata.** The theorem is about calls whose calldata is exactly the selector of a function and its encoded arguments, and, for a contract with `receive` or `fallback`, about the calls that run them. For any other calldata, what happens is up to the code `solc` writes to select a function and decode its arguments. That code reverts on an unknown selector, on arguments that are too short and on a value outside its type, and ignores bytes after the arguments. For Owner, Vault, Tally, Token and Range, theorems prove the reverts on an unknown selector and on short calldata; for other contracts this is trusted. A contract whose source reads calldata itself, with `msg.data` or in inline assembly, is `UNSUPPORTED`, and so is one that inherits from a contract that does, or is compiled with a library or a free function that does, even if it does not call that code.
 - **`receive` and `fallback`.** The released version reports a contract that has one as `UNSUPPORTED`. The next one proves them: `receive` for empty calldata, and `fallback` for every calldata that selects no function and does not go to `receive`. A specification cannot mention the calldata, so a `fallback` that takes it as a parameter stays `UNSUPPORTED`.
-- **The types in `returns (...)`.** They are not compared with the contract's. A wrong one changes what the specification says about the returned values.
+- **The types in `returns (...)`.** They are not compared with the contract's. A wrong one changes what the specification says about the returned values. Only a struct is compared by name, for parameters and return values: the ABI tuple does not say which member is which.
 - **Events.** A specification cannot say which events a call emits.
 
 ## Reading the Yul and the specification
@@ -88,7 +88,7 @@ The theorem is about `solc`'s Yul. That the bytecode does what the Yul does, opt
 
 ## What a DISPROVED result relies on
 
-A counterexample is replayed before it is reported: `ratsol-core` runs the call on the semantics and evaluates the specification on it. `Ratsol.Replay.replay_violated` proves that a call found in violation refutes the function's statement, under the same keccak256 hypothesis, and for entries `m[a][b]` with keys that are values of the call, that their slots do not collide with other slots (`NestedSlotsApart`). So such a result relies on the semantics, the parser, the translation and `solc` as above, and also on compiled code, `ffi.KEC` included, to compute the replay as Lean defines it. The solver that proposed the call is not trusted.
+A counterexample is replayed before it is reported: `ratsol-core` runs the call on the semantics and evaluates the specification on it. `Ratsol.Replay.replay_violated` proves that a call found in violation refutes the function's statement, under the same keccak256 hypothesis, and for entries `m[a][b]` with keys that are values of the call, that their slots do not collide with other slots (`NestedSlotsApart`), and for a mapping to structs of several slots, `MemberSlotsInjective`. So such a result relies on the semantics, the parser, the translation and `solc` as above, and also on compiled code, `ffi.KEC` included, to compute the replay as Lean defines it. The solver that proposed the call is not trusted.
 
 ## Repeating a result
 
