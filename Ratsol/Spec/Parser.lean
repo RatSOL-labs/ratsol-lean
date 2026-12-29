@@ -9,16 +9,20 @@ and column. There is no partial result.
 
 ```
 file      := 'spec' NAME '{' (function | unselected | ghost | invariant)* '}'
-function  := 'function' NAME '(' (type NAME (',' type NAME)*)? ')' ('returns' '(' returns ')')?
+function  := 'function' NAME '(' (value NAME (',' value NAME)*)? ')' ('returns' '(' returns ')')?
              '{' clause* '}'
 unselected := ('receive' | 'fallback') '(' ')' '{' clause* '}'
-returns   := type NAME? (',' type NAME?)*
+returns   := value NAME? (',' value NAME?)*
 ghost     := 'ghost' type NAME '=' NUMBER ';'
 invariant := 'invariant' expr ';'
 clause    := ('requires' | 'reverts_if' | 'ensures') expr ';' | 'update' NAME '=' expr ';'
 type      := 'uint8' | ... | 'uint256' | 'uint' | 'int8' | ... | 'int256' | 'int'
            | 'bytes1' | ... | 'bytes32' | 'address' | 'bool'
+value     := type | path
+path      := NAME ('.' NAME)*
 ```
+
+A `value` that is not a `type` is the name of a struct.
 
 Expressions, from the loosest to the tightest binding operator:
 
@@ -33,10 +37,10 @@ Expressions, from the loosest to the tightest binding operator:
 | `+`, `-` | left |
 | `*`, `/`, `%` | left |
 | `**` | right |
-| `!`, `-` (prefix), `m[k]` (postfix) | |
+| `!`, `-` (prefix), `m[k]`, `e.path` (postfix) | |
 
 The primary expressions are numbers, `true`, `false`, `msg.sender`, `msg.value`, `address(this)`,
-`result`, `old(e)`, `type(T).max`, `type(T).min`, `sum(m)` for a name `m`, names, `(e)` and `forall (T x) e`,
+`result`, `old(e)`, `type(T).max`, `type(T).min`, `sum(m)` for a path `m`, paths, `(e)` and `forall (T x) e`,
 whose body extends as far to the right as possible. `sum`, `ghost`, `invariant`, `update`, `receive`
 and `fallback` are not keywords: `sum` followed by `(` is a sum, and the others only start a
 declaration, a block or a clause. As in Solidity, `?:` binds looser than `||`, and comparisons looser
@@ -131,6 +135,29 @@ def typeName : P SolType
     | none => .error ⟨p, s!"expected a type (uintN, intN, bytesN, address or bool), found '{n}'"⟩
   | ts => fail eof "a type" ts
 
+/-- `x` followed by `.y`, zero or more times: a name, or the path to a member. The name of a member may
+be a keyword. -/
+def path (x : String) : P String
+  | ⟨.sym ".", _⟩ :: ⟨.ident y, _⟩ :: ts => path (x ++ "." ++ y) ts
+  | ⟨.sym ".", _⟩ :: ts => fail eof "the name of a member" ts
+  | ts => .ok (x, ts)
+
+/-- Is `n` spelled like an elementary type, or like a type that is not a struct? Then it is not the name
+of one: `uint7`, `string`. -/
+def looksElementary (n : String) : Bool :=
+  let letters := n.toList.takeWhile (!·.isDigit)
+  ["uint", "int", "bytes", "byte", "string", "fixed", "ufixed", "mapping", "address", "bool"].any
+    (·.toList == letters)
+
+/-- The type of a parameter or of a return value: `typeName`, or the name of a struct as written. -/
+def valueType : P SolType
+  | ⟨.ident n, p⟩ :: ts =>
+    if looksElementary n || n ∈ keywords then typeName eof (⟨.ident n, p⟩ :: ts)
+    else do
+      let (s, ts) ← path eof n ts
+      return (.struct s, ts)
+  | ts => typeName eof ts
+
 mutual
 /-- An expression. -/
 def expr : Nat → P Expr
@@ -168,7 +195,7 @@ def climb : Nat → Nat → Expr → P Expr
       | none => .ok (lhs, ts)
     | [] => .ok (lhs, [])
 
-/-- `!e`, `-e` (which is `0 - e`), or a primary expression followed by indices. -/
+/-- `!e`, `-e` (which is `0 - e`), or a primary expression followed by indices and members. -/
 def unary : Nat → P Expr
   | 0, ts => fail eof "a less deeply nested expression" ts
   | fuel + 1, ⟨.sym "!", _⟩ :: ts => do
@@ -181,13 +208,18 @@ def unary : Nat → P Expr
     let (e, ts) ← primary fuel ts
     indices fuel e ts
 
-/-- `[k]`, zero or more times, after `e`. -/
+/-- `[k]` or `.x`, zero or more times, after `e`. -/
 def indices : Nat → Expr → P Expr
   | 0, _, ts => fail eof "fewer indices" ts
   | fuel + 1, e, ⟨.sym "[", _⟩ :: ts => do
     let (k, ts) ← expr fuel ts
     let ((), ts) ← symbol eof "]" ts
     indices fuel (.index e k) ts
+  | fuel + 1, e, ⟨.sym ".", _⟩ :: ts => do
+    let (x, ts) ← match ts with
+      | ⟨.ident x, _⟩ :: ts => path eof x ts
+      | ts => fail eof "the name of a member" ts
+    indices fuel (.member e x) ts
   | _ + 1, e, ts => .ok (e, ts)
 
 def primary : Nat → P Expr
@@ -230,11 +262,14 @@ def primary : Nat → P Expr
       return (e, ts)
     | ⟨.ident "sum", _⟩ :: ⟨.sym "(", _⟩ :: ts => do
       let (m, ts) ← ident eof ts
+      let (m, ts) ← path eof m ts
       let ((), ts) ← symbol eof ")" ts
       return (.sum m, ts)
     | ⟨.ident n, p⟩ :: ts =>
       if n ∈ keywords then .error ⟨p, s!"expected an expression, found the keyword '{n}'"⟩
-      else .ok (.name n, ts)
+      else do
+        let (x, ts) ← path eof n ts
+        return (.name x, ts)
     | ts => fail eof "an expression" ts
 end
 
@@ -264,7 +299,7 @@ def clauses : Nat → P (List Clause)
 def params : Nat → P (List Param)
   | 0, ts => fail eof "fewer parameters" ts
   | fuel + 1, ts => do
-    let (t, ts) ← typeName eof ts
+    let (t, ts) ← valueType eof ts
     let (x, ts) ← ident eof ts
     match ts with
     | ⟨.sym ",", _⟩ :: ts => do
@@ -277,7 +312,7 @@ def params : Nat → P (List Param)
 def returnValues : Nat → P (List Param)
   | 0, ts => fail eof "fewer return values" ts
   | fuel + 1, ts => do
-    let (t, ts) ← typeName eof ts
+    let (t, ts) ← valueType eof ts
     let (x, ts) ← match ts with
       | ⟨.ident _, _⟩ :: _ => ident eof ts
       | _ => pure ("", ts)

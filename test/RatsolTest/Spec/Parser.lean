@@ -107,6 +107,22 @@ example : expr "x && forall (address a) a != msg.sender ==> m[a] == old(m[a])" =
       (.bin .imp (.bin .ne (n "a") .sender) (.bin .eq (.index (n "m") (n "a")) (.old (.index (n "m") (n "a"))))))) := by
   decide
 
+-- Members: a path after a name is a part of the name, and one after anything else is not. The name of a
+-- member may be a keyword.
+example : expr "limits.max.debt + s.m[k] - sum(s.m)" = .ok
+    (.bin .sub (.bin .add (n "limits.max.debt") (.index (n "s.m") (n "k"))) (.sum "s.m")) := by decide
+example : expr "m[k].a.old == result.debt" = .ok
+    (.bin .eq (.member (.index (n "m") (n "k")) "a.old") (.member .result "debt")) := by decide
+example : expr "m[k]." = .error "line 1, column 38: expected the name of a member, found ';'" := by decide
+example : expr "x.1" = .error "line 1, column 35: expected the name of a member, found '1'" := by decide
+
+-- The type of a parameter or of a return value may be a struct, by its name or its full name.
+example : (parse "spec C { function f(P p, C.P q) returns (P) { } }").map
+      (·.functions.map fun f => (f.params, f.returns)) =
+    .ok [([⟨.struct "P", "p"⟩, ⟨.struct "C.P", "q"⟩], [⟨.struct "P", ""⟩])] := by decide
+example : parse "spec C { ghost P g = 0; }" =
+    .error "line 1, column 16: expected a type (uintN, intN, bytesN, address or bool), found 'P'" := by decide
+
 -- Errors, with a line and column.
 example : parse "spec C { function f() { ensures x } }" =
     .error "line 1, column 35: expected ';', found '}'" := by decide

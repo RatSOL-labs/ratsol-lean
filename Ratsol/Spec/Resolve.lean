@@ -375,6 +375,7 @@ def resolve (s : Scope) : Expr → Except String Typed
     match ← resolve s k with
     | .addr key => .ok (.num (.entry s.old p.slot key))
     | r => .error s!"the key of '{p.name}' must be an address, not {r.describe}"
+  | .member _ _ => .error "only a state variable, a parameter or a return value has members"
   | .sum m => do
     let p ← s.mapping m
     .ok (.num (.sum s.old p.slot))
