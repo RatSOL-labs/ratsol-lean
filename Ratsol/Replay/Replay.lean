@@ -315,7 +315,7 @@ theorem decode_encode {t : SolType} (ht : t.WellFormed) {x : Nat} (hx : x < t.bo
     rw [Nat.mod_eq_of_lt hlt, Nat.mul_div_cancel_left _ (Nat.two_pow_pos _)]
   | address => exact Nat.mod_eq_of_lt (Nat.lt_trans hx (by decide))
   | bool => exact Nat.mod_eq_of_lt (Nat.lt_trans hx (by decide))
-  | mapping => exact absurd hx (Nat.not_lt_zero _)
+  | mapping | struct => exact absurd hx (Nat.not_lt_zero _)
 
 /-- A value of `t` is what is read from its ABI word. -/
 theorem returnedValue?_encode {t : SolType} (ht : t.WellFormed) {x : Nat} (hx : x < t.bound) :

@@ -156,10 +156,7 @@ def _root_.Ratsol.Abi.SolType.bound : SolType → Nat
   | .fixedBytes size => 2 ^ (8 * size)
   | .address => 2 ^ 160
   | .bool => 2
-  | .mapping _ _ => 0
-
-/-- The number of slots the state variables take. -/
-def slotCount (vars : List Placed) : Nat := (vars.map (·.slot)).foldl max 0 + 1
+  | .mapping _ _ | .struct _ => 0
 
 /-- The entries `m[a][b]` that the clauses of a function read. -/
 def FunSpec.nestedEntries (f : FunSpec) : List NestedEntry :=
@@ -229,6 +226,7 @@ def typed (t : SolType) (term : Term) : Typed :=
 def stateVar (old : Bool) (p : Placed) : Except String Typed :=
   match p.type with
   | .mapping _ _ => .error s!"the mapping '{p.name}' needs an index"
+  | .struct _ => .error s!"'{p.name}' is a struct that the interface does not define"
   | t => .ok (typed t (if p.offset = 0 ∧ p.size = 32 then .word old p.slot else .field old p.field))
 
 /-- The immutable `m`: its whole word if its value fills it, and otherwise the bytes of the word that
@@ -242,7 +240,7 @@ def immutableTerm (m : Immutable) : Term :=
   | .address => .immutableField ⟨word, 0, 20⟩
   | .uint bits | .int bits =>
     if bits = 256 then .immutable word else .immutableField ⟨word, 0, bits / 8⟩
-  | .bool | .mapping _ _ => .immutable word
+  | .bool | .mapping _ _ | .struct _ => .immutable word
 
 /-- Whether `x` is already declared where `s` is. -/
 def Scope.declares (s : Scope) (x : String) : Bool :=
