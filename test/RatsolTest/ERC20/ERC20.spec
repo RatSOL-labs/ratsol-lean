@@ -3,9 +3,8 @@
 // Each function's clauses say when a call reverts (reverts_if: exactly then) and what holds after a
 // call that does not (ensures). Unprefixed state variables in ensures are read after the call,
 // old(...) before it. Arithmetic is on integers: it does not wrap around. Calls are well-encoded:
-// arguments of the declared types, any caller, any msg.value and any storage. The clauses say nothing
-// about the events: an event changes neither the storage, nor the returned value, nor when a call
-// reverts.
+// arguments of the declared types, any caller, any msg.value and any storage. emits lists the events of
+// a call that does not revert: exactly these, in this order.
 spec ERC20 {
   // approve sets the allowance of `spender` over the caller's tokens to value, whatever it was, and
   // returns true. No other allowance, no balance, and not the total supply, changes.
@@ -17,6 +16,7 @@ spec ERC20 {
     ensures forall (address a) balanceOf[a] == old(balanceOf[a]);
     ensures totalSupply == old(totalSupply);
     ensures result;
+    emits Approval(msg.sender, spender, value);
   }
 
   // transfer moves value from the caller to `to` and returns true. It needs enough balance and
@@ -34,6 +34,7 @@ spec ERC20 {
     ensures forall (address a) forall (address b) allowance[a][b] == old(allowance[a][b]);
     ensures totalSupply == old(totalSupply);
     ensures result;
+    emits Transfer(msg.sender, to, value);
   }
 
   // transferFrom moves value from `from` to `to`, as transfer does, and returns true. It needs an
@@ -57,6 +58,7 @@ spec ERC20 {
     ensures forall (address a) a != from && a != to ==> balanceOf[a] == old(balanceOf[a]);
     ensures totalSupply == old(totalSupply);
     ensures result;
+    emits Transfer(from, to, value);
   }
 
   // The getters of the public variables.

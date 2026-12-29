@@ -276,6 +276,8 @@ def main : IO UInt32 := do
       "unknown"⟩,
     ⟨"ERC20UncheckedAllowance transferFrom", erc20UncheckedAllowanceCode, erc20,
       "transferFrom(address,address,uint256)", noAllowanceCx, "violated: not reverted"⟩,
+    ⟨"ERC20SilentTransferFrom transferFrom", erc20SilentTransferFromCode, erc20,
+      "transferFrom(address,address,uint256)", spendCx, "violated: wrong events"⟩,
     ⟨"ERC20 transferFrom without an allowance", erc20Code, erc20,
       "transferFrom(address,address,uint256)", noAllowanceCx, "holds"⟩,
     ⟨"EventsBuggy transfer", eventsBuggyCode, events, "transfer(address,uint256)", eventsCx,
