@@ -188,6 +188,17 @@ theorem entry_words (hinj : MappingSlotsInjective 1) (σ : Storage) (a b : Accou
 
 #assert_proved entry_words
 
+-- members of a struct in a mapping, read through a function on numbers
+theorem member_words (hinj : MappingSlotsInjective 1) (hmembers : MemberSlotsInjective 1 2) (σ : Storage)
+    (a b : AccountAddress) (h : a.val = b.val)
+    (hw : slotWord σ (memberSlot (.ofNat 0) (.ofNat a.val) 1) < 2 ^ 100) :
+    slotWord σ (memberSlot (.ofNat 0) (.ofNat b.val) 1) * slotWord σ (memberSlot (.ofNat 0)
+      (.ofNat a.val) 1) < 2 ^ 200
+      ∧ memberSlot (.ofNat 0) (.ofNat a.val) 1 ≠ mappingSlot (.ofNat 0) (.ofNat b.val) := by
+  vc_solver
+
+#assert_proved member_words
+
 -- the signed value of an `int24`, by the sign, times a number
 theorem signed_product (x y : Nat) (hx : x < 2 ^ 24) (hy : y < 10)
     (h : Ratsol.Math.signedValue 24 x < 0) : Ratsol.Math.signedValue 24 x * (y : Int) ≤ 0 := by

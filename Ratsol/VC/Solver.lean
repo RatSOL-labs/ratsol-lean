@@ -22,13 +22,14 @@ of the new goal proves the old one:
    known size as numbers, powers of two as literals, words compared by their numbers), and a
    storage word is read through a function on slot numbers: `slotWord σ k` becomes
    `storageNat σ k.toNat`, and the slot of a mapping entry `(mappingSlot p k).toNat` becomes
-   `entryNat p.toNat k.toNat`;
+   `entryNat p.toNat k.toNat`, that of a member of a struct in a mapping `memberNat p.toNat k.toNat i`. For
+   a contract with such a mapping, the slots are compared by their keys before that (`vc_mapping_simp`);
 2. for each such read, its bound is added (a word is below `2 ^ 256`), and for each pair of entries,
    what the collision freedom hypothesis (`MappingSlotsInjective n`) says of them, if the goal has
    one;
 3. every other term that is not arithmetic, such as an address `caller.val`, becomes a variable,
-   with its bound for an address or a word, and so do the two functions `storageNat σ` and
-   `entryNat`: the solver only knows that they are functions;
+   with its bound for an address or a word, and so do the functions `storageNat σ`, `entryNat` and
+   `memberNat`: the solver only knows that they are functions;
 4. the hypotheses that are still not in the solver's language are dropped.
 
 When the goal is not closed, the tactic fails with a message that says why: the solver found a
@@ -46,6 +47,9 @@ def storageNat (σ : Storage) (n : Nat) : Nat := slotWord σ (.ofNat n)
 /-- The slot of the entry for key `k` of the mapping at slot `p`, as a number. -/
 def entryNat (p k : Nat) : Nat := (mappingSlot (.ofNat p) (.ofNat k)).toNat
 
+/-- The `i`-th slot of the struct for key `k` in the mapping at slot `p`, as a number. -/
+def memberNat (p k i : Nat) : Nat := (memberSlot (.ofNat p) (.ofNat k) i).toNat
+
 theorem slotWord_eq_storageNat (σ : Storage) (k : UInt256) :
     slotWord σ k = storageNat σ k.toNat := by
   simp only [storageNat, Ratsol.UInt256.ofNat_toNat]
@@ -53,6 +57,10 @@ theorem slotWord_eq_storageNat (σ : Storage) (k : UInt256) :
 theorem mappingSlot_toNat (p k : UInt256) :
     (mappingSlot p k).toNat = entryNat p.toNat k.toNat := by
   simp only [entryNat, Ratsol.UInt256.ofNat_toNat]
+
+theorem memberSlot_toNat (p k : UInt256) (i : Nat) :
+    (memberSlot p k i).toNat = memberNat p.toNat k.toNat i := by
+  simp only [memberNat, Ratsol.UInt256.ofNat_toNat]
 
 theorem word_eq_iff (a b : UInt256) : a = b ↔ a.toNat = b.toNat :=
   ⟨fun h => h ▸ rfl, Ratsol.UInt256.ext'⟩
@@ -63,6 +71,10 @@ theorem storageNat_lt (σ : Storage) (n : Nat) :
 
 theorem entryNat_lt (p k : Nat) :
     entryNat p k < 115792089237316195423570985008687907853269984665640564039457584007913129639936 :=
+  Ratsol.UInt256.toNat_lt _
+
+theorem memberNat_lt (p k i : Nat) :
+    memberNat p k i < 115792089237316195423570985008687907853269984665640564039457584007913129639936 :=
   Ratsol.UInt256.toNat_lt _
 
 /-- The first half of collision freedom for two entries, as numbers: different pairs of mapping slot
@@ -97,12 +109,20 @@ theorem entryNat_ge {n : Nat} (hinj : MappingSlotsInjective n) (p k : Nat) :
   exact hinj.2 (.ofNat p) (.ofNat k) (by rw [Ratsol.UInt256.toNat_ofNat]; exact hp)
     (by rw [Ratsol.UInt256.toNat_ofNat]; exact hk)
 
+/-- Compares the slots by their keys, if the contract has a mapping to a struct of several slots. -/
+elab "vc_member_simp" : tactic => do
+  if (← getGoals).isEmpty then return
+  let has ← withMainContext do
+    return (← getLCtx).any fun d => !d.isImplementationDetail && isMembersHyp d.type
+  if has then evalTactic (← `(tactic| vc_mapping_simp))
+
 /-- Step 1: drops the code equations and simplifies the goal as `vc_leaf` does, with storage words
     and entry slots read through `storageNat` and `entryNat`. -/
 syntax "vc_solver_normalize" : tactic
 macro_rules | `(tactic| vc_solver_normalize) => `(tactic| (
   clear_code_eqns
   try vc_sum_facts
+  try vc_member_simp
   try simp (config := { implicitDefEqProofs := false }) (disch := vc_hyp_disch) only
     [Ratsol.VC.exists_returned_word, Ratsol.VC.exists_returned_word_only,
     Ratsol.VC.exists_returned_scaled_word, Ratsol.VC.exists_returned_scaled_word_only,
@@ -111,7 +131,7 @@ macro_rules | `(tactic| vc_solver_normalize) => `(tactic| (
     Ratsol.Math.signedValue, Ratsol.Abi.signExtend, Nat.reduceSub, ne_eq,
     Ratsol.VC.addr_eq_iff, Ratsol.UInt256.land_ofNat, Ratsol.VC.ofUInt256_ofNat_val,
     Ratsol.VC.Solver.slotWord_eq_storageNat, Ratsol.VC.Solver.mappingSlot_toNat,
-    Ratsol.VC.Solver.word_eq_iff,
+    Ratsol.VC.Solver.memberSlot_toNat, Ratsol.VC.Solver.word_eq_iff,
     Ratsol.UInt256.toNat_ofNat, Nat.mod_eq_of_lt, Ratsol.VC.orSep,
     Ratsol.VC.andMask, Ratsol.VC.readDiv, Ratsol.VC.readMod, Ratsol.VC.castDiv, Ratsol.VC.castMod,
     Nat.reducePow, Int.reducePow, Nat.reduceMul, Nat.reduceMod, Nat.pow_zero,
@@ -135,11 +155,13 @@ def isSolverSort (t : Expr) : MetaM Bool := do
   return t.isConstOf ``Nat || t.isConstOf ``Int || t.isConstOf ``Bool || t.isProp
 
 /-- What step 3 makes variables of, and what step 2 needs: the terms of `e` that are not arithmetic
-    (without bound variables in them), the reads `storageNat σ n` and the entries `entryNat p k`. -/
+    (without bound variables in them), the reads `storageNat σ n`, the entries `entryNat p k` and the
+    members `memberNat p k i`. -/
 structure Atoms where
   atoms : Array Expr := #[]
   reads : Array Expr := #[]
   entries : Array Expr := #[]
+  members : Array Expr := #[]
 
 /-- Collects the atoms of `e`, a term of a type the solver reads. -/
 partial def collect (e : Expr) : StateT Atoms MetaM Unit := do
@@ -164,6 +186,10 @@ partial def collect (e : Expr) : StateT Atoms MetaM Unit := do
         return
       if n == ``Ratsol.VC.Solver.entryNat && args.size == 2 then
         modify fun s => if s.entries.contains e then s else { s with entries := s.entries.push e }
+        collect args[0]!; collect args[1]!
+        return
+      if n == ``Ratsol.VC.Solver.memberNat && args.size == 3 then
+        modify fun s => if s.members.contains e then s else { s with members := s.members.push e }
         collect args[0]!; collect args[1]!
         return
       -- the arguments that are types or instances are no atoms (`addAtom`)
@@ -217,14 +243,16 @@ def contextAtoms : TacticM Atoms := do
     let (_, s) ← (props.forM collect).run {}
     return s
 
-/-- Steps 2 and 3 on the main goal: the facts about reads, entries and atoms, then the atoms and the
-    two functions as variables. -/
+/-- Steps 2 and 3 on the main goal: the facts about reads, entries, members and atoms, then the atoms and
+    the functions as variables. -/
 def abstract : TacticM Unit := withMainContext do
   let s ← contextAtoms
   for r in s.reads do
     addFact (← mkAppM ``storageNat_lt #[r.getArg! 0, r.getArg! 1])
   for e in s.entries do
     addFact (← mkAppM ``entryNat_lt #[e.getArg! 0, e.getArg! 1])
+  for e in s.members do
+    addFact (← mkAppM ``memberNat_lt #[e.getArg! 0, e.getArg! 1, e.getArg! 2])
   for (h, _) in ← injHyps do
     for e in s.entries do
       addFact (← mkAppM ``entryNat_ge #[h, e.getArg! 0, e.getArg! 1])
@@ -247,6 +275,7 @@ def abstract : TacticM Unit := withMainContext do
       let f := r.appFn!
       unless funs.contains f do funs := funs.push f
     unless s.entries.isEmpty do funs := funs.push (mkConst ``Ratsol.VC.Solver.entryNat)
+    unless s.members.isEmpty do funs := funs.push (mkConst ``Ratsol.VC.Solver.memberNat)
     let args := (funs ++ s.atoms).map fun e => ({ expr := e } : GeneralizeArg)
     let (_, g) ← g.generalize args
     let (_, g) ← g.introNP reverted.size
