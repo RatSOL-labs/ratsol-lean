@@ -6,9 +6,9 @@ import Ratsol.VC.Meets
 /-!
 # Events by symbolic execution
 
-`vc_meets` proves `Events.spec`, the whole behaviour of `Events.sol` other than its events
+`vc_meets` proves `Events.spec`, the whole behaviour of `Events.sol` with the events of each function
 (`events_meets`): what they append to the log changes neither the storage, nor the returned bytes, nor
-when a call reverts, and the specification language says nothing about them.
+when a call reverts.
 
 Control: `EventsBuggy`, whose `transfer` overwrites the receiver's balance, is not proved.
 `lake exe counterexampleReplays` replays a call that breaks its specification.
@@ -24,7 +24,8 @@ def interface : Interface :=
   { contract := "Events"
     vars := handWritten.vars
     selectors := handWritten.selectors
-    unselected := [] }
+    unselected := []
+    events := handWritten.events }
 
 set_option maxHeartbeats 4000000 in
 theorem events_meets : Meets interface eventsCode eventsSpec := by vc_meets
@@ -32,7 +33,7 @@ theorem events_meets : Meets interface eventsCode eventsSpec := by vc_meets
 #assert_proved events_meets
 
 /--
-transfer(address,uint256): when reverts_if does not hold, the call must end normally, return a value of type bool and ensures and the invariant must hold;
+transfer(address,uint256): when reverts_if does not hold, the call must end normally, return a value of type bool, emit exactly the events of emits and ensures and the invariant must hold;
 -/
 #guard_msgs (substring := true) in
 set_option maxHeartbeats 4000000 in
