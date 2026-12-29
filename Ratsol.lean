@@ -2,6 +2,7 @@ import Ratsol.Axioms
 import Ratsol.Tactic.KernelRfl
 import Ratsol.Abi.Types
 import Ratsol.Abi.Selector
+import Ratsol.Abi.Event
 import Ratsol.Abi.Calldata
 import Ratsol.Abi.Panic
 import Ratsol.Abi.PanicLibrary
