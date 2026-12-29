@@ -215,9 +215,9 @@ A contract that emits events can be proved like any other. `log0` to `log4` appe
 
 Control: `ERC20KeepsAllowance`, whose `transferFrom` does not lower the allowance, `ERC20UncheckedAllowance`, whose `transferFrom` does not check the allowance, so that lowering it wraps around, and `ERC20SilentTransferFrom`, whose `transferFrom` emits no `Transfer`, do not meet the specification: the replay of a call confirms each bug.
 
-## Inheritance, modifiers, custom errors, several return values, `receive` and `fallback`
+## Inheritance, modifiers, custom errors, several return values, structs, `receive` and `fallback`
 
-Five small examples in `ratsol-examples`, each about one construct. Their specifications need a version of `ratsol` that is not released yet, except that of Gate. `ratsol verify` proves each of them and disproves its mutant; there is no theorem about them in this repository.
+Six small examples in `ratsol-examples`, each about one construct. Their specifications need a version of `ratsol` that is not released yet, except that of Gate. `ratsol verify` proves each of them and disproves its mutant; there is no theorem about them in this repository.
 
 | Example | Construct | Mutant that does not meet the specification |
 |---|---|---|
@@ -225,6 +225,7 @@ Five small examples in `ratsol-examples`, each about one construct. Their specif
 | Gate | Modifiers with a check before the body, and one with code after it | GateBuggy (a function lacks its modifier) |
 | Budget | Custom errors, with `revert` and with `require` | BudgetBuggy (spends what is left, where it should revert) |
 | Quote | Functions with two return values | QuoteBuggy (the second value is wrong at the limit) |
+| Lending | Structs: in a mapping, in a state variable, as a parameter and as a return value | LendingBuggy (compares only the new amount with the deposit, not the whole debt) |
 | Receiver | `receive` and a `fallback` that is not payable | ReceiverBuggy (`fallback` is payable) |
 
 ## Proof time: hand-written proofs and `vc_prove`

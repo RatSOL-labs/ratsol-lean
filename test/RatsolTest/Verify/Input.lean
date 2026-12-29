@@ -12,7 +12,7 @@ other statuses, are checked end to end by `ratsol verify` in ratsol-cli's tests.
 namespace RatsolTest.Verify.Input
 
 open Lean (Json)
-open Ratsol.Verify
+open Ratsol.Abi Ratsol.Spec Ratsol.Verify
 
 /-- The status and reason `prepare` stops with, or `none` if it does not stop. -/
 def stopsWith (out : String) (name := "C") : Option (String × String) :=
@@ -96,5 +96,29 @@ def refusedBy {α : Type} (check : Ratsol.Solc.Contract → Except String α) (t
   some "its source, or a library or free function compiled with it, reads calldata directly \
     (msg.data (a.sol:3), calldatasize), and a specification says nothing about calldata with more than a \
     function's arguments"
+
+/-! ## The structs a specification names -/
+
+/-- `C.Range` and `Lib.Range` have members of the same types, in another order. -/
+def structs : Interface :=
+  { contract := "C", vars := [], unselected := []
+    selectors := [("f((uint128,uint128))", 1), ("g()", 2)]
+    structs := [⟨"C.Range", [⟨"low", .uint 128⟩, ⟨"high", .uint 128⟩]⟩,
+      ⟨"Lib.Range", [⟨"high", .uint 128⟩, ⟨"low", .uint 128⟩]⟩] }
+
+/-- Why the specification of `f` and `g` is refused, for a contract where both have a `C.Range`. -/
+def structsRefused (param returned : String) : Option String :=
+  let headers := [⟨"f", [(.struct "C.Range", "r")], .nothing⟩, ⟨"g", [], .one (.struct "C.Range")⟩]
+  let spec := s!"spec C \{ function f({param} r) \{ }\nfunction g() returns ({returned}) \{ } }"
+  match checkText structs spec, checkStructs structs headers spec with
+  | .error e, _ => some s!"does not check: {e}"
+  | _, .error e => some e
+  | _, _ => none
+
+#guard structsRefused "C.Range" "C.Range" == none
+#guard structsRefused "Lib.Range" "C.Range" ==
+  some "line 1, column 10: a parameter of f is the struct C.Range, not Lib.Range"
+#guard structsRefused "C.Range" "Lib.Range" ==
+  some "line 2, column 1: a return value of g is the struct C.Range, not Lib.Range"
 
 end RatsolTest.Verify.Input

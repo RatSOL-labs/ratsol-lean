@@ -18,6 +18,7 @@ contract from that output, in two parts that come from different places:
   storage either; its declaration is kept apart, with the number the Yul names it by. The types of the
   constructor's parameters come from the AST too (`readConstructorParams`). What a contract inherits
   is read from the definitions of its base contracts, in the order of its linearization (`lineage`).
+  The structs that the variables and the parameters have the types of come with their members.
 - `Reported`, what `solc` computed from it: where each variable is stored (`storageLayout`) and the
   selector of each function (`methodIdentifiers`).
 
@@ -46,10 +47,12 @@ open Ratsol.Abi Ratsol.Layout
 structure Function where
   name : String
   params : List SolType
+  /-- The ABI names of the structs among the parameters' types (`Ratsol.Layout.structTuples`). -/
+  tuples : List (String × String) := []
   deriving DecidableEq, Repr
 
 /-- The function's canonical signature. -/
-def Function.signature (f : Function) : String := Ratsol.Abi.signature f.name f.params
+def Function.signature (f : Function) : String := Ratsol.Abi.signature f.name f.params f.tuples
 
 /-- What the AST declares. -/
 structure Declarations where
@@ -61,9 +64,13 @@ structure Declarations where
   functions : List Function
   /-- The immutables, in the order of the variables. Two may have the same name, if they are private. -/
   immutables : List Immutable := []
+  /-- The structs that `vars` and the parameters and return values of `functions` have the types of, and
+  those these need, each after the ones its members have the types of. A return value may have a type
+  outside the supported subset: then its structs are left out. -/
+  structs : List StructDecl := []
   deriving Repr
 
-/-- One variable of `storageLayout`. -/
+/-- One variable of `storageLayout`, or a member of one that is a struct, by the path to it. -/
 structure StorageEntry where
   label : String
   /-- The type's `label` in `storageLayout.types`, such as `uint128` or `mapping(address => uint256)`. -/
@@ -76,9 +83,13 @@ structure StorageEntry where
 
 /-- What `solc` computed. -/
 structure Reported where
+  /-- The variables, each struct replaced by its members. -/
   storage : List StorageEntry
   /-- Signature and selector of each function, from `methodIdentifiers`. -/
   methods : List (String × Nat)
+  /-- Each struct in `storageLayout.types`, by its `label`: the number of its bytes, and its members, with
+  slots counted from the one where the struct starts. -/
+  structs : List (String × Nat × List StorageEntry) := []
   deriving Repr
 
 /-- A contract read from the output. -/
@@ -86,8 +97,9 @@ structure Contract where
   source : String
   name : String
   decls : Declarations
-  /-- The types of the constructor's parameters, or why they are outside the supported subset. The
-  reason is kept instead of failing: the functions' theorems do not need the constructor. -/
+  /-- The types of the constructor's parameters, a struct as the types of its members, or why they are
+  outside the supported subset. The reason is kept instead of failing: the functions' theorems do not need
+  the constructor. -/
   constructorParams : Except String (List SolType)
   /-- `receive` and `fallback`, those the contract has: a call runs them without their selector. -/
   unselected : List Found
@@ -133,8 +145,28 @@ private def getDecimal (j : Json) (k : String) : Except String Nat := do
 
 /-! ## Declarations, from the AST -/
 
+/-- The structs that a type may name, by the `id` of their definition in the AST: for one in the supported
+subset, those its members need, and then the struct itself; for another, why it is outside; nothing for
+an id that is not a struct's. -/
+abbrev Structs := Nat → Option (Except String (List StructDecl))
+
+/-- `a` and those of `b` that it does not have. Two structs of different sources can have the same name,
+which is then not enough to tell them apart. -/
+def mergeStructs (a b : List StructDecl) : Except String (List StructDecl) :=
+  b.foldlM (init := a) fun acc s =>
+    match acc.find? (·.name == s.name) with
+    | none => return acc ++ [s]
+    | some s' =>
+      if s' == s then return acc
+      else throw s!"two different structs are named `{s.name}`, which is outside the supported subset"
+
+/-- The `id` of the definition that a user-defined type name refers to. -/
+private def definitionId? (j : Json) : Option Nat :=
+  (j.getObjVal? "referencedDeclaration" >>= Json.getNat?).toOption
+
 /-- The type an AST type name node stands for. -/
-partial def typeOfTypeName (j : Json) (sources : Sources := []) : Except String SolType := do
+partial def typeOfTypeName (j : Json) (sources : Sources := []) (structs : Structs := fun _ => none) :
+    Except String SolType := do
   let typeString ← getStr (← j.getObjVal? "typeDescriptions") "typeString"
   let outside := s!"type `{typeString}` is outside the supported subset{sources.at j}"
   let t ← match ← getStr j "nodeType" with
@@ -143,22 +175,85 @@ partial def typeOfTypeName (j : Json) (sources : Sources := []) : Except String 
       | some t => pure t
       | none => throw outside
     | "Mapping" =>
-      pure (.mapping (← typeOfTypeName (← j.getObjVal? "keyType") sources)
-        (← typeOfTypeName (← j.getObjVal? "valueType") sources))
+      pure (.mapping (← typeOfTypeName (← j.getObjVal? "keyType") sources structs)
+        (← typeOfTypeName (← j.getObjVal? "valueType") sources structs))
+    | "UserDefinedTypeName" =>
+      match definitionId? j >>= structs with
+      | none => throw outside
+      | some r =>
+        match (← r).getLast? with
+        | some s => pure (.struct s.name)
+        | none => throw outside
     | _ => throw outside
   if t.WellFormed then pure t else throw outside
 
-/-- The parameters' types of a function or constructor definition; they must be value types. -/
-def readParams (n : Json) (sources : Sources := []) : Except String (List SolType) := do
-  (← getArr (← n.getObjVal? "parameters") "parameters").mapM fun p => do
-    let t ← typeOfTypeName (← p.getObjVal? "typeName") sources
-    unless t.IsValue do
+/-- The structs that the type of an AST type name node needs, itself included, each after those its
+members need. -/
+partial def structsOfTypeName (j : Json) (structs : Structs) : Except String (List StructDecl) := do
+  match ← getStr j "nodeType" with
+  | "Mapping" => structsOfTypeName (← j.getObjVal? "valueType") structs
+  | "UserDefinedTypeName" =>
+    match definitionId? j >>= structs with
+    | none => return []
+    | some r => r
+  | _ => return []
+
+/-- The struct definitions of the output, by `id`: those of the source files and those of contracts,
+interfaces and libraries. -/
+def structDefinitions (out : Json) : Except String (List (Nat × Json)) := do
+  let nodes ← (← getMembers out "sources").flatMapM fun (_, j) => do
+    (← getArr (← j.getObjVal? "ast") "nodes").flatMapM fun n => do
+      if (← getStr n "nodeType") == "ContractDefinition" then getArr n "nodes" else return [n]
+  nodes.filterMapM fun n => do
+    unless (← getStr n "nodeType") == "StructDefinition" do return none
+    return some (← (← n.getObjVal? "id").getNat?, n)
+
+/-- The struct with the definition `id`, inside the definitions `path`, as `Structs` gives it. A struct
+that contains a mapping to itself is outside the subset. -/
+partial def structOf (defs : List (Nat × Json)) (sources : Sources) (path : List Nat) : Structs := fun id => do
+  let d ← defs.lookup id
+  some do
+    let name ← getStr d "canonicalName"
+    withContext s!"struct `{name}`" do
+      if path.contains id then
+        throw s!"a struct that contains itself is outside the supported subset{sources.at d}"
+      let inner := structOf defs sources (id :: path)
+      let members ← getArr d "members"
+      let decls ← members.mapM fun m => do
+        return (⟨← getStr m "name", ← typeOfTypeName (← m.getObjVal? "typeName") sources inner⟩ : Decl)
+      let needed ← members.foldlM (init := []) fun acc m => do
+        mergeStructs acc (← structsOfTypeName (← m.getObjVal? "typeName") inner)
+      return needed ++ [⟨name, decls⟩]
+
+/-- The structs defined in the output. -/
+def readStructs (out : Json) (sources : Sources := []) : Except String Structs := do
+  return structOf (← structDefinitions out) sources []
+
+/-- The parameters' types of a function or constructor definition, and the structs they need. A parameter
+must have a value type, or be a struct whose members do. -/
+def readParams (n : Json) (sources : Sources := []) (structs : Structs := fun _ => none) :
+    Except String (List SolType × List StructDecl) := do
+  (← getArr (← n.getObjVal? "parameters") "parameters").foldlM (init := ([], [])) fun (ts, ss) p => do
+    let name ← p.getObjVal? "typeName"
+    let t ← typeOfTypeName name sources structs
+    let needed ← structsOfTypeName name structs
+    unless (expandTypes needed [t]).all (decide ·.IsValue) do
       throw s!"only value-type parameters are in the supported subset{sources.at p}"
-    return t
+    return (ts ++ [t], ← mergeStructs ss needed)
+
+/-- The structs that the return values of a function definition need, without those outside the supported
+subset. -/
+def returnedStructs (n : Json) (structs : Structs) : Except String (List StructDecl) := do
+  (← getArr (← n.getObjVal? "returnParameters") "parameters").foldlM (init := []) fun acc p => do
+    let some name := (p.getObjVal? "typeName").toOption | return acc
+    match structsOfTypeName name structs with
+    | .ok needed => mergeStructs acc needed
+    | .error _ => return acc
 
 /-- What one member of a contract adds to its declarations. A function that `decls` already has
 overrides the one of `n`: a call never reaches `n` by selector. -/
-def readMember (decls : Declarations) (n : Json) (sources : Sources := []) : Except String Declarations := do
+def readMember (decls : Declarations) (n : Json) (sources : Sources := [])
+    (structs : Structs := fun _ => none) : Except String Declarations := do
   let withFunction (f : Function) : List Function :=
     if decls.functions.contains f then decls.functions else decls.functions ++ [f]
   match ← getStr n "nodeType" with
@@ -170,35 +265,40 @@ def readMember (decls : Declarations) (n : Json) (sources : Sources := []) : Exc
       if mutability == "constant" then
         -- Its type may be one outside the subset, such as `string`: it takes no storage, and its
         -- getter has no parameters, since Solidity has no constant mappings or arrays.
-        return if isPublic then { decls with functions := withFunction ⟨name, []⟩ } else decls
+        return if isPublic then { decls with functions := withFunction { name, params := [] } } else decls
       if mutability == "immutable" then
         -- Solidity has immutables of value types only
         let t ← typeOfTypeName (← n.getObjVal? "typeName") sources
         let id ← (← n.getObjVal? "id").getNat?
         return { decls with
           immutables := decls.immutables ++ [⟨name, t, id⟩]
-          functions := if isPublic then withFunction ⟨name, []⟩ else decls.functions }
+          functions := if isPublic then withFunction { name, params := [] } else decls.functions }
       unless mutability == "mutable" do
         throw s!"{mutability} state variables are outside the supported subset{sources.at n}"
       -- `solc` calls a transient variable mutable; where it is stored tells it apart
       if (getStr n "storageLocation").toOption == some "transient" then
         throw s!"transient state variables are outside the supported subset{sources.at n}"
-      let t ← typeOfTypeName (← n.getObjVal? "typeName") sources
-      let functions := if isPublic then withFunction ⟨name, getterParams t⟩ else decls.functions
-      return { decls with vars := decls.vars ++ [⟨name, t⟩], functions }
+      let t ← typeOfTypeName (← n.getObjVal? "typeName") sources structs
+      let needed ← structsOfTypeName (← n.getObjVal? "typeName") structs
+      let functions := if isPublic then withFunction { name, params := getterParams t } else decls.functions
+      return { decls with vars := decls.vars ++ [⟨name, t⟩], functions,
+                           structs := ← mergeStructs decls.structs needed }
   | "FunctionDefinition" =>
     let kind ← getStr n "kind"
     let visibility ← getStr n "visibility"
     if kind == "function" && (visibility == "external" || visibility == "public") then
       let name ← getStr n "name"
       withContext s!"function `{name}`" do
-        return { decls with functions := withFunction ⟨name, ← readParams n sources⟩ }
+        let (params, needed) ← readParams n sources structs
+        let all ← mergeStructs needed (← returnedStructs n structs)
+        return { decls with functions := withFunction ⟨name, params, structTuples needed⟩,
+                             structs := ← mergeStructs decls.structs all }
     else
       -- Constructors, `receive`, `fallback`, internal and private functions have no selector.
       return decls
   | _ =>
     -- Events (`readEvents`), errors and modifiers declare neither storage nor selectors. A struct or enum
-    -- definition does neither on its own; a variable or parameter of such a type is rejected above.
+    -- definition does neither on its own; a variable or parameter of such a type is read above.
     return decls
 
 /-- Every contract, interface and library defined in the sources of the output, with its source. -/
@@ -225,7 +325,8 @@ def lineage (out : Json) (source name : String) : Except String (List Json) := d
   return chain
 
 /-- The declarations of a contract with the given `lineage`. -/
-def readDeclarations (chain : List Json) (sources : Sources := []) : Except String Declarations := do
+def readDeclarations (chain : List Json) (sources : Sources := [])
+    (structs : Structs := fun _ => none) : Except String Declarations := do
   let c :: _ := chain | throw "no contract"
   let name ← getStr c "name"
   let kind ← getStr c "contractKind"
@@ -243,22 +344,25 @@ def readDeclarations (chain : List Json) (sources : Sources := []) : Except Stri
   -- a function is found from the most derived contract on; storage starts with the most basic one
   let parts ← chain.foldlM (init := []) fun parts b => do
     let functions := (parts.head?.map (·.functions)).getD []
-    return (← (← getArr b "nodes").foldlM (readMember · · sources) { vars := [], functions }) :: parts
+    return (← (← getArr b "nodes").foldlM (readMember · · sources structs) { vars := [], functions }) :: parts
   return { vars := parts.flatMap (·.vars), functions := (parts.head?.map (·.functions)).getD [],
-           immutables := parts.flatMap (·.immutables) }
+           immutables := parts.flatMap (·.immutables),
+           structs := ← parts.foldlM (init := []) fun acc p => mergeStructs acc p.structs }
 
-/-- The types of the constructor's parameters, in order, for a contract with the given `lineage`: none
-if the contract declares no constructor. An error if one is outside the supported subset. The
-constructors of base contracts do not count: the contract itself gives them their arguments. -/
-def readConstructorParams (chain : List Json) (sources : Sources := []) :
-    Except String (List SolType) := do
+/-- The types of the constructor's parameters, in order, a struct as the types of its members, for a
+contract with the given `lineage`: none if the contract declares no constructor. An error if one is
+outside the supported subset. The constructors of base contracts do not count: the contract itself gives them their arguments. -/
+def readConstructorParams (chain : List Json) (sources : Sources := [])
+    (structs : Structs := fun _ => none) : Except String (List SolType) := do
   let c :: _ := chain | throw "no contract"
   let ctors ← (← getArr c "nodes").filterM fun n => do
     if (← getStr n "nodeType") != "FunctionDefinition" then return false
     return (← getStr n "kind") == "constructor"
   match ctors with
   | [] => return []
-  | [c] => withContext "constructor" (readParams c sources)
+  | [c] => withContext "constructor" do
+    let (params, needed) ← readParams c sources structs
+    return expandTypes needed params
   | _ => throw s!"expected at most one constructor of `{← getStr c "name"}` in the AST, found \
       {ctors.length}"
 
@@ -338,25 +442,39 @@ def readEvents (out : Json) (chain : List Json) : Except String (List Event) := 
 
 /-! ## What `solc` reported -/
 
-def readStorageEntry (types : Json) (e : Json) : Except String StorageEntry := do
+/-- An entry of `storageLayout`, a variable or a member of a struct: itself, or its members if it is a
+struct, with their paths and with slots counted from where the entry's are. -/
+partial def readStorageEntry (types : Json) (e : Json) : Except String (List StorageEntry) := do
   let label ← getStr e "label"
   withContext s!"storageLayout entry `{label}`" do
-    let typeId ← getStr e "type"
-    let t ← types.getObjVal? typeId
-    return { label, typeLabel := ← getStr t "label", slot := ← getDecimal e "slot",
-             offset := ← (← e.getObjVal? "offset").getNat?, size := ← getDecimal t "numberOfBytes" }
+    let t ← types.getObjVal? (← getStr e "type")
+    let slot ← getDecimal e "slot"
+    let offset ← (← e.getObjVal? "offset").getNat?
+    if (t.getObjVal? "members").toOption.isSome then
+      unless offset == 0 do throw s!"a struct at offset {offset}"
+      (← getArr t "members").flatMapM fun m => do
+        return (← readStorageEntry types m).map fun e =>
+          { e with label := label ++ "." ++ e.label, slot := slot + e.slot }
+    else
+      return [{ label, typeLabel := ← getStr t "label", slot, offset,
+                size := ← getDecimal t "numberOfBytes" }]
 
 def readReported (c : Json) : Except String Reported := do
   let layout ← c.getObjVal? "storageLayout"
   -- `null` for a contract without state variables, whose `storage` is then empty.
   let types ← layout.getObjVal? "types"
-  let storage ← (← getArr layout "storage").mapM (readStorageEntry types)
+  let storage ← (← getArr layout "storage").flatMapM (readStorageEntry types)
+  let structs ← (if types.isNull then pure [] else getMembers layout "types") >>=
+    List.filterMapM fun (_, t) => do
+      if (t.getObjVal? "members").toOption.isNone then return none
+      let members ← (← getArr t "members").flatMapM (readStorageEntry types)
+      return some (← getStr t "label", ← getDecimal t "numberOfBytes", members)
   let methods ← (← getMembers (← c.getObjVal? "evm") "methodIdentifiers").mapM fun (sig, v) => do
     let s ← v.getStr?
     match hex? s with
     | some n => pure (sig, n)
     | none => throw s!"selector of `{sig}` is not hexadecimal: {s}"
-  return { storage, methods }
+  return { storage, methods, structs }
 
 /-! ## Contracts -/
 
@@ -383,9 +501,10 @@ def readContract (out : Json) (source name : String) (sources : Sources := []) :
     let errors := compileErrors out
     unless errors.isEmpty do throw s!"solc reported errors:\n{"\n".intercalate errors}"
     let chain ← lineage out source name
+    let structs ← readStructs out sources
     let c ← (← (← out.getObjVal? "contracts").getObjVal? source).getObjVal? name
-    return { source, name, decls := ← readDeclarations chain sources,
-             constructorParams := readConstructorParams chain sources,
+    return { source, name, decls := ← readDeclarations chain sources structs,
+             constructorParams := readConstructorParams chain sources structs,
              unselected := ← readUnselected chain sources,
              calldataReads := ← readCalldataReads out chain sources,
              events := ← readEvents out chain, reported := ← readReported c }

@@ -103,6 +103,10 @@ def disproved : Result :=
          word: "115792089237316195423570985008687907853269984665640564039457584007913129639935"}],
       witnesses: ["1461501637330902918203684832716283019655932542976"], revertData: null,
       ghosts: [], calldata: null}}]
+-- a word after the first of a struct in a mapping says how far after it
+#guard StorageWord.toJson { slot := 2, key := some 7, offset := 1, word := 5 } ==
+  json% {mapping: "2", key: "7", offset: "1", word: "5"}
+
 -- a DISPROVED result lists what the counterexample relies on
 #guard (Result.toJson disproved).getObjValD "trusted" ==
   Json.arr (trustedDisproved.map Json.str).toArray

@@ -30,7 +30,8 @@ If the function has `emits` clauses, a call that does not revert must also leave
 For a specification with an invariant, a call that does not revert must also keep it: the
 invariant is evaluated after the call, with the ghost variables updated, like `ensures`. A sum over
 a mapping is computed from the slots of the storage, before or after the call, if each is a static
-slot or the entry of a mapping for one of the call's values (`Ratsol.Replay.sumOver?`); otherwise a
+slot, the entry of a mapping for one of the call's values or a slot after it of a struct there
+(`Ratsol.Replay.sumOver?`); otherwise a
 call whose verdict depends on it is `unknown`.
 
 `replay_violated` proves that a `violated` verdict is right: the statement is false, under the
@@ -41,7 +42,8 @@ keccak256 included, not in the kernel.
 
 The storage of a counterexample is given by the places a specification names (`Place`): a slot, or
 the entry of a mapping for a key, whose slot is computed with keccak256 as the semantics computes it
-(`mappingSlot`). Every other slot holds 0.
+(`mappingSlot`), or a slot after it, of a member of the struct there (`memberSlot`). Every other slot
+holds 0.
 
 For a contract with a mapping, the theorem `ratsol verify` proves assumes `MappingSlotsInjective n`
 (`Ratsol.Spec.Checked.statement`): collision freedom of keccak256 on the slots of the mappings. A
@@ -50,6 +52,8 @@ for a contract without a mapping), so it refutes the theorem as long as the hypo
 it is believed to. The same goes for `NestedSlotsApart n`, about the entries `m[a][b]` whose keys are
 values of the call: with it, the replay knows that the call meets what the statement of a function
 that reads such entries assumes of their slots (`FunSpec.slots`).
+For a contract with a mapping to a struct of several slots, the theorem also assumes
+`MemberSlotsInjective n w`, and so does `replay_violated`: a sum is known although members were written.
 -/
 
 namespace Ratsol.Replay
@@ -62,12 +66,15 @@ inductive Place where
   | slot (n : Nat)
   /-- The entry for `key` of the mapping at slot `p`. -/
   | entry (p key : Nat)
+  /-- The `i`-th slot, counted from 0, of the struct for `key` in the mapping at slot `p`. -/
+  | member (p key i : Nat)
   deriving DecidableEq, Repr
 
 /-- The slot a place is at. -/
 def Place.key : Place → UInt256
   | .slot n => .ofNat n
   | .entry p key => mappingSlot (.ofNat p) (.ofNat key)
+  | .member p key i => memberSlot (.ofNat p) (.ofNat key) i
 
 /-- One call: who calls with which value and arguments, on which storage. -/
 structure Counterexample where
@@ -103,7 +110,7 @@ def Counterexample.storageBefore (cx : Counterexample) : Storage :=
     witnesses. -/
 def Counterexample.candidates (cx : Counterexample) : List Nat :=
   let keys := cx.storage.filterMap fun
-    | (.entry _ k, _) => some k
+    | (.entry _ k, _) | (.member _ k _, _) => some k
     | _ => none
   cx.caller.val :: cx.args ++ keys ++ cx.witnesses
 
@@ -193,6 +200,10 @@ theorem andEmitted_holds {q : Prop} {es : List EmitSpec} {env : Env} {logs : Lis
     none. -/
 def slotsOf (c : Checked) : Nat := c.slotsHyp.getD 0
 
+/-- The most slots that an entry of one of the contract's mappings takes: the `w` of `MemberSlotsInjective
+    n w`, or 1 if the theorems do not have that hypothesis. -/
+def spanOf (c : Checked) : Nat := c.membersHyp.getD 1
+
 /-- Runs the call of `cx` to `f` on `code`, as `f`'s statement does. -/
 def run (code : Ast.YulContract) (f : FunSpec) (cx : Counterexample) :
     Except Yul.Exception (Yul.State × List Literal) :=
@@ -235,26 +246,26 @@ def Counterexample.env (cx : Counterexample) : Env :=
     cx.self, cx.immutableWords⟩
 
 /-- Whether the log `logs` is what the clauses `es` say, if there are any. -/
-def eventsTruth? (slots : Nat) (cs : List Nat) (env : Env) (es : List EmitSpec)
+def eventsTruth? (slots span : Nat) (cs : List Nat) (env : Env) (es : List EmitSpec)
     (logs : List LogEntry) : Option Bool :=
-  if es.isEmpty then some true else emittedTruth? slots cs env es logs
+  if es.isEmpty then some true else emittedTruth? slots span cs env es logs
 
 /-- The verdict on a call that did not revert, ended with storage `σ'` and the log `logs`, and returned
     `rs`: whether `ensures`, `emits` and the invariant `inv` hold after the call. All must, so a call
     after which one of them is false breaks the statement even if another cannot be decided, as
     `ensures` with a `forall` over addresses often cannot: `ensures` is judged first, then `emits`. -/
-def ensuresVerdict (slots : Nat) (inv : Formula) (f : FunSpec) (cx : Counterexample) (σ' : Storage)
+def ensuresVerdict (slots span : Nat) (inv : Formula) (f : FunSpec) (cx : Counterexample) (σ' : Storage)
     (rs : List Nat) (logs : List LogEntry) : Verdict :=
   let env' := { cx.env with post := σ', results := rs }
-  let ens := f.ensures.truth? slots cx.candidates env'
-  let events := eventsTruth? slots cx.candidates env' f.emits logs
+  let ens := f.ensures.truth? slots span cx.candidates env'
+  let events := eventsTruth? slots span cx.candidates env' f.emits logs
   if ens = some false then .violated .ensuresFails
   else if events = some false then .violated .wrongEvents
   else
-    match f.updates.mapM (·.value? slots cx.candidates env') with
+    match f.updates.mapM (·.value? slots span cx.candidates env') with
     | none => .unknown "the ghost variables cannot be updated on this call"
     | some gs =>
-      match inv.truth? slots cx.candidates { env' with ghosts := gs } with
+      match inv.truth? slots span cx.candidates { env' with ghosts := gs } with
       | some false => .violated .invariantBroken
       | some true =>
         if ens ≠ some true then .unknown "ensures cannot be evaluated on this call"
@@ -266,6 +277,7 @@ def ensuresVerdict (slots : Nat) (inv : Formula) (f : FunSpec) (cx : Counterexam
     specification `c`. -/
 def replay (code : Ast.YulContract) (c : Checked) (f : FunSpec) (cx : Counterexample) : Verdict :=
   let slots := slotsOf c
+  let span := spanOf c
   if !argsFit (f.params.map (·.type)) cx.args then
     .notACall "the arguments are not values of the parameters' types"
   else if !reaches f.entry cx then
@@ -277,21 +289,21 @@ def replay (code : Ast.YulContract) (c : Checked) (f : FunSpec) (cx : Counterexa
   else if cx.ghosts.length ≠ c.ghosts.length then
     .notACall "the call does not give each ghost variable a value"
   else
-    match f.slots.truth? slots cx.candidates cx.env with
+    match f.slots.truth? slots span cx.candidates cx.env with
     | some false => .notACall "the slots of the mapping entries collide"
     | none => .unknown "whether the slots of the mapping entries collide is not known"
     | some true =>
-    match c.invariant.truth? slots cx.candidates cx.env with
+    match c.invariant.truth? slots span cx.candidates cx.env with
     | some false => .notACall "the invariant does not hold before the call"
     | none => .unknown "the invariant cannot be evaluated before this call"
     | some true =>
-    match f.requires.truth? slots cx.candidates cx.env with
+    match f.requires.truth? slots span cx.candidates cx.env with
     | some false => .notACall "requires does not hold"
     | none => .unknown "requires cannot be evaluated on this call"
     | some true =>
       if ranOutOfFuel (run code f cx) then .unknown "the call runs out of fuel"
       else
-      match f.revertsIf.truth? slots cx.candidates cx.env with
+      match f.revertsIf.truth? slots span cx.candidates cx.env with
       | none => .unknown "reverts_if cannot be evaluated on this call"
       | some true => if callReverted (run code f cx) then .holds else .violated .notReverted
       | some false =>
@@ -301,12 +313,12 @@ def replay (code : Ast.YulContract) (c : Checked) (f : FunSpec) (cx : Counterexa
           | none => .violated .failed
         | some σ' =>
           match f.returns with
-          | [] => ensuresVerdict slots c.invariant f cx σ' [] (logsAfter (run code f cx))
+          | [] => ensuresVerdict slots span c.invariant f cx σ' [] (logsAfter (run code f cx))
           | t :: ts =>
             if (t :: ts).all fun u => decide u.WellFormed then
               match (returnData (run code f cx)).bind (returnedValues? (t :: ts)) with
               | none => .violated .badReturn
-              | some rs => ensuresVerdict slots c.invariant f cx σ' rs (logsAfter (run code f cx))
+              | some rs => ensuresVerdict slots span c.invariant f cx σ' rs (logsAfter (run code f cx))
             else .unknown "the return type is not one a specification can describe"
 
 /-- A value of `t` is what is read from its ABI word. -/
@@ -360,28 +372,28 @@ theorem returnedValues?_encode : ∀ (ts : List SolType) (rs : List Nat), (∀ t
     simp [argsFit] at h
 
 /-- Values `value?` computes for a list of terms are their values. -/
-theorem map_eval_of_mapM {slots : Nat} {cs : List Nat} {env : Env}
-    (hinj : MappingSlotsInjective slots) (hnested : NestedSlotsApart slots cs) :
-    ∀ (ts : List Term) (vs : List Int), ts.mapM (·.value? slots cs env) = some vs →
+theorem map_eval_of_mapM {slots span : Nat} {cs : List Nat} {env : Env}
+    (hinj : MappingSlotsInjective slots) (hnested : EntriesApart slots span cs) :
+    ∀ (ts : List Term) (vs : List Int), ts.mapM (·.value? slots span cs env) = some vs →
       ts.map (·.eval env) = vs
   | [], vs, h => by
     simp only [List.mapM_nil] at h
     cases h; rfl
   | t :: ts, vs, h => by
     rw [List.mapM_cons] at h
-    rcases ht : t.value? slots cs env with _ | v
+    rcases ht : t.value? slots span cs env with _ | v
     · simp [ht] at h
-    rcases hts : ts.mapM (·.value? slots cs env) with _ | ws
+    rcases hts : ts.mapM (·.value? slots span cs env) with _ | ws
     · simp [ht, hts] at h
     simp only [ht, hts, Option.bind_eq_bind, Option.bind_some, Option.pure_def, Option.some.injEq]
       at h
     subst h
-    rw [List.map_cons, Term.value?_sound slots cs hinj hnested t env v ht, map_eval_of_mapM hinj hnested ts ws hts]
+    rw [List.map_cons, Term.value?_sound slots span cs hinj hnested t env v ht, map_eval_of_mapM hinj hnested ts ws hts]
 
-theorem ensuresVerdict_violated {slots : Nat} {inv : Formula} {f : FunSpec} {cx : Counterexample}
-    (hinj : MappingSlotsInjective slots) (hnested : NestedSlotsApart slots cx.candidates) {σ' : Storage}
+theorem ensuresVerdict_violated {slots span : Nat} {inv : Formula} {f : FunSpec} {cx : Counterexample}
+    (hinj : MappingSlotsInjective slots) (hnested : EntriesApart slots span cx.candidates) {σ' : Storage}
     {rs : List Nat} {logs : List LogEntry} {v : Violation}
-    (h : ensuresVerdict slots inv f cx σ' rs logs = .violated v) :
+    (h : ensuresVerdict slots span inv f cx σ' rs logs = .violated v) :
     let env' : Env := { cx.env with post := σ', results := rs }
     ¬ andAlso (andEmitted (f.ensures.holds env') f.emits env' logs) inv { env' with ghosts := f.updates.map (·.eval env') } := by
   intro env' hpost
@@ -391,7 +403,7 @@ theorem ensuresVerdict_violated {slots : Nat} {inv : Formula} {f : FunSpec} {cx 
   dsimp only at h
   split at h
   · rename_i he'
-    exact absurd he (by simpa using Formula.truth?_sound _ _ hinj hnested _ _ _ he')
+    exact absurd he (by simpa using Formula.truth?_sound _ _ _ hinj hnested _ _ _ he')
   split at h
   · rename_i _ hl'
     unfold eventsTruth? at hl'
@@ -406,7 +418,7 @@ theorem ensuresVerdict_violated {slots : Nat} {inv : Formula} {f : FunSpec} {cx 
       rw [map_eval_of_mapM hinj hnested _ _ hgs] at hi
       split at h
       · rename_i hi'
-        exact absurd hi (by simpa using Formula.truth?_sound _ _ hinj hnested _ _ _ hi')
+        exact absurd hi (by simpa using Formula.truth?_sound _ _ _ hinj hnested _ _ _ hi')
       · split at h
         · cases h
         · split at h <;> cases h
@@ -436,9 +448,17 @@ theorem forallImmutables_apply {any : Bool} {k : Storage → Prop} {cx : Counter
 theorem replay_violated {code : Ast.YulContract} {c : Checked} {f : FunSpec} {cx : Counterexample}
     {v : Violation} (h : replay code c f cx = .violated v)
     (hinj : MappingSlotsInjective (slotsOf c))
+    (hmembers : ∀ w, c.membersHyp = some w → MemberSlotsInjective (slotsOf c) w)
     (hnested : NestedSlotsApart (slotsOf c) cx.candidates) :
     ¬ c.statementAnywhere code f := by
   intro hs
+  have hnested : EntriesApart (slotsOf c) (spanOf c) cx.candidates := by
+    refine ⟨hnested, ?_⟩
+    unfold spanOf
+    rcases hw : c.membersHyp with _ | w
+    · intro _ _ _ _ _ i hi hi'
+      exact absurd (Nat.lt_one_iff.1 hi) hi'
+    · exact memberSlotsApart (hmembers w hw) _
   unfold replay at h
   dsimp only at h
   by_cases hfit : argsFit (f.params.map (·.type)) cx.args = true
@@ -462,29 +482,29 @@ theorem replay_violated {code : Ast.YulContract} {c : Checked} {f : FunSpec} {cx
   simp only [hlen, ne_eq, not_true_eq_false, ite_false] at h
   have hs := forallGhosts_apply _ _ _ hlen (hs cx.storageBefore cx.caller cx.value)
   have hs := forallArgs_apply _ _ _ hfit hs
-  rcases hslots : f.slots.truth? (slotsOf c) cx.candidates cx.env with _ | _ | _ <;> simp only [hslots] at h
+  rcases hslots : f.slots.truth? (slotsOf c) (spanOf c) cx.candidates cx.env with _ | _ | _ <;> simp only [hslots] at h
   · cases h
   · cases h
   have hs := assuming_apply (p := f.slots) (env := cx.env)
-    ((Formula.truth?_sound _ _ hinj hnested _ _ _ hslots).2 rfl) hs
-  rcases hinv : c.invariant.truth? (slotsOf c) cx.candidates cx.env with _ | _ | _ <;> simp only [hinv] at h
+    ((Formula.truth?_sound _ _ _ hinj hnested _ _ _ hslots).2 rfl) hs
+  rcases hinv : c.invariant.truth? (slotsOf c) (spanOf c) cx.candidates cx.env with _ | _ | _ <;> simp only [hinv] at h
   · cases h
   · cases h
   have hs := assuming_apply (p := c.invariant) (env := cx.env)
-    ((Formula.truth?_sound _ _ hinj hnested _ _ _ hinv).2 rfl) hs
-  rcases hreq : f.requires.truth? (slotsOf c) cx.candidates cx.env with _ | _ | _ <;> simp only [hreq] at h
+    ((Formula.truth?_sound _ _ _ hinj hnested _ _ _ hinv).2 rfl) hs
+  rcases hreq : f.requires.truth? (slotsOf c) (spanOf c) cx.candidates cx.env with _ | _ | _ <;> simp only [hreq] at h
   · cases h
   · cases h
   have hs := assuming_apply (p := f.requires) (env := cx.env)
-    ((Formula.truth?_sound _ _ hinj hnested _ _ _ hreq).2 rfl) hs
+    ((Formula.truth?_sound _ _ _ hinj hnested _ _ _ hreq).2 rfl) hs
   have hs := forallCalls_apply hreach hs
   by_cases hfuel : ranOutOfFuel (run code f cx) = true
   · simp [hfuel] at h
   simp only [hfuel, Bool.false_eq_true, ite_false] at h
-  rcases hrev : f.revertsIf.truth? (slotsOf c) cx.candidates cx.env with _ | _ | _ <;> simp only [hrev] at h
+  rcases hrev : f.revertsIf.truth? (slotsOf c) (spanOf c) cx.candidates cx.env with _ | _ | _ <;> simp only [hrev] at h
   · cases h
   · obtain ⟨σ', hσ', hpost⟩ := hs.2 fun hr =>
-      absurd ((Formula.truth?_sound _ _ hinj hnested _ _ _ hrev).1 hr) Bool.false_ne_true
+      absurd ((Formula.truth?_sound _ _ _ hinj hnested _ _ _ hrev).1 hr) Bool.false_ne_true
     have hσ' : storageAfter (run code f cx) cx.self = some σ' := hσ'
     simp only [hσ'] at h
     rcases hret : f.returns with _ | ⟨t, ts⟩ <;> simp only [hret] at h hpost
@@ -498,7 +518,7 @@ theorem replay_violated {code : Ast.YulContract} {c : Checked} {f : FunSpec} {cx
       have ht : ∀ u ∈ t :: ts, u.WellFormed := by simpa only [List.all_eq_true, decide_eq_true_eq] using ht
       simp only [hdata, Option.bind_some, returnedValues?_encode _ _ ht hfit] at h
       exact ensuresVerdict_violated hinj hnested h hpost
-  · have : callReverted (run code f cx) = true := hs.1 ((Formula.truth?_sound _ _ hinj hnested _ _ _ hrev).2 rfl)
+  · have : callReverted (run code f cx) = true := hs.1 ((Formula.truth?_sound _ _ _ hinj hnested _ _ _ hrev).2 rfl)
     simp [this] at h
 
 end Ratsol.Replay

@@ -331,6 +331,10 @@
                     "$ref": "#/$defs/decimal"
                   },
                   "key": { "$ref": "#/$defs/decimal" },
+                  "offset": {
+                    "description": "Only for an entry that is a struct of several slots, and a word after its first one: how many slots after the slot of the key the word is.",
+                    "$ref": "#/$defs/decimal"
+                  },
                   "word": { "$ref": "#/$defs/decimal" }
                 }
               }

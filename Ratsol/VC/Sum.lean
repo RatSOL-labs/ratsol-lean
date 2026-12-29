@@ -17,7 +17,9 @@ the collision freedom hypothesis `hinj : MappingSlotsInjective n` of the context
   `j` below `n`: the sum is unchanged (`mappingSum_updateStorage_other`,
   `mappingSum_updateStorage_static`);
 - a write to an entry `m'[a][b]` of a mapping inside a mapping, for which the context has a
-  `NestedSlotApart n q a b`: the sum is unchanged (`mappingSum_updateStorage_nested`).
+  `NestedSlotApart n q a b`: the sum is unchanged (`mappingSum_updateStorage_nested`);
+- a write to a slot after the first of a struct `m'[x]`, under `MemberSlotsInjective n w`: the sum is
+  unchanged (`mappingSum_updateStorage_member`).
 
 It adds these facts as hypotheses (`hsum_0`, `hsum_1`, …) for each sum in the goal, then for the sum
 before the write, down to the storage before the call, and replaces each sum by a variable
@@ -104,6 +106,27 @@ def sumFact? (hinj nE : Expr) (n : Nat) (s : Expr) : TacticM (Option Expr) := do
       return some (← mkAppOptM ``Ratsol.Ghost.mappingSum_updateStorage_nested
         #[none, nE, pE, qE, aE, bE, hinj, ← lt pE, ← mkAppM ``apart_of_eq #[ha, hb, d.toExpr], acc, v])
     return none
+  else if k.isAppOfArity ``Ratsol.Layout.memberSlot 3 then
+    let qU := k.getArg! 0
+    let xU := k.getArg! 1
+    let iE := k.getArg! 2
+    unless qU.isAppOfArity ``EvmYul.UInt256.ofNat 1 && xU.isAppOfArity ``EvmYul.UInt256.ofNat 1 do
+      return none
+    let qE := qU.getArg! 0
+    let some q := qE.nat? | return none
+    let some i := iE.nat? | return none
+    unless q < n && i != 0 do return none
+    let some d := (← getLCtx).findDecl? fun d =>
+        if !d.isImplementationDetail && isMembersHyp d.type then some d else none
+      | return none
+    let wE := d.type.getArg! 1
+    let some w := wE.nat? | return none
+    unless i < w do return none
+    let some hx ← addressBound? (xU.getArg! 0) | return none
+    return some (← mkAppOptM ``Ratsol.Ghost.mappingSum_updateStorage_member
+      #[none, nE, wE, pE, qE, xU.getArg! 0, iE, hinj, d.toExpr, ← lt pE, ← lt qE, hx,
+        ← mkDecideProof (← mkAppM ``LT.lt #[iE, wE]),
+        ← mkDecideProof (← mkAppM ``Ne #[iE, mkNatLit 0]), acc, v])
   else if k.isAppOfArity ``Ratsol.Layout.mappingSlot 2 then
     let qU := k.getArg! 0
     let xU := k.getArg! 1

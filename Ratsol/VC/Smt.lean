@@ -1,5 +1,6 @@
 import Ratsol.Spec.Term
 import Ratsol.Ghost.Sum
+import Ratsol.Layout.MemberSlot
 import Ratsol.Layout.NestedMapping
 import Ratsol.Abi.Types
 
@@ -39,7 +40,9 @@ What it knows:
   not one of those, more than the theorem assumes: it collides with no slot the goal mentions. The
   theorem says so only of the entries the specification names (`NestedSlotApart`,
   `NestedSlotsDistinct`), but the replay computes keccak256, so a model in which any other entry
-  collides would be no counterexample;
+  collides would be no counterexample. A member of a struct `m[k]` is at its position after the slot of
+  `m[k]`, and for structs of `w` slots (`MemberSlotsInjective n w`) every two entries are at least `w`
+  slots apart, and none reaches past the last slot;
 - sums over a mapping (`mappingSum`): before the call, a constant at least the sum of the distinct
   address-keyed entries of the mapping the goal reads (a model gives its value, and the program
   that reads the model adds entries for other addresses to make up the rest); after the call's
@@ -68,6 +71,8 @@ inductive Place where
       first: one key for an entry of the mapping itself, more for an entry of a mapping inside it
       (`m[k₁][k₂]` has the keys `k₁` and `k₂`). -/
   | entry (p : Nat) (keys : List String)
+  /-- The `i`-th slot of a struct in the mapping at slot `p`, whose key is the constant `key`. -/
+  | member (p : Nat) (key : String) (i : Nat)
   deriving Repr, DecidableEq
 
 /-- An SMT query for one open goal, and what the constants of its models stand for. -/
@@ -128,6 +133,8 @@ structure State where
   slots : Array (String × String × String × Bool) := #[]
   /-- `n`, if the goal has the hypothesis `MappingSlotsInjective n`. -/
   slotCount : Option Nat := none
+  /-- `w`, if the goal has the hypothesis `MemberSlotsInjective n w`. -/
+  entrySlots : Nat := 1
   /-- The storage before the call, the local variable with the name `Roles.storage`, if any. -/
   storage : Option FVarId := none
   /-- The values of the immutables, the local variable with the name `Roles.immutables`, if any, and
@@ -457,6 +464,9 @@ partial def wordE (e : Expr) : M String := do
     | some n => return numeral (n % two256)
     | none => return s!"(mod {← natE t} {two256})"
   | (``Ratsol.Layout.mappingSlot, #[p, k]) => mappingSlotE e p k
+  | (``Ratsol.Layout.memberSlot, #[p, k, i]) =>
+    let some i ← natLit? i | atom e "Int" true (some two256)
+    return s!"(+ {← mappingSlotE (mkApp2 (mkConst ``Ratsol.Layout.mappingSlot) p k) p k} {i})"
   | _ => atom e "Int" true (some two256)
 
 /-- The literal slot of the mapping and the keys, the outermost first, if `k` is the slot of an
@@ -503,14 +513,17 @@ partial def slotRead (e σ k : Expr) : M String := do
   let slot ← wordE k
   let place? : Option Place ← match k.consumeMData.getAppFnArgs with
     | (``EvmYul.UInt256.ofNat, #[t]) => pure ((← natLit? t).map fun n => .slot (n % two256))
-    | _ =>
-      match ← entryPath? k with
-      | some (p, keys) =>
-        let keyCs ← keys.mapM fun key => do
-          let c ← fresh "Int" true (some two256)
-          assertSmt s!"(= {c} {← wordE key})"
-          pure c
-        pure (some (.entry p keyCs))
+    | f =>
+      let keyConst (key : Expr) : M String := do
+        let c ← fresh "Int" true (some two256)
+        assertSmt s!"(= {c} {← wordE key})"
+        return c
+      if let (``Ratsol.Layout.memberSlot, #[p, key, i]) := f then
+        match ← entryPath? (mkApp2 (mkConst ``Ratsol.Layout.mappingSlot) p key), ← natLit? i with
+        | some (p, [key]), some i => pure (some (.member p (← keyConst key) i))
+        | _, _ => pure none
+      else match ← entryPath? k with
+      | some (p, keys) => pure (some (.entry p (← keys.mapM keyConst)))
       | none => pure none
   let w ← fresh "Int" true (some two256)
   modify fun s => { s with atoms := s.atoms.insert e w, usesSw := true }
@@ -584,6 +597,8 @@ partial def sumE (e w pE : Expr) : M String := do
         -- an entry of a mapping inside a mapping
         | (``Ratsol.Layout.mappingSlot, _) => pure "0"
         | _ => fresh "Int"
+      -- a member of a struct, in a slot after the first
+      | (``Ratsol.Layout.memberSlot, _) => pure "0"
       | (``EvmYul.UInt256.ofNat, #[jE]) =>
         match ← natLit? jE with
         | some j => if j < n then pure "0" else fresh "Int"
@@ -667,15 +682,20 @@ end
 def slotAxioms : M Unit := do
   let s ← get
   let some n := s.slotCount | return
+  let w := s.entrySlots
   let ok (p k : String) := s!"(and (< {p} {n}) (< {k} {two160}))"
+  -- the slots of `m` and those of `m'` have one in common
+  let meet (m m' : String) := if w = 1 then s!"(= {m} {m'})" else
+    s!"(and (< {m} (+ {m'} {w})) (< {m'} (+ {m} {w})))"
   for i in [0:s.slots.size] do
     let (p, k, m, nested) := s.slots[i]!
     if nested then assertSmt s!"(>= {m} {n})" else assertSmt s!"(=> {ok p k} (>= {m} {n}))"
+    if w > 1 then assertSmt s!"(<= (+ {m} {w}) {two256})"
     for j in [i+1:s.slots.size] do
       let (p', k', m', nested') := s.slots[j]!
       let same := s!"(and (= {p} {p'}) (= {k} {k'}))"
-      if nested || nested' then assertSmt s!"(=> (= {m} {m'}) {same})"
-      else assertSmt s!"(=> (and {ok p k} {ok p' k'} (= {m} {m'})) {same})"
+      if nested || nested' then assertSmt s!"(=> {meet m m'} {same})"
+      else assertSmt s!"(=> (and {ok p k} {ok p' k'} {meet m m'}) {same})"
 
 /-- Each sum before the call is at least the sum of the entries of its mapping the goal reads, for
     distinct address keys. -/
@@ -721,9 +741,17 @@ inductive WordForm where
   /-- `signExtend bits res`, for an `intN`. -/
   | signed (bits : Nat)
 
+/-- The parts of a conjunction, in order, however it is bracketed. -/
+partial def conjuncts (e : Expr) : List Expr :=
+  match e.consumeMData.getAppFnArgs with
+  | (``And, #[a, b]) => conjuncts a ++ conjuncts b
+  | _ => [e]
+
 /-- The parts `B`, `w`, `v` and `Q x` of the returned word of a statement,
     `∃ res, res < B ∧ v.toByteArray = (UInt256.ofNat (w res)).toByteArray ∧ Q res`, for the
-    variable `x`; `Q x` is `True` for a function with no `ensures`, where `∧ Q res` is gone. -/
+    variable `x`; `Q x` is `True` for a function with no `ensures`, where `∧ Q res` is gone. The equation may
+    be any part of a conjunction: where the value of a later result is known, the simplifier puts that
+    result's equation next to this one. -/
 def returnedWord? (body : Expr) (x : Expr) : MetaM (Option (Expr × WordForm × Expr × Expr)) := do
   let body := body.instantiate1 x
   let isX (e : Expr) : Bool := e.consumeMData == x
@@ -745,25 +773,20 @@ def returnedWord? (body : Expr) (x : Expr) : MetaM (Option (Expr × WordForm × 
         | _ => return none
       | _ => return none
     | _ => return none
-  match body.consumeMData.getAppFnArgs with
-  | (``And, #[lt, rest]) =>
-    let (eq, q) := match rest.consumeMData.getAppFnArgs with
-      | (``And, #[eq, q]) => (eq, q)
-      | _ => (rest, mkConst ``True)
-    match lt.consumeMData.getAppFnArgs with
-    | (``LT.lt, #[_, _, y, bound]) =>
-      if !isX y || bound.containsFVar x.fvarId! then return none
-      match eq.consumeMData.getAppFnArgs with
-      | (``Eq, #[_, lhs, rhs]) =>
-        match lhs.consumeMData.getAppFnArgs with
-        | (``EvmYul.UInt256.toByteArray, #[v]) =>
-          match ← formOfX? rhs with
-          | some w => if v.containsFVar x.fvarId! then return none else return some (bound, w, v, q)
-          | none => return none
-        | _ => return none
-      | _ => return none
-    | _ => return none
-  | _ => return none
+  let (``And, #[lt, rest]) := body.consumeMData.getAppFnArgs | return none
+  let (``LT.lt, #[_, _, y, bound]) := lt.consumeMData.getAppFnArgs | return none
+  if !isX y || bound.containsFVar x.fvarId! then return none
+  let parts := conjuncts rest
+  for (part, i) in parts.zipIdx do
+    let (``Eq, #[_, lhs, rhs]) := part.consumeMData.getAppFnArgs | continue
+    let (``EvmYul.UInt256.toByteArray, #[v]) := lhs.consumeMData.getAppFnArgs | continue
+    if v.containsFVar x.fvarId! then continue
+    if let some w ← formOfX? rhs then
+      let q := match (parts.eraseIdx i).reverse with
+        | [] => mkConst ``True
+        | last :: others => others.foldl (fun acc e => mkAnd e acc) last
+      return some (bound, w, v, q)
+  return none
 
 /-- The conclusion of the goal, or a part of it, positive if `pos`. Every counterexample must stay
     a model of the negation of the result, so the result may be stronger than the conclusion where
@@ -847,6 +870,10 @@ def query (g : MVarId) (roles : Roles) : MetaM Query := g.withContext do
           if let some n ← natLit? n then
             modify fun s => { s with slotCount := some n }
             continue
+        if let (``Ratsol.Layout.MemberSlotsInjective, #[_, w]) := t.consumeMData.getAppFnArgs then
+          if let some w ← natLit? w then
+            modify fun s => { s with entrySlots := w }
+            continue
         assertSmt (← propE t)
     assertSmt s!"(not {← conclusionE (← instantiateMVars (← g.getType)) true})"
     slotAxioms
@@ -857,7 +884,8 @@ def query (g : MVarId) (roles : Roles) : MetaM Query := g.withContext do
     s.immutableReads.toList.map (·.2) ++ s.sums.toList.map (·.2) ++
     (s.reads.toList.flatMap fun (p, w) => match p with
       | .slot _ => [w]
-      | .entry _ keys => keys ++ [w]) ++ s.witnesses.toList
+      | .entry _ keys => keys ++ [w]
+      | .member _ key _ => [key, w]) ++ s.witnesses.toList
   let named := named.eraseDups
   let header := #["(set-logic ALL)", "(set-option :produce-models true)"] ++
     (if s.usesSw then #["(declare-fun sw (Int) Int)"] else #[]) ++
@@ -873,6 +901,8 @@ def Place.toJson : Place × String → Json
   | (.slot n, w) => .mkObj [("slot", n), ("word", w)]
   | (.entry p keys, w) =>
     .mkObj [("mapping", p), ("keys", .arr (keys.map Json.str).toArray), ("word", w)]
+  | (.member p key i, w) =>
+    .mkObj [("mapping", p), ("keys", .arr #[Json.str key]), ("member", i), ("word", w)]
 
 def Query.toJson (q : Query) : Json :=
   let opt : Option String → Json := fun | some c => .str c | none => .null
@@ -899,7 +929,10 @@ def Place.fromJson? (j : Json) : Except String (Place × String) := do
   | .error _ =>
     let keys ← (← j.getObjVal? "keys" >>= (·.getArr?)).toList.mapM (·.getStr?)
     if keys.isEmpty then throw "a mapping entry with no key"
-    return (.entry (← j.getObjValAs? Nat "mapping") keys, word)
+    let p ← j.getObjValAs? Nat "mapping"
+    match keys, j.getObjValAs? Nat "member" with
+    | [key], .ok i => return (.member p key i, word)
+    | _, _ => return (.entry p keys, word)
 
 /-- The query `Query.toJson` wrote. -/
 def Query.fromJson? (j : Json) : Except String Query := do

@@ -64,7 +64,7 @@ mutual
 /-- The entries `m[a][b]` that `t` reads; those under a `forall` only if `under`. -/
 def Term.nestedEntries (under : Bool) : Term → List NestedEntry
   | .nested _ p a b => [⟨p, a, b⟩]
-  | .entry _ _ k => k.nestedEntries under
+  | .entry _ _ k | .member _ _ k _ | .memberField _ _ k _ => k.nestedEntries under
   | .signed _ t => t.nestedEntries under
   | .add a b => a.nestedEntries under ++ b.nestedEntries under
   | .sub a b => a.nestedEntries under ++ b.nestedEntries under

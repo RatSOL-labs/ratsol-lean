@@ -4,6 +4,7 @@ import RatsolTest.Abi.Types
 import RatsolTest.Abi.Selector
 import RatsolTest.Abi.Calldata
 import RatsolTest.Layout.Storage
+import RatsolTest.Layout.Struct
 import RatsolTest.Layout.NestedMapping
 import RatsolTest.Ghost.Sum
 import RatsolTest.Solc.Location
@@ -115,6 +116,7 @@ import RatsolTest.VC.Meets
 import RatsolTest.VC.Establishes
 import RatsolTest.VC.Deployment
 import RatsolTest.VC.DeploymentSolver
+import RatsolTest.VC.Structs
 import RatsolTest.VC.Sum
 import RatsolTest.VC.Invariants
 import RatsolTest.VC.Packing

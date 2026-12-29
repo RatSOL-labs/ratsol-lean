@@ -298,6 +298,9 @@ private def proveDeployment (g : MVarId) : TacticM (List (String × List MVarId)
     let ty ← whnfR (← getMainTarget)
     if ty.isArrow && isSlotsHyp ty.bindingDomain! then
       evalTactic (← `(tactic| intro hinj))
+      let ty ← withMainContext do whnfR (← getMainTarget)
+      if ty.isArrow && isMembersHyp ty.bindingDomain! then
+        evalTactic (← `(tactic| intro hmembers))
     run
   let opens := [("every deployment must end normally or revert", endsOpen),
     ("a deployment that ends normally must leave the invariant true", establishesOpen)].filter

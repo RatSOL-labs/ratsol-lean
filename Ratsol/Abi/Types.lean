@@ -8,9 +8,11 @@ The state variables and function parameters Ratsol handles so far have these typ
 - `bytes1`, `bytes2`, ..., `bytes32`;
 - `address` (as a value: Ratsol does not model calls to it);
 - `bool`;
-- `mapping(K => V)`, where the key `K` is one of the types above and the value `V` is any type here.
+- `mapping(K => V)`, where the key `K` is one of the types above and the value `V` is any type here;
+- a `struct`, by its name. Its members are not part of the type: `Ratsol.Layout.StructDecl` lists them,
+  and what is said about a struct is said about each of its members.
 
-Anything else (arrays, structs, `bytes`, `string`, `address payable`, ...) is outside
+Anything else (arrays, `bytes`, `string`, `address payable`, ...) is outside
 the subset: reading it from `solc`'s output fails with an error instead of being guessed.
 
 For each type, `name` is the name `solc` prints for it (`typeDescriptions.typeString` in the AST,
@@ -49,6 +51,8 @@ inductive SolType where
   | address
   | bool
   | mapping (key value : SolType)
+  /-- The struct `solc` names `name`, with the contract or library it is declared in: `Vault.Position`. -/
+  | struct (name : String)
   deriving DecidableEq, Repr, Inhabited
 
 namespace SolType
@@ -56,7 +60,7 @@ namespace SolType
 /-- Value types: the types that fit in one word and are stored in place. -/
 def IsValue : SolType → Prop
   | uint _ | int _ | fixedBytes _ | address | bool => True
-  | mapping _ _ => False
+  | mapping _ _ | struct _ => False
 
 instance : DecidablePred IsValue := fun t => by cases t <;> unfold IsValue <;> infer_instance
 
@@ -65,11 +69,11 @@ instance : DecidablePred IsValue := fun t => by cases t <;> unfold IsValue <;> i
 def WellFormed : SolType → Prop
   | uint bits | int bits => 8 ≤ bits ∧ bits ≤ 256 ∧ bits % 8 = 0
   | fixedBytes size => 1 ≤ size ∧ size ≤ 32
-  | address | bool => True
+  | address | bool | struct _ => True
   | mapping key value => key.IsValue ∧ key.WellFormed ∧ value.WellFormed
 
 instance decWellFormed : DecidablePred WellFormed
-  | uint _ | int _ | fixedBytes _ | address | bool => by unfold WellFormed; infer_instance
+  | uint _ | int _ | fixedBytes _ | address | bool | struct _ => by unfold WellFormed; infer_instance
   | mapping key value =>
     have := decWellFormed key; have := decWellFormed value
     by unfold WellFormed; infer_instance
@@ -82,14 +86,16 @@ def name : SolType → String
   | address => "address"
   | bool => "bool"
   | mapping key value => "mapping(" ++ key.name ++ " => " ++ value.name ++ ")"
+  | struct name => "struct " ++ name
 
-/-- Bytes the type takes in storage. -/
+/-- Bytes the type takes in storage. For a struct, whose members each have a place of their own, this is
+only the least it takes: a slot. -/
 def storageSize : SolType → Nat
   | uint bits | int bits => bits / 8
   | fixedBytes size => size
   | address => 20
   | bool => 1
-  | mapping _ _ => 32
+  | mapping _ _ | struct _ => 32
 
 /-- The ABI word of the value `x` of the type, as a number. -/
 def encode : SolType → Nat → Nat

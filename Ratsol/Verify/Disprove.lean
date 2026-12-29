@@ -61,6 +61,7 @@ def storageWords (cx : Replay.Counterexample) : List StorageWord :=
   (last.reverse.filter (·.2 % 2 ^ 256 != 0)).map fun (p, w) => match p with
     | .slot n => { slot := n, word := w % 2 ^ 256 }
     | .entry m k => { slot := m, key := some k, word := w % 2 ^ 256 }
+    | .member m k i => { slot := m, key := some k, offset := i, word := w % 2 ^ 256 }
 
 /-- The half of the statement of `f` that a call breaks in the way `v`, as the report says it, in a
     specification with an invariant if `inv`. -/
@@ -127,7 +128,7 @@ def ask (s : Solver) (file : System.FilePath) (script : String) :
     `owner` in `allowance[owner][spender]`, need not be one of them otherwise. -/
 def withNamedKeys (c : Checked) (f : FunSpec) (cx : Replay.Counterexample) : Replay.Counterexample :=
   let keys := f.slots.apartKeys.filterMap fun k =>
-    (k.value? (Replay.slotsOf c) cx.candidates cx.env).map (·.toNat)
+    (k.value? (Replay.slotsOf c) (Replay.spanOf c) cx.candidates cx.env).map (·.toNat)
   { cx with witnesses := cx.witnesses ++ (keys.filter (· ∉ cx.candidates)).eraseDups }
 
 /-- A counterexample to `f` from the queries of its open halves, the first the replay confirms,

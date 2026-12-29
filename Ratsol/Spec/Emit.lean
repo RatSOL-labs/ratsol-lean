@@ -27,7 +27,7 @@ def _root_.Ratsol.Abi.SolType.bound : SolType → Nat
   | .fixedBytes size => 2 ^ (8 * size)
   | .address => 2 ^ 160
   | .bool => 2
-  | .mapping _ _ => 0
+  | .mapping _ _ | .struct _ => 0
 
 /-- An argument of an `emits` clause. -/
 structure EmitArg where

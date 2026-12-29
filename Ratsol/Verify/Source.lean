@@ -97,8 +97,14 @@ def interfaceTerm (i : Interface) : String :=
   let events := if i.events.isEmpty then "" else
     s!", events := [{", ".intercalate (i.events.map eventTerm)}]"
   let ownAddress := if i.ownAddress then ", ownAddress := true" else ""
+  let strs := ", ".intercalate (i.structs.map fun s => (repr s).pretty (width := 1000000))
+  let structs := if i.structs.isEmpty then "" else s!", structs := [{strs}]"
   s!"\{ contract := {i.contract.quote}, vars := [{vars}], selectors := [{sels}], \
-    unselected := [{unselected}]{immutables}{events}{ownAddress} }"
+    unselected := [{unselected}]{immutables}{events}{ownAddress}{structs} }"
+
+/-- How deep Lean may recurse in a proof. The default, 512, is not enough for the memory of a function
+    that returns a struct of many members. It only limits the search for the proof. -/
+def maxRecDepth : Nat := 4096
 
 /-- The part of the Lean file about the deployment of contract `name`, whose constructor has
     parameters of the types `params`. -/
@@ -117,6 +123,7 @@ def contractRuntime : ByteArray :=
   solc_bytecode% contractOutput {name.quote} \"deployedBytecode\"
 
 set_option maxHeartbeats {maxHeartbeats} in
+set_option maxRecDepth {maxRecDepth} in
 set_option ratsol.vc.jsonReport true in
 set_option Elab.async false in
 theorem contractDeploys :
@@ -168,6 +175,7 @@ theorem contractCode_read : Ratsol.Yul.readRuntime contractYul = .ok contractCod
   kernel_rfl
 
 set_option maxHeartbeats {maxHeartbeats} in
+set_option maxRecDepth {maxRecDepth} in
 set_option ratsol.vc.jsonReport true in
 set_option ratsol.vc.solver true in
 set_option Elab.async false in

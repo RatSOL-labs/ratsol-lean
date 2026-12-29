@@ -90,4 +90,26 @@ example (a b : AccountAddress) (f : Prop → Nat) :
   vc_mapping_simp
   rfl
 
+-- the members of a struct in a mapping: another member, the same one of another entry, the entry's
+-- first slot, one of another mapping and a static slot
+example (hinj : MappingSlotsInjective 2) (hmembers : MemberSlotsInjective 2 3) (a b : AccountAddress)
+    (hab : ¬a.val = b.val) :
+    let slot p (a : AccountAddress) := memberSlot (.ofNat p) (.ofNat a.val)
+    slot 0 a 1 ≠ slot 0 a 2 ∧ slot 0 a 1 ≠ slot 0 b 1 ∧ slot 0 a 1 ≠ mappingSlot (.ofNat 0) (.ofNat a.val)
+      ∧ mappingSlot (.ofNat 1) (.ofNat b.val) ≠ slot 0 b 2 ∧ slot 0 a 1 ≠ .ofNat 1
+      ∧ .ofNat 0 ≠ slot 1 b 2 := by
+  intro slot
+  simp only [slot]
+  vc_mapping_simp
+  omega
+
+-- a position past the struct's last slot is not rewritten
+set_option linter.unusedTactic false in
+set_option linter.unusedVariables false in
+example (hinj : MappingSlotsInjective 1) (hmembers : MemberSlotsInjective 1 2) (a : AccountAddress)
+    (P : Prop) (hp : P) (h : memberSlot (.ofNat 0) (.ofNat a.val) 2 = .ofNat 0) : P := by
+  vc_mapping_simp
+  have _ : memberSlot (.ofNat 0) (.ofNat a.val) 2 = .ofNat 0 := h
+  exact hp
+
 end RatsolTest.VC

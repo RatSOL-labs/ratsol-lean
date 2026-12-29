@@ -33,7 +33,9 @@ calldata that calls another function. Three layers keep these numbers honest.
 
 1. **The rule in Lean.** `Ratsol.Layout.layout` places the state variables of the supported subset
    as Solidity does: in declaration order, packing value types into a slot while they fit, and a
-   slot of its own for each mapping (`m[k]` itself lives at `mappingSlot p k`). Its result is proved
+   slot of its own for each mapping (`m[k]` itself lives at `mappingSlot p k`). A struct starts a new slot,
+   has its members placed by the same rule, and ends its last slot; in a mapping, its members are placed
+   from the slot of the entry on (`memberSlot p k i`). The result is proved
    to keep variables apart: no two share a byte, and none shares a mapping's slot. Each example's
    `Interface.lean` lists its state variables, and a theorem checked by the kernel states the slots
    and offsets `layout` gives them. Range's proofs use the fields themselves, proved equal to that
@@ -44,7 +46,8 @@ calldata that calls another function. Three layers keep these numbers honest.
    next to each Yul snapshot, with the AST, `storageLayout` and `methodIdentifiers`, and checks that
    the same compilation produces the Yul snapshot the proofs run on.
    `lake exe crossCheck` reads each snapshot and compares, line by line: the layout Lean computes
-   from the declarations in the AST with `storageLayout` (name, type, slot, offset, size); the
+   from the declarations in the AST with `storageLayout` (name, type, slot, offset, size), and the
+   members of each struct with those `solc` gives for its type; the
    selector Lean computes for each external or public function and getter with `methodIdentifiers`,
    and both lists of functions with each other; the topic Lean computes for each event with the
    AST's `eventSelector`; and the example's hand-written variables, selector constants and events

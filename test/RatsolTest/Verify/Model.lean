@@ -93,4 +93,9 @@ def sumQuery : Query := Query.mk "" "v0" none [] [(.entry 0 ["v1"], "v2")] [] []
 -- runs compiled only: `lake exe counterexampleReplays` checks it)
 #guard innerSlot 3 [] == 3
 
+-- a slot of a struct in a mapping, for the value of its key
+#guard
+  let q := Query.mk "" none none [] [(.member 2 "v1" 1, "v2")] [] [] [] none none none []
+  (counterexample q [("v1", 7), ("v2", 5)]).storage == [(.member 2 7 1, 5)]
+
 end RatsolTest.Verify.Model

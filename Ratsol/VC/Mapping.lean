@@ -1,3 +1,4 @@
+import Ratsol.Layout.MemberSlot
 import Ratsol.Layout.NestedMapping
 import Ratsol.VC.Omega
 
@@ -25,6 +26,13 @@ something only when the specification names the entry (`NestedSlotApart`, `Neste
   of a mapping at a static slot, nor a static slot;
 * `nested_eq_nested`, and the same with the hypothesis the other way round: two such slots are equal
   exactly when the mappings and the keys are.
+
+For the slot `memberSlot p k i` of a member of the struct `m[k]`, under `MemberSlotsInjective n w`:
+
+* `member_eq_member`: two such slots are equal exactly when the mappings, the keys and the positions
+  are;
+* `member_eq_slot`, `member_eq_static` and the same the other way round: the slot of an entry `m[k]` is
+  the one at position 0, and none is a static slot.
 
 `vc_mapping_simp` rewrites with them everywhere in the goal and the hypotheses, using the hypotheses
 of implications in the goal for the side conditions (`∀ a < 2 ^ 160, …`, as in a statement about every
@@ -127,6 +135,78 @@ theorem nested_eq_nested' (h : NestedSlotsDistinct q c d p a b) :
 
 end Nested
 
+section Member
+
+variable {n w p q x y j i i' : Nat}
+
+/-- The slots of two members are equal exactly when the mappings, the keys and the positions are. -/
+theorem member_eq_member (hinj : MappingSlotsInjective n) (h : MemberSlotsInjective n w) (hp : p < n)
+    (hq : q < n) (hx : x < 2 ^ 160) (hy : y < 2 ^ 160) (hi : i < w) (hi' : i' < w) :
+    (memberSlot (.ofNat p) (.ofNat x) i = memberSlot (.ofNat q) (.ofNat y) i')
+      = (p = q ∧ x = y ∧ i = i') := by
+  have hn := slots_lt_size hinj (by omega)
+  have word : ∀ s, s < 2 ^ 256 → (UInt256.ofNat s).toNat = s := fun s hs => by
+    rw [Ratsol.UInt256.toNat_ofNat, Nat.mod_eq_of_lt hs]
+  apply propext
+  constructor
+  · intro he
+    obtain ⟨h₁, h₂, h₃⟩ := h.1 _ _ _ _ _ _ (by rw [word p (by omega)]; exact hp)
+      (by rw [word q (by omega)]; exact hq) (by rw [word x (by omega)]; exact hx)
+      (by rw [word y (by omega)]; exact hy) hi hi' he
+    rw [Ratsol.UInt256.ofNat_eq_ofNat, Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)] at h₁ h₂
+    exact ⟨h₁, h₂, h₃⟩
+  · rintro ⟨rfl, rfl, rfl⟩
+    rfl
+
+/-- The slot of a member is the slot of an entry exactly when it is the first of that entry. -/
+theorem member_eq_slot (hinj : MappingSlotsInjective n) (h : MemberSlotsInjective n w) (hp : p < n)
+    (hq : q < n) (hx : x < 2 ^ 160) (hy : y < 2 ^ 160) (hi : i < w) :
+    (memberSlot (.ofNat p) (.ofNat x) i = mappingSlot (.ofNat q) (.ofNat y))
+      = (p = q ∧ x = y ∧ i = 0) := by
+  rw [← memberSlot_zero, member_eq_member hinj h hp hq hx hy hi (by omega)]
+
+theorem slot_eq_member (hinj : MappingSlotsInjective n) (h : MemberSlotsInjective n w) (hp : p < n)
+    (hq : q < n) (hx : x < 2 ^ 160) (hy : y < 2 ^ 160) (hi : i < w) :
+    (mappingSlot (.ofNat q) (.ofNat y) = memberSlot (.ofNat p) (.ofNat x) i)
+      = (q = p ∧ y = x ∧ i = 0) := by
+  rw [eq_comm (a := mappingSlot _ _), member_eq_slot hinj h hp hq hx hy hi, eq_comm (a := p),
+    eq_comm (a := x)]
+
+/-- The slot of a member is not a static slot. -/
+theorem member_eq_static (hinj : MappingSlotsInjective n) (h : MemberSlotsInjective n w) (hp : p < n)
+    (hj : j < n) (hx : x < 2 ^ 160) (hi : i < w) :
+    (memberSlot (.ofNat p) (.ofNat x) i = .ofNat j) = False := by
+  have hn := slots_lt_size hinj (by omega)
+  refine eq_false fun he => ?_
+  have := h.2 (.ofNat p) (.ofNat x) i
+    (by rw [Ratsol.UInt256.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]; exact hp)
+    (by rw [Ratsol.UInt256.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]; exact hx) hi
+  change n ≤ (memberSlot (.ofNat p) (.ofNat x) i).toNat at this
+  rw [he, Ratsol.UInt256.toNat_ofNat, Nat.mod_eq_of_lt (by omega)] at this
+  omega
+
+theorem static_eq_member (hinj : MappingSlotsInjective n) (h : MemberSlotsInjective n w) (hp : p < n)
+    (hj : j < n) (hx : x < 2 ^ 160) (hi : i < w) :
+    (UInt256.ofNat j = memberSlot (.ofNat p) (.ofNat x) i) = False := by
+  rw [eq_comm (a := UInt256.ofNat j)]; exact member_eq_static hinj h hp hj hx hi
+
+end Member
+
+/-- The sum of the entry's slot and a position, as `solc` computes the slot of a member. -/
+theorem add_mappingSlot (p k : UInt256) (i : Nat) :
+    (mappingSlot p k).add (.ofNat i) = memberSlot p k i := rfl
+
+theorem add_mappingSlot' (p k : UInt256) (i : Nat) :
+    (UInt256.ofNat i).add (mappingSlot p k) = memberSlot p k i :=
+  Ratsol.UInt256.ext' (show UInt256.toNat _ = UInt256.toNat _ by
+    rw [memberSlot, toNat_add, toNat_add, Nat.add_comm])
+
+/-- The same from the slot of another member. -/
+theorem add_memberSlot (p k : UInt256) (i j : Nat) :
+    (memberSlot p k i).add (.ofNat j) = memberSlot p k (i + j) :=
+  Ratsol.UInt256.ext' (show UInt256.toNat _ = UInt256.toNat _ by
+    simp only [memberSlot, toNat_add, Ratsol.UInt256.toNat_ofNat]; omega)
+
 /-- Is `ty` a collision freedom hypothesis `MappingSlotsInjective n`? -/
 def isSlotsHyp (ty : Expr) : Bool := ty.isAppOfArity ``Ratsol.Layout.MappingSlotsInjective 1
 
@@ -134,9 +214,12 @@ def isSlotsHyp (ty : Expr) : Bool := ty.isAppOfArity ``Ratsol.Layout.MappingSlot
 def isNestedHyp (ty : Expr) : Bool :=
   ty.isAppOfArity ``Ratsol.Layout.NestedSlotApart 4 || ty.isAppOfArity ``Ratsol.Layout.NestedSlotsDistinct 6
 
+/-- Is `ty` the hypothesis `MemberSlotsInjective n w` on the slots of the members of structs? -/
+def isMembersHyp (ty : Expr) : Bool := ty.isAppOfArity ``Ratsol.Layout.MemberSlotsInjective 2
+
 /-- The rewrite rules for each collision freedom hypothesis `h` in the local context, as `simp`
     arguments: `slot_eq_slot h`, `slot_eq_static h` and `static_eq_slot h`, and with it, those for each
-    hypothesis about named entries `m[a][b]`. -/
+    hypothesis about named entries `m[a][b]` or about the members of structs. -/
 def mappingArgs : TacticM (Array (TSyntax ``Lean.Parser.Tactic.simpLemma)) := withMainContext do
   let mut out := #[]
   for d in ← getLCtx do
@@ -157,6 +240,12 @@ def mappingArgs : TacticM (Array (TSyntax ``Lean.Parser.Tactic.simpLemma)) := wi
       else if ty.isAppOfArity ``Ratsol.Layout.NestedSlotsDistinct 6 then
         out := out ++ #[← `(Lean.Parser.Tactic.simpLemma| Ratsol.VC.nested_eq_nested $k),
           ← `(Lean.Parser.Tactic.simpLemma| Ratsol.VC.nested_eq_nested' $k)]
+      else if isMembersHyp ty then
+        out := out ++ #[← `(Lean.Parser.Tactic.simpLemma| Ratsol.VC.member_eq_member $h $k),
+          ← `(Lean.Parser.Tactic.simpLemma| Ratsol.VC.member_eq_slot $h $k),
+          ← `(Lean.Parser.Tactic.simpLemma| Ratsol.VC.slot_eq_member $h $k),
+          ← `(Lean.Parser.Tactic.simpLemma| Ratsol.VC.member_eq_static $h $k),
+          ← `(Lean.Parser.Tactic.simpLemma| Ratsol.VC.static_eq_member $h $k)]
   return out
 
 /-- The rewrite rules for the entries `m[a][b]` about which the goal assumes something under a binder,
@@ -199,11 +288,19 @@ elab "vc_mapping_simp" : tactic => do
 /-- Splits a goal that still assumes something of an entry `m[a][b]` under a binder: the parts of its
     conjunctions and of its `if`s, each with what it binds and assumes as hypotheses. A condition such as
     `a ≠ x ∨ b ≠ y`, that one of the keys differs, decides such a part by cases, which is arithmetic for
-    `vc_omega` but not a rewrite for `vc_mapping_simp`. Leaves any other goal as it is. -/
+    `vc_omega` but not a rewrite for `vc_mapping_simp`.
+
+    Splits a conjunction with a `∀` over numbers among its parts too, and takes the numbers as variables:
+    `vc_omega` reads neither. Such a part is left where a clause about every other address compares two
+    packed fields, which `vc_mapping_simp` makes the same read, but with the cast to `Int` in two places.
+    Leaves any other goal as it is. -/
 elab "vc_split_nested" : tactic => do
   if (← getGoals).isEmpty then return
   let goal ← withMainContext do instantiateMVars (← getMainTarget)
   if (goal.find? isNestedHyp).isSome then
     evalTactic (← `(tactic| repeat' first | apply And.intro | intro _ | split))
+  else if goal.isAppOfArity ``And 2 &&
+      (goal.find? fun e => e.isForall && e.bindingDomain!.isConstOf ``Nat).isSome then
+    evalTactic (← `(tactic| repeat' first | apply And.intro | intro _))
 
 end Ratsol.VC

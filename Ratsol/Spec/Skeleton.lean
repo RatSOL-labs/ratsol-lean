@@ -15,8 +15,8 @@ A parameter keeps its Solidity name unless a specification cannot use it: it has
 keyword or has a `$`, or it is the name of a state variable or an immutable, which Solidity
 lets a parameter shadow. It is then called `arg0`, `arg1`, ... by its position. Several return values keep their names in the
 same way, or are called `ret0`, `ret1`, ...; a single one is `result`. A specification can describe
-return values of type `uintN`, `intN`, `bytesN`, `address` or `bool`; for a function that returns
-anything else, a comment gives the types instead.
+return values of type `uintN`, `intN`, `bytesN`, `address` or `bool` and structs of these; for a function
+that returns anything else, a comment gives the types instead.
 -/
 
 namespace Ratsol.Spec
@@ -62,15 +62,20 @@ def namesFor (other : String) (taken : List String) (xs : List String) : List St
 /-- The names of the parameters, for a contract with the state variables `vars`. -/
 def paramNames (vars : List String) (params : List String) : List String := namesFor "arg" vars params
 
+/-- A type as a specification writes it: a struct by its full name. -/
+def typeText : SolType → String
+  | .struct s => s
+  | t => t.name
+
 /-- The block of one function. -/
 def block (vars : List String) (h : Header) : String :=
   let names := paramNames vars (h.params.map (·.2))
   let declare (ds : List (SolType × String)) (names : List String) : String :=
-    ", ".intercalate ((ds.zip names).map fun ((t, _), x) => s!"{t.name} {x}")
+    ", ".intercalate ((ds.zip names).map fun ((t, _), x) => s!"{typeText t} {x}")
   let params := declare h.params names
   let (returns, note) := match h.returned with
     | .nothing => ("", "")
-    | .one t => (s!" returns ({t.name})", "")
+    | .one t => (s!" returns ({typeText t})", "")
     | .several rs =>
       (s!" returns ({declare rs (namesFor "ret" (vars ++ names) (rs.map Prod.snd))})", "")
     | .other types => ("", s!"    // Returns ({", ".intercalate types}), which a specification \

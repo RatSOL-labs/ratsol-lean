@@ -10,7 +10,10 @@ to rewrite with, whatever the size of the bytecode and the number of arguments:
 - the size of the code's bytes, the creation bytecode followed by the arguments;
 - memory after `codecopy` of the arguments: three words, zeros, then the arguments
   (`Ratsol.Yul.write_abiWords`);
-- `mload` of each argument from that memory (`lookupAt_abiWords`).
+- `mload` of each argument from that memory (`lookupAt_abiWords`);
+- the word of each argument in the copy and in the code's bytes (`wordAt_abiWords`, `wordAt_args`): a
+  constructor with a struct parameter writes to memory between the copy and the reads, and a read past
+  such writes is one of these.
 
 The first three words are used as before the copy, by the lemmas of `vc_simp` on memory that starts
 with three words (`Ratsol.Yul.Words`).
@@ -53,6 +56,21 @@ theorem write_args {creation : ByteArray} {args : List Nat} {size argSize : Nat}
   subst hsize hargSize
   exact write_abiWords _ _ (List.length_pos_iff.1 (by omega)) a b c p hp
 
+/-- The word of argument `i`, whose value is `x`, in the code's bytes. -/
+theorem wordAt_args {creation : ByteArray} {size : Nat} (hsize : creation.size = size)
+    (args : List Nat) (i x q : Nat) (hx : args[i]? = some x) (hq : size + 32 * i = q) :
+    wordAt (creation ++ abiWords args) q = .ofNat x := by
+  obtain ⟨hi, rfl⟩ := List.getElem?_eq_some_iff.1 hx
+  subst hsize hq
+  rw [wordAt_append_ge _ _ _ (Nat.le_add_right ..), Nat.add_sub_cancel_left, wordAt,
+    readWithPadding_abiWords _ _ hi, fromByteArrayBigEndian_toByteArray]
+
+/-- The word of argument `i`, whose value is `x`, past `z` zeros. -/
+theorem wordAt_abiWords (args : List Nat) (i x : Nat) (hx : args[i]? = some x) (z q : Nat)
+    (hq : q = z + 32 * i) :
+    wordAt (ffi.ByteArray.zeroesNat z ++ abiWords args) q = .ofNat x :=
+  wordAt_args (size_zeroesNat z) args i x q hx hq.symm
+
 /-- The facts about the code's bytes `creation ++ abiWords args`, for the list `args` of the
     arguments `xs` and a proof `hsize` that `creation` has `size` bytes. -/
 def argFacts (creation args : Expr) (xs : Array Expr) (size : Nat) (hsize : Expr) :
@@ -72,6 +90,11 @@ def argFacts (creation args : Expr) (xs : Array Expr) (size : Nat) (hsize : Expr
   for i in [:xs.size] do
     let hx ← mkEqRefl (← mkAppM ``Option.some #[xs[i]!])
     facts := facts.push (← mkAppM ``lookupAt_abiWords #[args, mkNatLit i, xs[i]!, hx])
+    facts := facts.push (← mkAppM ``wordAt_abiWords #[args, mkNatLit i, xs[i]!, hx])
+    let position := mkNatLit (size + 32 * i)
+    let hq ← mkExpectedTypeHint (← mkEqRefl position)
+      (← mkEq (← mkAppM ``HAdd.hAdd #[mkNatLit size, mkNatLit (32 * i)]) position)
+    facts := facts.push (← mkAppM ``wordAt_args #[hsize, args, mkNatLit i, xs[i]!, position, hx, hq])
   return facts
 
 end Ratsol.VC

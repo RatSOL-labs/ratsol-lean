@@ -7,7 +7,8 @@ For a contract read from `solc`'s output (`Ratsol.Solc.Contract`), `check` recom
 `solc` reported, from the declarations in the AST alone, and compares:
 
 - storage: `Ratsol.Layout.layout` of the state variables against `storageLayout`, variable by
-  variable: name, type, slot, offset and size;
+  variable: name, type, slot, offset and size. A struct is compared member by member, both as a variable
+  and as the value of a mapping;
 - selectors: `Ratsol.Abi.selector` of each function's signature against `methodIdentifiers`, and the
   two lists of functions against each other, so that a function missing on either side is reported;
 - events: `Ratsol.Abi.eventTopic` of each event's signature against the topic in the AST.
@@ -43,10 +44,9 @@ def selectorHex (n : Nat) : String :=
   let digits := Nat.toDigits 16 n
   "0x" ++ String.ofList (List.replicate (8 - digits.length) '0' ++ digits)
 
-/-- Lean's layout of the declared variables against `storageLayout`. -/
-def checkStorage (c : Contract) : List Finding :=
-  let lean := layout c.decls.vars
-  let pairs := lean.zip c.reported.storage
+/-- Lean's places `lean` against `solc`'s `reported`, one by one. -/
+def comparePlaces (lean : List Placed) (reported : List StorageEntry) : List Finding :=
+  let pairs := lean.zip reported
   let same := pairs.map fun (p, e) =>
     let ok := p.name == e.label && p.type.name == e.typeLabel && p.slot == e.slot &&
       p.offset == e.offset && p.size == e.size
@@ -54,9 +54,38 @@ def checkStorage (c : Contract) : List Finding :=
     else ⟨false, s!"storage Lean {describePlaced p} / solc {describeEntry e}"⟩
   let extraLean := (lean.drop pairs.length).map fun p =>
     ⟨false, s!"storage Lean {describePlaced p} / solc: no such variable"⟩
-  let extraSolc := (c.reported.storage.drop pairs.length).map fun e =>
+  let extraSolc := (reported.drop pairs.length).map fun e =>
     ⟨false, s!"storage solc {describeEntry e} / Lean: no such variable"⟩
   same ++ extraLean ++ extraSolc
+
+/-- Lean's layout of the members of each struct in storage against `storageLayout.types`. A mapping's
+values are not in the list of variables, so this is where the members of a struct in a mapping are
+compared. A struct in a mapping that `solc` does not report is a difference. -/
+def checkStructs (c : Contract) : List Finding :=
+  let reported := c.reported.structs.flatMap fun (label, size, members) =>
+    match c.decls.structs.find? (fun s => (SolType.struct s.name).name == label) with
+    | none => [⟨false, s!"storage solc {label} / Lean: no such struct"⟩]
+    | some s =>
+      let lean := (structLayout c.decls.structs s.name).getD []
+      let prefixed (x : String) := label ++ "." ++ x
+      let bytes := 32 * slotCount lean
+      (if bytes == size then ⟨true, s!"storage {label}: {size} bytes"⟩
+        else ⟨false, s!"storage {label}: Lean {bytes} bytes / solc {size} bytes"⟩) ::
+      comparePlaces (lean.map fun p => { p with name := prefixed p.name })
+        (members.map fun e => { e with label := prefixed e.label })
+  let rec value : SolType → Option String
+    | .mapping _ v => value v
+    | .struct s => some (SolType.struct s).name
+    | _ => none
+  let missing := (expand c.decls.structs c.decls.vars).filterMap fun d => do
+    let label ← value d.type
+    if c.reported.structs.any (·.1 == label) then none
+    else some ⟨false, s!"storage {d.name}: solc reports no members of {label}"⟩
+  reported ++ missing
+
+/-- Lean's layout of the declared variables against `storageLayout`. -/
+def checkStorage (c : Contract) : List Finding :=
+  comparePlaces (layout c.decls.vars c.decls.structs) c.reported.storage ++ checkStructs c
 
 /-- Lean's selector of every declared function against `methodIdentifiers`, both ways. -/
 def checkMethods (c : Contract) : List Finding :=
@@ -91,6 +120,8 @@ speaks of them. -/
 structure Expected where
   vars : List Decl
   selectors : List (String × Nat)
+  /-- The structs, as in `Declarations.structs`. -/
+  structs : List StructDecl := []
   events : List Event := []
 
 /-- The hand-written facts against the contract's declarations and selectors. -/
@@ -99,10 +130,14 @@ def checkExpected (c : Contract) (e : Expected) : List Finding :=
     if e.vars == c.decls.vars then ⟨true, s!"Lean declarations = AST: {(e.vars.map (·.name))}"⟩
     else ⟨false, s!"Lean declarations {repr e.vars} / AST {repr c.decls.vars}"⟩
   let sigs := c.decls.functions.map Function.signature
+  let structs : List Finding :=
+    if e.structs == c.decls.structs then
+      if e.structs.isEmpty then [] else [⟨true, s!"Lean structs = AST: {(e.structs.map (·.name))}"⟩]
+    else [⟨false, s!"Lean structs {repr e.structs} / AST {repr c.decls.structs}"⟩]
   let events := e.events.map fun ev =>
     if c.events.contains ev then ⟨true, s!"Lean event {ev.name} = AST"⟩
     else ⟨false, s!"Lean event {repr ev} / AST {repr (c.events.filter (·.name == ev.name))}"⟩
-  vars :: events ++ e.selectors.map fun (sig, n) =>
+  vars :: structs ++ events ++ e.selectors.map fun (sig, n) =>
     if !sigs.contains sig then ⟨false, s!"constant for {sig}: no such function in the AST"⟩
     else if selector sig == n then ⟨true, s!"constant {selectorHex n} = selector {sig}"⟩
     else ⟨false, s!"constant {selectorHex n} for {sig}: its selector is {selectorHex (selector sig)}"⟩

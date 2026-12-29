@@ -27,6 +27,10 @@ around, so `type(uint256).max` is the largest value that does not overflow. `a /
 Solidity's quotient, rounded toward zero, and remainder, with the sign of `a`; no expression reverts,
 so `a / 0` is 0 and `a % 0` is `a`. `-e` is `0 - e`.
 
+A member of a struct is written as in Solidity: `limits.maxDebt` for a state variable, a parameter or
+a named return value, `positions[a].debt` for an entry of a mapping and `result.debt` for the return
+value. A struct as a whole is not a value: it is described member by member.
+
 A function's `emits` clauses list the events that a call of it emits, in order, each with its arguments
 and, after `if`, the condition under which it is emitted:
 
@@ -78,10 +82,13 @@ inductive Expr where
   | self
   /-- `result`: the function's return value. -/
   | result
-  /-- A parameter, a bound variable, a state variable or an immutable. -/
+  /-- A parameter, a bound variable, a state variable or an immutable, or the member of one by its path,
+      `x.a.b` (no name has a `.`). -/
   | name (x : String)
   /-- `m[k]`. -/
   | index (m k : Expr)
+  /-- `e.path`, for a path such as `a` or `a.b`, where `e` is not a name. -/
+  | member (e : Expr) (path : String)
   /-- `old(e)`: `e` in the state before the call. -/
   | old (e : Expr)
   /-- `type(T).max`. -/
@@ -95,7 +102,7 @@ inductive Expr where
   | cond (c a b : Expr)
   /-- `forall (T x) body`. -/
   | all (t : SolType) (x : String) (body : Expr)
-  /-- `sum(m)`: the sum of `m[a]` over every address `a`. -/
+  /-- `sum(m)`: the sum of `m[a]` over every address `a`. `m` may be a path, as for `name`. -/
   | sum (m : String)
   deriving DecidableEq, Repr, Inhabited
 
@@ -123,6 +130,7 @@ structure Clause where
   deriving DecidableEq, Repr, Inhabited
 
 structure Param where
+  /-- For a struct, `SolType.struct` of the name as written: `Position` or `Vault.Position`. -/
   type : SolType
   name : String
   deriving DecidableEq, Repr, Inhabited

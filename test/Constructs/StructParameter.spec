@@ -1,6 +1,6 @@
 spec StructParameter {
-  function run(uint256 x, uint256 y) {
+  function run(Point p) {
     reverts_if msg.value != 0;
-    ensures total == x; // wrong: ensures total == x + 1;
+    ensures total == p.x; // wrong: ensures total == p.y;
   }
 }

@@ -41,53 +41,53 @@ theorem decode_encode {t : SolType} (ht : t.WellFormed) {x : Nat} (hx : x < t.bo
     rw [Nat.mod_eq_of_lt hlt, Nat.mul_div_cancel_left _ (Nat.two_pow_pos _)]
   | address => exact Nat.mod_eq_of_lt (Nat.lt_trans hx (by decide))
   | bool => exact Nat.mod_eq_of_lt (Nat.lt_trans hx (by decide))
-  | mapping => exact absurd hx (Nat.not_lt_zero _)
+  | mapping | struct => exact absurd hx (Nat.not_lt_zero _)
 
 /-- Whether `w` is the word of the value the clause gives for the argument `a`. -/
-def argTruth? (slots : Nat) (cs : List Nat) (env : Env) (a : EmitArg) (w : UInt256) : Option Bool :=
+def argTruth? (slots span : Nat) (cs : List Nat) (env : Env) (a : EmitArg) (w : UInt256) : Option Bool :=
   let v := a.type.decode w.toNat
   if a.type.WellFormed then
     if v < a.type.bound ∧ w = .ofNat (a.type.encode v) then
-      a.value.truth? slots cs { env with bound := v :: env.bound }
+      a.value.truth? slots span cs { env with bound := v :: env.bound }
     else some false
   else none
 
 /-- `ArgsHold` for the arguments `args`, the topics `ts` and the data `m` from `p`. -/
-def argsTruth? (slots : Nat) (cs : List Nat) (env : Env) :
+def argsTruth? (slots span : Nat) (cs : List Nat) (env : Env) :
     List EmitArg → List UInt256 → ByteArray → Nat → Option Bool
   | [], ts, _, _ => some ts.isEmpty
   | a :: args, ts, m, p =>
     if a.indexed then
       match ts with
       | [] => some false
-      | t :: ts => and3 (argTruth? slots cs env a t) (argsTruth? slots cs env args ts m p)
-    else and3 (argTruth? slots cs env a (wordAt m p)) (argsTruth? slots cs env args ts m (p + 32))
+      | t :: ts => and3 (argTruth? slots span cs env a t) (argsTruth? slots span cs env args ts m p)
+    else and3 (argTruth? slots span cs env a (wordAt m p)) (argsTruth? slots span cs env args ts m (p + 32))
 
 /-- Whether the log entry `l` is the event of the clause `e`. -/
-def entryTruth? (slots : Nat) (cs : List Nat) (env : Env) (e : EmitSpec) (l : LogEntry) :
+def entryTruth? (slots span : Nat) (cs : List Nat) (env : Env) (e : EmitSpec) (l : LogEntry) :
     Option Bool :=
   if l.data.size < 2 ^ 64 then
     if l.address = env.self ∧ l.data.size = 32 * dataWords (e.expected env).args then
       match e.topic, l.topics.toList with
-      | none, ts => argsTruth? slots cs env e.args ts l.data 0
+      | none, ts => argsTruth? slots span cs env e.args ts l.data 0
       | some _, [] => some false
       | some t, w :: ts =>
-        if w = .ofNat t then argsTruth? slots cs env e.args ts l.data 0 else some false
+        if w = .ofNat t then argsTruth? slots span cs env e.args ts l.data 0 else some false
     else some false
   else none
 
 /-- Whether the log `logs` consists of the events of the clauses, in order. -/
-def emittedTruth? (slots : Nat) (cs : List Nat) (env : Env) :
+def emittedTruth? (slots span : Nat) (cs : List Nat) (env : Env) :
     List EmitSpec → List LogEntry → Option Bool
   | [], logs => some logs.isEmpty
   | e :: es, logs =>
-    match e.cond.truth? slots cs env with
+    match e.cond.truth? slots span cs env with
     | none => none
-    | some false => emittedTruth? slots cs env es logs
+    | some false => emittedTruth? slots span cs env es logs
     | some true =>
       match logs with
       | [] => some false
-      | l :: logs => and3 (entryTruth? slots cs env e l) (emittedTruth? slots cs env es logs)
+      | l :: logs => and3 (entryTruth? slots span cs env e l) (emittedTruth? slots span cs env es logs)
 
 /-- All the bytes of `m`, read from its start. -/
 theorem readWithPadding_self (m : ByteArray) (h : m.size < 2 ^ 64) :
@@ -111,8 +111,8 @@ theorem and3_sound {a b : Option Bool} {p q : Prop} {r : Bool} (h : and3 a b = s
 
 section Sound
 
-variable {slots : Nat} {cs : List Nat} (hinj : MappingSlotsInjective slots)
-  (hnested : NestedSlotsApart slots cs)
+variable {slots span : Nat} {cs : List Nat} (hinj : MappingSlotsInjective slots)
+  (hnested : EntriesApart slots span cs)
 include hinj hnested
 
 /-- An argument of a clause on the call `env`, as `EmitSpec.expected` has it. -/
@@ -123,7 +123,7 @@ abbrev expectedArg (env : Env) (a : EmitArg) : ExpectedArg :=
     holds := fun v => a.value.holds { env with bound := v :: env.bound } }
 
 theorem argTruth?_sound (env : Env) (a : EmitArg) (w : UInt256) (b : Bool)
-    (h : argTruth? slots cs env a w = some b) : (expectedArg env a).IsWord w ↔ b = true := by
+    (h : argTruth? slots span cs env a w = some b) : (expectedArg env a).IsWord w ↔ b = true := by
   unfold argTruth? at h
   dsimp only at h
   split at h
@@ -132,7 +132,7 @@ theorem argTruth?_sound (env : Env) (a : EmitArg) (w : UInt256) (b : Bool)
   rename_i ht
   split at h
   · rename_i hw
-    rw [← Formula.truth?_sound slots cs hinj hnested _ _ _ h]
+    rw [← Formula.truth?_sound slots span cs hinj hnested _ _ _ h]
     constructor
     · rintro ⟨v, hv, rfl, hq⟩
       rwa [decode_encode ht hv]
@@ -144,7 +144,7 @@ theorem argTruth?_sound (env : Env) (a : EmitArg) (w : UInt256) (b : Bool)
     exact hw (by rw [decode_encode ht hv]; exact ⟨hv, rfl⟩)
 
 theorem argsTruth?_sound (env : Env) : ∀ (args : List EmitArg) (ts : List UInt256) (m : ByteArray)
-    (p : Nat) (b : Bool), argsTruth? slots cs env args ts m p = some b →
+    (p : Nat) (b : Bool), argsTruth? slots span cs env args ts m p = some b →
     (ArgsHold (args.map (expectedArg env)) ts m p ↔ b = true)
   | [], ts, m, p, b, h => by
     simp only [argsTruth?, Option.some.injEq] at h
@@ -166,7 +166,7 @@ theorem argsTruth?_sound (env : Env) : ∀ (args : List EmitArg) (ts : List UInt
         (argsTruth?_sound env args ts m (p + 32))
 
 theorem entryTruth?_sound (env : Env) (e : EmitSpec) (l : LogEntry) (b : Bool)
-    (h : entryTruth? slots cs env e l = some b) :
+    (h : entryTruth? slots span cs env e l = some b) :
     (e.expected env).Matches env.self l ↔ b = true := by
   unfold entryTruth? at h
   split at h
@@ -199,7 +199,7 @@ theorem entryTruth?_sound (env : Env) (e : EmitSpec) (l : LogEntry) (b : Bool)
     exact fun h => hw h.1
 
 theorem emittedTruth?_sound (env : Env) : ∀ (es : List EmitSpec) (logs : List LogEntry) (b : Bool),
-    emittedTruth? slots cs env es logs = some b →
+    emittedTruth? slots span cs env es logs = some b →
     (Emitted env.self (es.map (·.expected env)) logs ↔ b = true)
   | [], logs, b, h => by
     simp only [emittedTruth?, Option.some.injEq] at h
@@ -207,7 +207,7 @@ theorem emittedTruth?_sound (env : Env) : ∀ (es : List EmitSpec) (logs : List 
     simp [Emitted]
   | e :: es, logs, b, h => by
     simp only [emittedTruth?] at h
-    have hcond := Formula.truth?_sound slots cs hinj hnested e.cond env
+    have hcond := Formula.truth?_sound slots span cs hinj hnested e.cond env
     simp only [List.map_cons, Emitted]
     have hc : (e.expected env).cond = e.cond.holds env := rfl
     rw [hc]

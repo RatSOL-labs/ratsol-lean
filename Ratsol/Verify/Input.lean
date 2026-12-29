@@ -1,4 +1,5 @@
 import Ratsol.Solc.CrossCheck
+import Ratsol.Solc.Headers
 import Ratsol.Spec.Statement
 import Ratsol.Yul.Lower
 import Ratsol.Verify.Result
@@ -25,6 +26,7 @@ specification text. In order:
    subset the parser reads (`UNSUPPORTED` otherwise).
 6. The specification must check against the contract's interface (`ERROR` otherwise). If it has an
    invariant, the creation code must not have loops or recursion either (`UNSUPPORTED` otherwise).
+   The structs it names for parameters and return values must be the contract's (`checkStructs`).
    If the code or the specification reads `address(this)`, the interface says so, which makes the
    theorems about any address of the contract (`checkSpec`).
 
@@ -169,6 +171,7 @@ def readInterface (r : Result) (c : Compiled) : Except Result (Contract × Inter
     selectors := contract.decls.functions.map fun f => (f.signature, Ratsol.Abi.selector f.signature)
     unselected
     immutables := contract.decls.immutables
+    structs := contract.decls.structs
     events := contract.events })
 
 /-- Step 6: the specification `spec` checked against the interface `iface`, and that interface with
@@ -185,6 +188,37 @@ def checkSpec (iface : Interface) (codeReads : Bool) (spec : String) :
   match codeReads, checkText fixed spec with
   | false, .ok checked => .ok (withEvents fixed checked)
   | _, _ => (checkText any spec).map (withEvents any)
+
+/-- Refuses a specification `spec` that names another struct than the contract for a parameter or a return
+    value. The signature has only the types of the members, so it is the same for two structs whose
+    members have other names, or the same names in another order: `next.maxDebt` would then be another
+    member than in the contract. `headers` are the contract's functions, and `spec` checks against `iface`. -/
+def checkStructs (iface : Interface) (headers : List Header) (spec : String) : Except String Unit := do
+  let structOf : Ratsol.Abi.SolType → Option String
+    | .struct x => some x
+    | _ => none
+  for f in (← Parser.parse spec).functions do
+    let full (ps : List Syntax.Param) : Except String (List Ratsol.Abi.SolType) :=
+      match Resolve.withStructs iface.structs f.pos ps with
+      | .ok ps => .ok (ps.map (·.type))
+      | .error e => .error (e.render spec)
+    let params ← full f.params
+    let returns ← full f.returns
+    if (params ++ returns).all (structOf · |>.isNone) then continue
+    let tuples := Ratsol.Layout.structTuples iface.structs
+    let signature (ts : List Ratsol.Abi.SolType) := Ratsol.Abi.signature f.name ts tuples
+    let some h := headers.find? fun h => h.name == f.name && signature (h.params.map (·.1)) == signature params
+      | continue
+    let returned := match h.returned with
+      | .one t => [t]
+      | .several ts => ts.map (·.1)
+      | _ => []
+    for (what, written, declared) in
+        [("a parameter", params, h.params.map (·.1)), ("a return value", returns, returned)] do
+      for (w, d) in written.zip declared do
+        if let (some w, some d) := (structOf w, structOf d) then
+          if w != d then
+            throw ((⟨f.pos, s!"{what} of {f.name} is the struct {d}, not {w}"⟩ : Ratsol.Yul.Lexer.Error).render spec)
 
 /-- Refuses runtime code that reads an immutable of a contract that declares none: the theorem would
     be about the value 0. `solc` does not write such code. -/
@@ -230,6 +264,9 @@ def prepare (outText : String) (name : String) (spec : String)
   let readsAddress := (stmtsCalls creation.code ++ stmtsCalls runtime.code).contains "address"
   let (iface, checked) ← orStop r .error "the specification does not check"
     (checkSpec iface readsAddress spec)
+  unless iface.structs.isEmpty do
+    let headers ← orStop r .error "solc's output" (readHeaders c.out c.source name)
+    orStop r .error "the specification does not check" (checkStructs iface headers spec)
   if checked.hasInvariant then checkCode (deployment := true)
   return { source := c.source, name, compiler := c.compiler, hashes := r.hashes,
            yul := artifacts.irOptimized, spec, iface,

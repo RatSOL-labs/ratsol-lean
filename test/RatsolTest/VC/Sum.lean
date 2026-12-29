@@ -57,6 +57,13 @@ example (hinj : MappingSlotsInjective 2) (acc : Account .Yul) (a b v : Nat) (ha 
       = mappingSum (slotWord acc.storage) 1 + v := by
   vc_leaf
 
+-- a write to the second slot of a struct in the mapping at slot 1 leaves the sum of the one at slot 0
+example (hinj : MappingSlotsInjective 2) (hmembers : MemberSlotsInjective 2 2) (acc : Account .Yul)
+    (a : Nat) (ha : a < 2 ^ 160) (v : UInt256) :
+    mappingSum (slotWord (acc.updateStorage (memberSlot (.ofNat 1) (.ofNat a) 1) v).storage) 0
+      = mappingSum (slotWord acc.storage) 0 := by
+  vc_leaf
+
 -- a write to a slot that is neither a static slot below 2 nor an address-keyed entry: no fact, and
 -- the sum after it is unrelated to the sum before
 set_option linter.unusedTactic false in

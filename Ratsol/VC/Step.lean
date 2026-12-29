@@ -3,6 +3,7 @@ import Ratsol.Spec.Lemmas
 import Ratsol.VC.Bitwise
 import Ratsol.VC.Emit
 import Ratsol.VC.Immutable
+import Ratsol.VC.Mapping
 import Ratsol.VC.Memory
 import Ratsol.VC.MulDiv
 import Ratsol.VC.Sqrt
@@ -339,7 +340,8 @@ macro_rules
         Ratsol.VC.exists_bound_left, Ratsol.VC.bounds_word, Ratsol.VC.bounds_word_and,
         Ratsol.VC.evmReturn_returnBytes, Ratsol.Yul.read_writeWord,
         Ratsol.VC.error_revert_H_return, Ratsol.VC.panic_revert_H_return,
-        Ratsol.Layout.mappingSlot_fold, Ratsol.VC.nested_key_mod, Ratsol.VC.nested_outer_key_mod,
+        Ratsol.Layout.mappingSlot_fold, Ratsol.Layout.memberSlot_zero, Ratsol.VC.add_mappingSlot,
+        Ratsol.VC.add_mappingSlot', Ratsol.VC.add_memberSlot, Ratsol.VC.nested_key_mod, Ratsol.VC.nested_outer_key_mod,
         Ratsol.Spec.getD_find?_eq_slotWord, Ratsol.Spec.slotWord_updateStorage,
         Ratsol.VC.slotWord_mod, Ratsol.VC.addr_val_mod, Ratsol.VC.mod_addr_of_lt, Ratsol.VC.andMask,
         Ratsol.VC.ofUInt256_ofNat_val, Ratsol.VC.selectorOf_mod,
