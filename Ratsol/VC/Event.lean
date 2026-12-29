@@ -6,7 +6,8 @@ import EvmYul.SharedStateOps
 `log0` to `log4` append an entry to the transaction's log: the contract's address, the topics (the
 hash of the event's signature, and its `indexed` arguments) and the data, which `solc` writes to free
 memory first. No opcode reads the log, so an event changes neither the storage, nor the returned
-bytes, nor whether the call reverts, and a specification says nothing about it.
+bytes, nor whether the call reverts. Only a specification's `emits` clauses speak of it
+(`Ratsol.VC.Emit`).
 
 `logOp_eq` states that: the log is left as `loggedSubstate`, which `vc_simp` does not look inside
 (`keepLog`), and only the active words of memory are followed, because `mload` depends on them.

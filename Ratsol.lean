@@ -78,6 +78,7 @@ import Ratsol.VC.Return
 import Ratsol.VC.Signed
 import Ratsol.VC.Code
 import Ratsol.VC.Event
+import Ratsol.VC.Emit
 import Ratsol.VC.Immutable
 import Ratsol.VC.Step
 import Ratsol.VC.Loop
