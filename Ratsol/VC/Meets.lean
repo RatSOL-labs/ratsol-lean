@@ -122,7 +122,8 @@ theorem forall_mem_cons' {α : Type} {P : α → Prop} {a : α} {l : List α} (h
     about the call. A power of literals, such as `10 ** 18`, becomes its value. -/
 syntax "unfold_statement" : tactic
 macro_rules | `(tactic| unfold_statement) => `(tactic|
-  simp only [Ratsol.Spec.Checked.statement, Ratsol.Spec.Checked.statementAnywhere,
+  simp only [Ratsol.Spec.Checked.statement, Ratsol.Spec.Checked.assumingMembers,
+    Ratsol.Spec.Checked.statementAnywhere, Ratsol.Layout.memberSlot_zero,
     Ratsol.Spec.forallSelf, Ratsol.Spec.forallImmutables, Ratsol.Spec.FunSpec.statement,
     Ratsol.Spec.Entry.forallCalls, Ratsol.Spec.forallArgs,
     Ratsol.Spec.forallGhosts, Ratsol.Spec.andAlso, Ratsol.Spec.assuming, Ratsol.Spec.Formula.holds,
@@ -223,11 +224,13 @@ elab "establishes_goal" : tactic => do
   replaceMainGoal [m.mvarId!]
   -- the arguments' words first: the arithmetic in them is computed, that of the fields is not
   evalTactic (← `(tactic|
-    simp only [Ratsol.Spec.Checked.initStatement, Ratsol.Spec.forallArgs, Ratsol.Abi.encodeArgs_nil,
+    simp only [Ratsol.Spec.Checked.initStatement, Ratsol.Spec.Checked.assumingMembers,
+      Ratsol.Spec.forallArgs, Ratsol.Abi.encodeArgs_nil,
       Ratsol.Abi.encodeArgs_cons, Ratsol.Abi.SolType.encode, Ratsol.Abi.signExtend_word,
       Nat.reduceSub, Nat.reduceMul, Nat.reducePow, Nat.one_mul]))
   evalTactic (← `(tactic|
     simp only [Ratsol.Spec.Formula.holds, Ratsol.Spec.Term.eval, Ratsol.Spec.Env.storage,
+      Ratsol.Layout.memberSlot_zero,
       Ratsol.Abi.SolType.bound, List.map, List.getD_cons_zero, List.getD_cons_succ,
       Nat.cast_ofNat, Nat.cast_zero, Nat.cast_one, Ratsol.Layout.Field.get, Ratsol.Layout.bits,
       Ratsol.Spec.cond_eq_if, Int.toNat_natCast, Ratsol.VC.truncDiv, Ratsol.VC.truncMod,
@@ -235,8 +238,8 @@ elab "establishes_goal" : tactic => do
 
 /-- The names the proof of a function's statement gives the call's parts. -/
 def reservedNames : List String :=
-  ["self", "immutables", "σ", "caller", "value", "hvalue", "hinj", "hslots", "hinvariant", "hrequires",
-    "hreverts_if", "hnot_reverts_if", "calldata", "hcalldata", "hunmatched", "calldataSize", "selector"]
+  ["self", "immutables", "σ", "caller", "value", "hvalue", "hinj", "hmembers", "hslots", "hinvariant",
+    "hrequires", "hreverts_if", "hnot_reverts_if", "calldata", "hcalldata", "hunmatched", "calldataSize", "selector"]
 
 /-- Is `x` like the names of the branch conditions (`vc_0`, …) or of what the statement assumes of
     slots (`hslots_0`, …)? -/
@@ -358,7 +361,9 @@ set_option hygiene false in
     half, the goals left open. -/
 def proveFun (c : Checked) (f : FunSpec) (g : MVarId) : TacticM (List (Half × List MVarId)) := do
   setGoals [g]
-  if c.slotsHyp.isSome then evalTactic (← `(tactic| intro hinj))
+  if c.slotsHyp.isSome then
+    evalTactic (← `(tactic| intro hinj))
+    if c.membersHyp.isSome then evalTactic (← `(tactic| intro hmembers))
   if c.ownAddress then evalTactic (← `(tactic| intro self))
   if c.hasImmutables then evalTactic (← `(tactic| intro immutables))
   evalTactic (← `(tactic| intro σ caller value))

@@ -288,11 +288,19 @@ elab "vc_mapping_simp" : tactic => do
 /-- Splits a goal that still assumes something of an entry `m[a][b]` under a binder: the parts of its
     conjunctions and of its `if`s, each with what it binds and assumes as hypotheses. A condition such as
     `a ≠ x ∨ b ≠ y`, that one of the keys differs, decides such a part by cases, which is arithmetic for
-    `vc_omega` but not a rewrite for `vc_mapping_simp`. Leaves any other goal as it is. -/
+    `vc_omega` but not a rewrite for `vc_mapping_simp`.
+
+    Splits a conjunction with a `∀` over numbers among its parts too, and takes the numbers as variables:
+    `vc_omega` reads neither. Such a part is left where a clause about every other address compares two
+    packed fields, which `vc_mapping_simp` makes the same read, but with the cast to `Int` in two places.
+    Leaves any other goal as it is. -/
 elab "vc_split_nested" : tactic => do
   if (← getGoals).isEmpty then return
   let goal ← withMainContext do instantiateMVars (← getMainTarget)
   if (goal.find? isNestedHyp).isSome then
     evalTactic (← `(tactic| repeat' first | apply And.intro | intro _ | split))
+  else if goal.isAppOfArity ``And 2 &&
+      (goal.find? fun e => e.isForall && e.bindingDomain!.isConstOf ``Nat).isSome then
+    evalTactic (← `(tactic| repeat' first | apply And.intro | intro _))
 
 end Ratsol.VC
