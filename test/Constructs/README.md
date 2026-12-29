@@ -180,17 +180,17 @@ The reason of an `UNSUPPORTED` result names the construct, with its file and lin
 | `DoWhileLoop` | `` a `do`/`while` loop (ControlFlow.sol:56) `` |
 | `Recursion` | `` the recursive function `_twice` (ControlFlow.sol:70) `` |
 | `DeepRecursion` | `` the recursive function `_twice` (ControlFlow.sol:85) `` |
-| `FixedArrayStorage` | `` state variable `values`: type `uint256[3]` is outside the supported subset (DataTypes.sol:65) `` |
-| `DynamicArrayStorage` | `` state variable `values`: type `uint256[]` is outside the supported subset (DataTypes.sol:75) `` |
-| `ArrayParameter` | `` function `run`: type `uint256[]` is outside the supported subset (DataTypes.sol:115) `` |
-| `StringStorage` | `` state variable `name`: type `string` is outside the supported subset (DataTypes.sol:121) `` |
-| `BytesStorage` | `` state variable `data`: type `bytes` is outside the supported subset (DataTypes.sol:131) `` |
-| `StringParameter` | `` function `run`: type `string` is outside the supported subset (DataTypes.sol:143) `` |
-| `EnumStorage` | `` state variable `phase`: type `enum EnumStorage.Phase` is outside the supported subset (DataTypes.sol:163) `` |
-| `EnumParameter` | `` function `run`: type `enum EnumParameter.Phase` is outside the supported subset (DataTypes.sol:180) `` |
-| `UserDefinedType` | `` state variable `price`: type `UserDefinedType.Price` is outside the supported subset (DataTypes.sol:202) `` |
-| `ContractType` | `` state variable `token`: type `contract IToken` is outside the supported subset (DataTypes.sol:216) `` |
-| `TransientVariable` | `` state variable `seen`: transient state variables are outside the supported subset (DataTypes.sol:246) `` |
+| `FixedArrayStorage` | `` state variable `values`: type `uint256[3]` is outside the supported subset (DataTypes.sol:104) `` |
+| `DynamicArrayStorage` | `` state variable `values`: type `uint256[]` is outside the supported subset (DataTypes.sol:114) `` |
+| `ArrayParameter` | `` function `run`: type `uint256[]` is outside the supported subset (DataTypes.sol:154) `` |
+| `StringStorage` | `` state variable `name`: type `string` is outside the supported subset (DataTypes.sol:160) `` |
+| `BytesStorage` | `` state variable `data`: type `bytes` is outside the supported subset (DataTypes.sol:170) `` |
+| `StringParameter` | `` function `run`: type `string` is outside the supported subset (DataTypes.sol:182) `` |
+| `EnumStorage` | `` state variable `phase`: type `enum EnumStorage.Phase` is outside the supported subset (DataTypes.sol:202) `` |
+| `EnumParameter` | `` function `run`: type `enum EnumParameter.Phase` is outside the supported subset (DataTypes.sol:219) `` |
+| `UserDefinedType` | `` state variable `price`: type `UserDefinedType.Price` is outside the supported subset (DataTypes.sol:241) `` |
+| `ContractType` | `` state variable `token`: type `contract IToken` is outside the supported subset (DataTypes.sol:255) `` |
+| `TransientVariable` | `` state variable `seen`: transient state variables are outside the supported subset (DataTypes.sol:285) `` |
 | `Sha256Hash` | `` `sha256` (Encoding.sol:40) `` |
 | `RecoverSigner` | `` `ecrecover` (Encoding.sol:50) `` |
 | `AssemblyLoop` | `` a `for` loop in assembly (Assembly.sol:105) `` |
