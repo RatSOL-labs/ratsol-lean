@@ -65,6 +65,7 @@ import Ratsol.Spec.Deployment
 import Ratsol.Spec.Verified
 import Ratsol.Replay.Sum
 import Ratsol.Replay.Eval
+import Ratsol.Replay.Emit
 import Ratsol.Replay.Replay
 import Ratsol.VC.Omega
 import Ratsol.VC.Bitwise

@@ -19,6 +19,8 @@ import RatsolTest.ERC20.Code
 import RatsolTest.ERC20.Interface
 import RatsolTest.Events.Code
 import RatsolTest.Events.Interface
+import RatsolTest.Emits.Code
+import RatsolTest.Emits.Interface
 import RatsolTest.Allowance.Code
 import RatsolTest.Allowance.Interface
 
@@ -28,14 +30,15 @@ import RatsolTest.Allowance.Interface
 Replays a counterexample for every mutant in ratsol-examples that has a specification, written by
 hand from what the mutant gets wrong, and checks that `Ratsol.Replay.replay` confirms it: the mutant
 violates its contract's specification on that call, in the expected way. The same call on the
-correct contract must not be a violation. The same holds for `EventsBuggy` and `AllowanceBuggy`,
-the mutants of the contracts with events and with allowances in this repository. A few more calls check the other verdicts: a call the
+correct contract must not be a violation. The same holds for `EventsBuggy`,
+`EmitsBuggy` and `AllowanceBuggy`, the mutants of the contracts with events and with allowances in this
+repository. A few more calls check the other verdicts: a call the
 statement is not about, and one on which a `forall` cannot be decided. Specifications with an
 invariant over a sum (Tally's, Token's and Vault's, Vault's again without the update of `withdrawn`,
 and a smaller one of Vault's withdrawals written here) check that the sum is computed from the
 storage before and after the call, that a storage in which the invariant does not hold is not a call
 the statement is about, and that a storage with a slot the replay cannot name leaves the sum
-unknown. Then, for every mutant but Listing's, ERC20's, `EventsBuggy` and `AllowanceBuggy`, the model
+unknown. Then, for every mutant but Listing's, ERC20's, `EventsBuggy`, `EmitsBuggy` and `AllowanceBuggy`, the model
 cvc5 gave for a query of one of its open goals (`Ratsol.VC.Smt.query`) is read into a call (`Ratsol.Verify.counterexample`),
 and the replay must confirm it too. Last, a model's entry of a mapping inside a mapping must be read
 as the entry of the inner mapping at the slot keccak256 gives for it, and a model's sum over a
@@ -52,7 +55,7 @@ namespace RatsolTest.Replay.Main
 open EvmYul EvmYul.Yul.Ast Ratsol.Spec Ratsol.Replay
 open RatsolTest.Owner RatsolTest.Vault RatsolTest.Tally RatsolTest.Token RatsolTest.Range
 open RatsolTest.Listing RatsolTest.Position RatsolTest.ERC20 RatsolTest.Events
-open RatsolTest.Allowance
+open RatsolTest.Allowance RatsolTest.Emits
 
 def describeViolation : Violation → String
   | .notReverted => "violated: not reverted"
@@ -60,6 +63,7 @@ def describeViolation : Violation → String
   | .failed => "violated: failed"
   | .badReturn => "violated: bad return"
   | .ensuresFails => "violated: ensures fails"
+  | .wrongEvents => "violated: wrong events"
   | .invariantBroken => "violated: invariant broken"
 
 def describe : Verdict → String
@@ -68,11 +72,12 @@ def describe : Verdict → String
   | .unknown _ => "unknown"
   | .notACall _ => "not a call"
 
-/-- The specification of contract `name`, from its snapshot, checked against `vars` and
-    `selectors`. -/
+/-- The specification of contract `name`, from its snapshot, checked against `vars`,
+    `selectors` and `events`. -/
 def checked (name : String) (e : Ratsol.Solc.Expected) : IO Checked := do
   let text ← IO.FS.readFile s!"test/RatsolTest/{name}/{name}.spec"
-  match checkText { contract := name, vars := e.vars, selectors := e.selectors, unselected := [] } text with
+  let iface := { contract := name, vars := e.vars, selectors := e.selectors, unselected := [], events := e.events }
+  match checkText iface text with
   | .ok c => return c
   | .error msg => throw (IO.userError s!"{name}.spec: {msg}")
 
@@ -136,6 +141,7 @@ def main : IO UInt32 := do
   let position ← checked "Position" RatsolTest.Position.handWritten
   let erc20 ← checked "ERC20" RatsolTest.ERC20.handWritten
   let events ← checked "Events" RatsolTest.Events.handWritten
+  let emits ← checked "Emits" RatsolTest.Emits.handWritten
   let allowance ← checked "Allowance" RatsolTest.Allowance.handWritten
   let withdrawals ← checkedText "Vault" (vaultWithGhosts true) RatsolTest.Vault.handWritten
   let withdrawalsNoUpdate ← checkedText "Vault" (vaultWithGhosts false)
@@ -202,6 +208,14 @@ def main : IO UInt32 := do
   let eventsCx : Counterexample :=
     { caller := addr alice, value := .ofNat 0, args := [bob, 3],
       storage := [(.entry 0 alice, 10), (.entry 0 bob, 5), (.slot 1, 15)] }
+  -- EmitsBuggy gets the events of each function wrong: alice pays bob 5 with a fee of 2
+  let payCx : Counterexample :=
+    { caller := addr alice, value := .ofNat 0, args := [bob, 5], storage := [(.slot 0, 2)] }
+  -- the tag 0x01020304, a delta of 0 and a note
+  let tagCx : Counterexample := { payCx with args := [0x01020304, 0, 7] }
+  let noArgsCx : Counterexample := { payCx with args := [] }
+  -- the fee becomes 10
+  let raiseCx' : Counterexample := { payCx with args := [8] }
   -- AllowanceBuggy swaps the keys of the allowance it sets: alice approves bob for 5.
   let approveCx : Counterexample :=
     { caller := addr alice, value := .ofNat 0, args := [bob, 5], storage := [] }
@@ -268,6 +282,28 @@ def main : IO UInt32 := do
       "violated: ensures fails"⟩,
     ⟨"Events transfer", eventsCode, events, "transfer(address,uint256)", eventsCx, "unknown"⟩,
     ⟨"Events ping", eventsCode, events, "ping(uint256)", { eventsCx with args := [3] }, "unknown"⟩,
+    ⟨"EmitsBuggy pay, an event missing", emitsBuggyCode, emits, "pay(address,uint128)", payCx,
+      "violated: wrong events"⟩,
+    ⟨"Emits pay", emitsCode, emits, "pay(address,uint128)", payCx, "holds"⟩,
+    -- without a fee, the event the mutant misses is not required
+    ⟨"EmitsBuggy pay, no fee", emitsBuggyCode, emits, "pay(address,uint128)",
+      { payCx with storage := [] }, "holds"⟩,
+    ⟨"EmitsBuggy tag, a wrong argument", emitsBuggyCode, emits, "tag(bytes4,int64,bytes20)", tagCx,
+      "violated: wrong events"⟩,
+    ⟨"Emits tag", emitsCode, emits, "tag(bytes4,int64,bytes20)", tagCx, "holds"⟩,
+    ⟨"Emits tag, a delta of -1", emitsCode, emits, "tag(bytes4,int64,bytes20)",
+      { tagCx with args := [0x01020304, 2 ^ 64 - 1, 7] }, "holds"⟩,
+    ⟨"EmitsBuggy reset, an event twice", emitsBuggyCode, emits, "reset()", noArgsCx,
+      "violated: wrong events"⟩,
+    ⟨"Emits reset", emitsCode, emits, "reset()", noArgsCx, "holds"⟩,
+    ⟨"EmitsBuggy raise, the condition false", emitsBuggyCode, emits, "raise(uint128)", raiseCx',
+      "violated: wrong events"⟩,
+    ⟨"Emits raise, the condition false", emitsCode, emits, "raise(uint128)", raiseCx', "holds"⟩,
+    ⟨"Emits raise, the condition true", emitsCode, emits, "raise(uint128)",
+      { raiseCx' with args := [9] }, "holds"⟩,
+    ⟨"EmitsBuggy quiet, an event too many", emitsBuggyCode, emits, "quiet()", noArgsCx,
+      "violated: wrong events"⟩,
+    ⟨"Emits quiet", emitsCode, emits, "quiet()", noArgsCx, "holds"⟩,
     ⟨"AllowanceBuggy approve", allowanceBuggyCode, allowance, "approve(address,uint256)", approveCx,
       "violated: ensures fails"⟩,
     ⟨"Allowance approve", allowanceCode, allowance, "approve(address,uint256)", approveCx, "unknown"⟩,
