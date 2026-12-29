@@ -31,6 +31,17 @@ A member of a struct is written as in Solidity: `limits.maxDebt` for a state var
 a named return value, `positions[a].debt` for an entry of a mapping and `result.debt` for the return
 value. A struct as a whole is not a value: it is described member by member.
 
+A function's `emits` clauses list the events that a call of it emits, in order, each with its arguments
+and, after `if`, the condition under which it is emitted:
+
+```
+function transfer(address to, uint256 value) returns (bool) {
+  emits FeePaid(msg.sender, fee) if fee != 0;
+  emits Transfer(msg.sender, to, value - fee);
+  ...
+}
+```
+
 A specification can also state invariants, properties of the contract's state that every call keeps,
 and declare ghost variables, numbers that only the specification keeps, each with a value at
 deployment and updated after the calls of the functions that say so:
@@ -104,6 +115,9 @@ inductive ClauseKind where
   | ensures
   /-- `update x = e`: the value of the ghost variable `x` after a call that does not revert. -/
   | update (x : String)
+  /-- `emits event(args) if c`: an event of a call that does not revert, where the clause's expression
+      is `c`, or `true` if there is no `if`. -/
+  | emits (event : String) (args : List Expr)
   /-- A property of the state that every call keeps (at the level of the contract). -/
   | invariant
   deriving DecidableEq, Repr, Inhabited

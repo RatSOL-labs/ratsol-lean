@@ -48,6 +48,8 @@ def describeViolation (f : FunSpec) : Replay.Violation → String
   | .badReturn =>
     s!"reverts_if does not hold, but the call did not return {VC.describeReturns f.returns}"
   | .ensuresFails => "reverts_if does not hold and the call returned, but ensures does not hold"
+  | .wrongEvents => "reverts_if does not hold and the call returned, but it did not emit exactly the \
+      events of emits"
   | .invariantBroken => "reverts_if does not hold and the call returned, but the invariant does not \
       hold after it"
 

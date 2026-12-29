@@ -525,4 +525,65 @@ example : structTextErr "spec C { function f(Lib.Limits next, address a) { } }" 
 example : structTextErr "spec C { function p(address limits) { } }" =
     "line 1, column 10: the parameter 'limits' has the name of a state variable" := rfl
 
+/-! ## Events -/
+
+def eventIface : Interface where
+  contract := "C"
+  vars := [⟨"total", .uint 256⟩, ⟨"m", .mapping .address (.mapping .address (.uint 256))⟩]
+  selectors := [("f(address,int8,bytes4)", 1)]
+  unselected := []
+  events := [⟨"Moved", [⟨some .address, true⟩, ⟨some (.uint 128), false⟩], false, 7⟩,
+    ⟨"Noted", [⟨some (.int 8), false⟩, ⟨some (.fixedBytes 4), true⟩, ⟨some .bool, false⟩], true, 8⟩,
+    ⟨"Text", [⟨none, false⟩], false, 9⟩,
+    ⟨"Twice", [⟨some .address, true⟩], false, 10⟩, ⟨"Twice", [⟨some (.uint 256), true⟩], false, 11⟩,
+    ⟨"Twice", [], false, 12⟩]
+
+/-- `f(address to, int8 d, bytes4 tag) returns (uint256 r)` with the clauses `clauses`. -/
+def eventSpec (clauses : String) : Except String Checked :=
+  checkText eventIface ("spec C { function f(address to, int8 d, bytes4 tag) returns (uint256 r) { " ++
+    clauses ++ " } }")
+
+def emitsOf (clauses : String) : Except String (List EmitSpec) :=
+  (eventSpec clauses).map fun c => c.functions.flatMap (·.emits)
+
+def emitsErr (clauses : String) : String :=
+  match eventSpec clauses with
+  | .ok _ => "ok"
+  | .error e => e
+
+-- In order, with the first topic unless the event is `anonymous`. The value of an argument is the
+-- innermost bound variable; the arguments and the condition are read after the call.
+example : emitsOf "emits Moved(to, r + old(total)) if total > 0; emits Noted(d, tag, r == 0);" = .ok [
+    ⟨some 7, [⟨.address, true, .eq (.bound 0) (.param 0)⟩,
+      ⟨.uint 128, false, .eq (.bound 0) (.add (.result 0) (.word true 0))⟩], .lt (.lit 0) (.word false 0)⟩,
+    ⟨none, [⟨.int 8, false, .eq (.signed 8 (.bound 0)) (.signed 8 (.param 1))⟩,
+      ⟨.fixedBytes 4, true, .eq (.bound 0) (.param 2)⟩,
+      ⟨.bool, false, .iff (.isTrue (.bound 0)) (.eq (.result 0) (.lit 0))⟩], .tt⟩] := by kernel_rfl
+-- A variable of a `forall` in an argument is not the argument's value.
+example : emitsOf "emits Noted(d, tag, forall (address a) a == to);" = .ok [
+    ⟨none, [⟨.int 8, false, .eq (.signed 8 (.bound 0)) (.signed 8 (.param 1))⟩,
+      ⟨.fixedBytes 4, true, .eq (.bound 0) (.param 2)⟩,
+      ⟨.bool, false, .iff (.isTrue (.bound 0)) (.all (2 ^ 160) (.eq (.bound 0) (.param 0)))⟩], .tt⟩] := by
+  kernel_rfl
+-- The slots of the entries `m[a][b]` that a clause names are kept apart, as for `ensures`.
+example : (eventSpec "emits Moved(to, m[to][msg.sender]);").map (·.functions.map (·.slots))
+    = (eventSpec "ensures m[to][msg.sender] == 0;").map (·.functions.map (·.slots)) := by kernel_rfl
+
+example : emitsErr "emits Gone(to);" =
+    "line 1, column 75: the contract has no event 'Gone'" := by kernel_rfl
+example : emitsErr "emits Moved(to);" =
+    "line 1, column 75: the event 'Moved' has 2 parameters, not 1" := by kernel_rfl
+example : emitsErr "emits Moved(5, 5);" =
+    "line 1, column 75: argument 1 of 'Moved' must be an address, not a number" := by kernel_rfl
+example : emitsErr "emits Text(5);" = "line 1, column 75: parameter 1 of the event 'Text' has a \
+    type that a specification cannot describe" := by kernel_rfl
+-- Events of the same name are told apart by the number of their parameters only.
+example : (emitsOf "emits Twice();").map (·.map (·.topic)) = .ok [some 12] := by kernel_rfl
+example : emitsErr "emits Twice(to);" = "line 1, column 75: 'Twice' is the name of several \
+    events with 1 parameter, which a specification cannot tell apart" := by kernel_rfl
+example : emitsErr "emits Twice(to, to);" =
+    "line 1, column 75: no event 'Twice' has 2 parameters" := by kernel_rfl
+example : emitsErr "emits Twice() if to;" =
+    "line 1, column 75: a clause must be a proposition, not an address" := by kernel_rfl
+
 end RatsolTest.Spec.Resolve

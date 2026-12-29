@@ -1,6 +1,6 @@
 import Lean.Data.Json
 import Ratsol.Layout.Storage
-import Ratsol.Abi.Selector
+import Ratsol.Abi.Event
 import Ratsol.Solc.Location
 
 /-!
@@ -30,7 +30,8 @@ not something to skip, so that no part of the contract's
 storage or interface goes unchecked. Only a constructor parameter outside the subset does not stop the
 reading: `Contract.constructorParams` then holds the reason, for whoever needs the constructor. Nor
 do `receive` and `fallback`, which have no selector: `Contract.unselected` names the ones the contract
-has. `Contract.calldataReads` names what its code reads calldata with besides its parameters. Whoever
+has. An event with a parameter outside the subset does not stop the reading either (`readEvents`).
+`Contract.calldataReads` names what its code reads calldata with besides its parameters. Whoever
 proves something about the contract must look at both.
 
 An error about a declaration ends with its place, ` (<file>:<line>)`, as far as the `Sources` given
@@ -105,6 +106,8 @@ structure Contract where
   /-- What the source reads calldata with, besides parameters: `msg.data`, or a builtin of inline
   assembly (`readCalldataReads`). -/
   calldataReads : List Found
+  /-- The events it can emit, with the topics `solc` gives them. -/
+  events : List Event
   reported : Reported
   deriving Repr
 
@@ -294,7 +297,7 @@ def readMember (decls : Declarations) (n : Json) (sources : Sources := [])
       -- Constructors, `receive`, `fallback`, internal and private functions have no selector.
       return decls
   | _ =>
-    -- Events, errors and modifiers declare neither storage nor selectors. A struct or enum
+    -- Events (`readEvents`), errors and modifiers declare neither storage nor selectors. A struct or enum
     -- definition does neither on its own; a variable or parameter of such a type is read above.
     return decls
 
@@ -410,6 +413,33 @@ def readCalldataReads (out : Json) (chain : List Json) (sources : Sources := [])
   let found := (chain ++ shared).flatMap (calldataReadsIn · sources)
   return found.foldl (init := []) fun acc f => if acc.contains f then acc else acc ++ [f]
 
+/-- The event an `EventDefinition` node defines. -/
+def readEvent (n : Json) : Except String Event := do
+  let name ← getStr n "name"
+  withContext s!"event `{name}`" do
+    let params ← (← getArr (← n.getObjVal? "parameters") "parameters").mapM fun p => do
+      let type := (typeOfTypeName (← p.getObjVal? "typeName")).toOption.filter fun t => decide t.IsValue
+      return ({ type, indexed := ← (← p.getObjVal? "indexed").getBool? } : EventParam)
+    let topic ← getStr n "eventSelector"
+    let some topic := hex? topic | throw s!"its topic is not hexadecimal: {topic}"
+    return { name, params, anonymous := ← (← n.getObjVal? "anonymous").getBool?, topic }
+
+/-- The events that a contract with the given `lineage` can emit, each once: those it defines or
+inherits, and those of libraries, other contracts or the file level that its code emits (`usedEvents`).
+Two with the same name, parameters and topic are one event, such as the one of an interface that the
+contract defines again. -/
+def readEvents (out : Json) (chain : List Json) : Except String (List Event) := do
+  let c :: _ := chain | throw "no contract"
+  let ids ← (← getArr c "usedEvents").mapM (·.getNat?)
+  let nodes ← (← getMembers out "sources").flatMapM fun (_, j) => do
+    (← getArr (← j.getObjVal? "ast") "nodes").flatMapM fun n => do
+      if (← getStr n "nodeType") == "ContractDefinition" then getArr n "nodes" else return [n]
+  let events ← ids.mapM fun id => do
+    let some n := nodes.find? fun n => (n.getObjValAs? Nat "id").toOption == some id
+      | throw s!"the AST does not have the event with the id {id}"
+    readEvent n
+  return events.foldl (init := []) fun acc e => if acc.contains e then acc else acc ++ [e]
+
 /-! ## What `solc` reported -/
 
 /-- An entry of `storageLayout`, a variable or a member of a struct: itself, or its members if it is a
@@ -476,7 +506,8 @@ def readContract (out : Json) (source name : String) (sources : Sources := []) :
     return { source, name, decls := ← readDeclarations chain sources structs,
              constructorParams := readConstructorParams chain sources structs,
              unselected := ← readUnselected chain sources,
-             calldataReads := ← readCalldataReads out chain sources, reported := ← readReported c }
+             calldataReads := ← readCalldataReads out chain sources,
+             events := ← readEvents out chain, reported := ← readReported c }
 
 /-- Every contract of the output that can be deployed: interfaces, libraries and abstract contracts are
 left out. -/

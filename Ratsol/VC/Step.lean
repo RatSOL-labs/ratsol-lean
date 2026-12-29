@@ -1,7 +1,7 @@
 import Ratsol.Yul.Exec
 import Ratsol.Spec.Lemmas
 import Ratsol.VC.Bitwise
-import Ratsol.VC.Event
+import Ratsol.VC.Emit
 import Ratsol.VC.Immutable
 import Ratsol.VC.Mapping
 import Ratsol.VC.Memory
@@ -34,8 +34,8 @@ at the free memory pointer read back with `mload(64)`, into the word itself (`re
 (`Ratsol.Yul.WordAt`), the data of a return of several words into these words (`Ratsol.VC.Return`),
 signed comparisons and sign extensions into the terms a specification has for
 them (`Ratsol.VC.Signed`), and the data of `solc`'s `Panic` and `Error` reverts into bytes
-(`Ratsol.VC.Revert`). An event (`log0` to `log4`) appends to a log that nothing reads
-(`Ratsol.VC.Event`). An immutable is a word that only creation code sets (`Ratsol.VC.Immutable`). A `switch` on a variable is one `if` per case (`Ratsol.VC.Switch`). A
+(`Ratsol.VC.Revert`). An event (`log0` to `log4`) appends to a log that no opcode reads
+(`Ratsol.VC.Event`), and that the `emits` clauses are compared with at the end (`Ratsol.VC.Emit`). An immutable is a word that only creation code sets (`Ratsol.VC.Immutable`). A `switch` on a variable is one `if` per case (`Ratsol.VC.Switch`). A
 call of a proved `mulDiv` or `sqrt` becomes its result (`mulDivCall`, `sqrtCall`,
 `Ratsol.VC.Library`), and the words that OpenZeppelin's `log2` computes become the logarithm
 (`Ratsol.VC.Log2`). Its discharger, `vc_simp_disch`, also tries `vc_omega` with the context, so a
@@ -312,6 +312,13 @@ macro_rules
         ↓Ratsol.VC.mulDivCall, ↓Ratsol.VC.sqrtCall, ↓Ratsol.VC.sstore_eq, ↓Ratsol.VC.keepRefund,
         ↓Ratsol.VC.sload_eq, Ratsol.VC.loadImmutableOp_apply, Ratsol.VC.setImmutableOp_apply,
         Ratsol.Spec.slotWord_insert, Ratsol.Yul.AccountAddress.compare_self, Ratsol.VC.logOp_eq, ↓Ratsol.VC.keepLog,
+        Ratsol.VC.logged_logSeries, Ratsol.VC.accessed_logSeries, Ratsol.VC.default_logSeries, Ratsol.VC.emitted_nil_nil,
+        Ratsol.VC.emitted_nil_cons, Ratsol.VC.emitted_cons_nil, Ratsol.VC.emitted_cons_cons,
+        Ratsol.VC.matches_logEntry, Ratsol.VC.dataWords_topic, Ratsol.VC.dataWords_data,
+        Ratsol.VC.dataWords_nil, Ratsol.VC.topicsHold_anonymous, Ratsol.VC.topicsHold_nil,
+        Ratsol.VC.topicsHold_cons, Ratsol.VC.argsHold_nil, Ratsol.VC.argsHold_nil_cons,
+        Ratsol.VC.argsHold_topic_nil, Ratsol.VC.argsHold_topic, Ratsol.VC.argsHold_data,
+        Ratsol.VC.isWord_num, Ratsol.VC.isWord_scaled, Ratsol.VC.isWord_signed,
         Ratsol.Yul.mstore_memory_eq, Ratsol.Yul.keccak256_fst, Ratsol.Yul.keccak256_memory,
         Ratsol.Yul.write_empty_64, Ratsol.Yul.write_words_0, Ratsol.Yul.write_words_32,
         Ratsol.Yul.read_words_64, Ratsol.Yul.write_words_append_0,

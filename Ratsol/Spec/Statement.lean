@@ -32,6 +32,10 @@ of fuel. For a function that returns values of the types `T₁, ..., Tₖ`, it m
 ABI encodings of some `r₁ < bound T₁`, ..., `rₖ < bound Tₖ`, and these are the return values in
 `ensures`.
 
+If the function has `emits` clauses, a call that does not revert must also emit the events they list, in
+order, and no other one: `ensures` is then followed by `Emitted` (`Ratsol.Spec.Emit`), about the log the
+call leaves. Without such a clause, the statement does not mention the log.
+
 The arguments range over the values of their types, encoded as the ABI encodes them: a call to a
 function with other calldata (dirty upper bits, too short) is not covered, nor is one with an unknown
 selector if the contract has no `fallback`. The storage, the
@@ -204,7 +208,7 @@ def FunSpec.statement (code : Ast.YulContract) (inv : Formula) (ghosts : Nat) (f
         (¬ f.revertsIf.holds env →
           Succeeds f.returns r (self := self) fun σ' rs =>
             let env' := { env with post := σ', results := rs }
-            andAlso (f.ensures.holds env') inv { env' with ghosts := f.updates.map (·.eval env') })
+            andAlso (andEmitted (f.ensures.holds env') f.emits env' (logsAfter r)) inv { env' with ghosts := f.updates.map (·.eval env') })
 
 /-- The signature of a specified function, `f(T1,T2)`. -/
 def FunSpec.signature (f : FunSpec) : String :=

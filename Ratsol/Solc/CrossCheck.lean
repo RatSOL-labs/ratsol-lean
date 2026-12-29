@@ -10,10 +10,11 @@ For a contract read from `solc`'s output (`Ratsol.Solc.Contract`), `check` recom
   variable: name, type, slot, offset and size. A struct is compared member by member, both as a variable
   and as the value of a mapping;
 - selectors: `Ratsol.Abi.selector` of each function's signature against `methodIdentifiers`, and the
-  two lists of functions against each other, so that a function missing on either side is reported.
+  two lists of functions against each other, so that a function missing on either side is reported;
+- events: `Ratsol.Abi.eventTopic` of each event's signature against the topic in the AST.
 
 `checkExpected` compares what a Lean development wrote by hand about the contract (`Expected`: the
-state variables, and the selector constants its theorems use) with the same output.
+state variables, the selector constants its theorems use and its events) with the same output.
 
 Agreement is evidence, not proof: `solc` and Lean compute the same thing independently. The selector
 check runs compiled code (native keccak256), so it is run by `lake exe crossCheck`, not by the
@@ -101,16 +102,27 @@ def checkMethods (c : Contract) : List Finding :=
     else some ⟨false, s!"selector {sig} = {selectorHex n}: in solc's methodIdentifiers, but not declared"⟩
   declared ++ undeclared
 
-/-- Every comparison for contract `c`. -/
-def check (c : Contract) : List Finding := checkStorage c ++ checkMethods c
+/-- Lean's topic of every event against the one `solc` gives, except for an event with a parameter outside
+the subset, whose signature Lean does not have. -/
+def checkEvents (c : Contract) : List Finding :=
+  c.events.filterMap fun e => e.signature?.map fun sig =>
+    let hex (n : Nat) := String.ofList (Nat.toDigits 16 n)
+    let lean := eventTopic sig
+    if lean == e.topic then ⟨true, s!"event {sig} = 0x{hex lean}"⟩
+    else ⟨false, s!"event {sig}: Lean 0x{hex lean} / solc 0x{hex e.topic}"⟩
 
-/-- What a Lean development states by hand about a contract: its state variables, and the selector
-constants its theorems use, with the signature each one stands for. -/
+/-- Every comparison for contract `c`. -/
+def check (c : Contract) : List Finding := checkStorage c ++ checkMethods c ++ checkEvents c
+
+/-- What a Lean development states by hand about a contract: its state variables, the selector
+constants its theorems use, with the signature each one stands for, and its events, if its specification
+speaks of them. -/
 structure Expected where
   vars : List Decl
   selectors : List (String × Nat)
   /-- The structs, as in `Declarations.structs`. -/
   structs : List StructDecl := []
+  events : List Event := []
 
 /-- The hand-written facts against the contract's declarations and selectors. -/
 def checkExpected (c : Contract) (e : Expected) : List Finding :=
@@ -122,7 +134,10 @@ def checkExpected (c : Contract) (e : Expected) : List Finding :=
     if e.structs == c.decls.structs then
       if e.structs.isEmpty then [] else [⟨true, s!"Lean structs = AST: {(e.structs.map (·.name))}"⟩]
     else [⟨false, s!"Lean structs {repr e.structs} / AST {repr c.decls.structs}"⟩]
-  vars :: structs ++ e.selectors.map fun (sig, n) =>
+  let events := e.events.map fun ev =>
+    if c.events.contains ev then ⟨true, s!"Lean event {ev.name} = AST"⟩
+    else ⟨false, s!"Lean event {repr ev} / AST {repr (c.events.filter (·.name == ev.name))}"⟩
+  vars :: structs ++ events ++ e.selectors.map fun (sig, n) =>
     if !sigs.contains sig then ⟨false, s!"constant for {sig}: no such function in the AST"⟩
     else if selector sig == n then ⟨true, s!"constant {selectorHex n} = selector {sig}"⟩
     else ⟨false, s!"constant {selectorHex n} for {sig}: its selector is {selectorHex (selector sig)}"⟩

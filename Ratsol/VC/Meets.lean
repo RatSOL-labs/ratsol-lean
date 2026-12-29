@@ -99,6 +99,8 @@ deriving instance ToExpr for Ratsol.Spec.Syntax.Param
 deriving instance ToExpr for Ratsol.Layout.Field
 deriving instance ToExpr for Ratsol.Spec.Term, Ratsol.Spec.Formula
 deriving instance ToExpr for Ratsol.Spec.Entry
+deriving instance ToExpr for Ratsol.Spec.EmitArg
+deriving instance ToExpr for Ratsol.Spec.EmitSpec
 deriving instance ToExpr for Ratsol.Spec.FunSpec
 deriving instance ToExpr for Ratsol.Spec.Checked
 
@@ -126,7 +128,8 @@ macro_rules | `(tactic| unfold_statement) => `(tactic|
     Ratsol.Spec.Checked.statementAnywhere, Ratsol.Layout.memberSlot_zero,
     Ratsol.Spec.forallSelf, Ratsol.Spec.forallImmutables, Ratsol.Spec.FunSpec.statement,
     Ratsol.Spec.Entry.forallCalls, Ratsol.Spec.forallArgs,
-    Ratsol.Spec.forallGhosts, Ratsol.Spec.andAlso, Ratsol.Spec.assuming, Ratsol.Spec.Formula.holds,
+    Ratsol.Spec.forallGhosts, Ratsol.Spec.andAlso, Ratsol.Spec.andEmitted,
+    Ratsol.Spec.EmitSpec.expected, Ratsol.Spec.assuming, Ratsol.Spec.Formula.holds,
     Ratsol.Spec.Term.eval, Ratsol.Spec.Env.storage, Ratsol.Spec.Succeeds, Ratsol.Spec.existsResults,
     Ratsol.Spec.wordBytes, Ratsol.Abi.SolType.bound,
     Ratsol.Abi.encodeArgs_nil, Ratsol.Abi.encodeArgs_cons, Ratsol.Abi.SolType.encode,
@@ -278,7 +281,7 @@ def proveHalf (g : MVarId) (h : Name) : TacticM (List MVarId) := do
   let h := mkIdent h
   evalTactic (← `(tactic| intro $h:ident))
   evalTactic (← `(tactic| try simp only [Ratsol.Spec.call, Ratsol.Spec.callWith, Ratsol.Yul.callReverted,
-    Ratsol.Yul.storageAfter, Ratsol.Yul.returnData, EvmYul.Yul.callDispatcher,
+    Ratsol.Yul.storageAfter, Ratsol.Yul.returnData, Ratsol.Yul.logsAfter, EvmYul.Yul.callDispatcher,
     Ratsol.Yul.txStateWith, Ratsol.Layout.Field.get, Ratsol.Layout.bits, not_true_eq_false,
     not_false_eq_true, Int.toNat_natCast, Ratsol.Spec.cond_eq_if] at $h:ident ⊢))
   if (← getGoals).isEmpty then return []
@@ -468,8 +471,9 @@ def Half.describe (f : FunSpec) (inv : Bool := false) : Half → String
     let ret := match f.returns with
       | [] => ""
       | ts => s!", return {describeReturns ts}"
+    let events := if f.emits.isEmpty then "" else ", emit exactly the events of emits"
     let post := if inv then "ensures and the invariant must hold" else "ensures must hold"
-    s!"when reverts_if does not hold, the call must end normally{ret} and {post}"
+    s!"when reverts_if does not hold, the call must end normally{ret}{events} and {post}"
 
 /-- What `vc_meets` could not prove about a function: the goals left open in each half of its
     statement, tidied, or the error its proof stopped with. -/

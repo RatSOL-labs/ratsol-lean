@@ -55,6 +55,22 @@ example : parse "spec C {\n invariant sum(m) <= g;\n ghost uint256 g = 0;\n func
       [⟨.uint 256, "g", 0, 34⟩, ⟨.uint 256, "h", 16, 119⟩],
       [⟨.invariant, .bin .le (.sum "m") (n "g"), 10⟩]⟩ := by decide
 
+/-- The clauses of `f` in `spec C { function f() { clauses } }`, without their positions. -/
+def clausesOf (clauses : String) : Except String (List (ClauseKind × Expr)) :=
+  match parse ("spec C { function f() { " ++ clauses ++ " } }") with
+  | .ok ⟨_, _, [f], _, _⟩ => .ok (f.clauses.map fun c => (c.kind, c.expr))
+  | .ok _ => .error "not one function"
+  | .error m => .error m
+
+-- `emits`, with arguments or none, and with a condition or none; neither word is a keyword.
+example : clausesOf "emits Paid(msg.sender, a - 1) if a > 1; emits Done(); ensures if == emits;" = .ok [
+    (.emits "Paid" [.sender, .bin .sub (n "a") (.num 1)], .bin .gt (n "a") (.num 1)),
+    (.emits "Done" [], .bool true), (.ensures, .bin .eq (n "if") (n "emits"))] := by decide
+example : clausesOf "emits Paid;" = .error "line 1, column 35: expected '(', found ';'" := by decide
+example : clausesOf "emits Paid(1,);" =
+    .error "line 1, column 38: expected an expression, found ')'" := by decide
+example : clausesOf "emits Paid(1) a;" = .error "line 1, column 39: expected ';', found 'a'" := by decide
+
 -- `receive` and `fallback` blocks, whose names are not keywords.
 example : parse "spec C { fallback() { requires true; } receive() { } function receive() { } }" =
     .ok ⟨"C", 5, [⟨some .fallback, "fallback", [], [], [⟨.requires, .bool true, 22⟩], 9⟩,

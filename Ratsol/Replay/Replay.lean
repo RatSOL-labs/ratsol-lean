@@ -1,4 +1,4 @@
-import Ratsol.Replay.Eval
+import Ratsol.Replay.Emit
 import Ratsol.Spec.Statement
 import Ratsol.Yul.Memory
 
@@ -23,6 +23,9 @@ A call that runs out of fuel fails the statement, which asks for a call that end
 bound of the semantics, not of the EVM, where the same call may end as the specification says: a long
 loop or a deep recursion is enough. So such a call is no counterexample to report, whether or not
 `reverts_if` holds.
+
+If the function has `emits` clauses, a call that does not revert must also leave the log they describe
+(`emittedTruth?`).
 
 For a specification with an invariant, a call that does not revert must also keep it: the
 invariant is evaluated after the call, with the ghost variables updated, like `ensures`. A sum over
@@ -159,8 +162,11 @@ inductive Violation where
   | badReturn
   /-- `reverts_if` does not hold, and `ensures` does not hold after the call. -/
   | ensuresFails
+  /-- `reverts_if` does not hold and the call returned, but its events are not the ones of the `emits`
+      clauses (and `ensures` is not false). -/
+  | wrongEvents
   /-- `reverts_if` does not hold and the call returned, but the invariant does not hold after it
-      (and `ensures` is not false). -/
+      (and neither `ensures` nor `emits` is false). -/
   | invariantBroken
 
 inductive Verdict where
@@ -182,6 +188,13 @@ theorem andAlso_holds {q : Prop} {p : Formula} {env : Env} (h : andAlso q p env)
   split at h
   · exact ⟨h, trivial⟩
   · exact h
+
+theorem andEmitted_holds {q : Prop} {es : List EmitSpec} {env : Env} {logs : List LogEntry}
+    (h : andEmitted q es env logs) :
+    q ∧ (es ≠ [] → Emitted env.self (es.map (·.expected env)) logs) := by
+  cases es with
+  | nil => exact ⟨h, fun h => absurd rfl h⟩
+  | cons => exact ⟨h.1, fun _ => h.2⟩
 
 /-- The `n` of the keccak256 hypothesis of `c`'s theorems, `MappingSlotsInjective n`: 0 if they have
     none. -/
@@ -232,15 +245,22 @@ def Counterexample.env (cx : Counterexample) : Env :=
   ⟨cx.storageBefore, cx.storageBefore, cx.caller, cx.value, cx.args, [], [], cx.ghosts,
     cx.self, cx.immutableWords⟩
 
-/-- The verdict on a call that did not revert, ended with storage `σ'` and returned `rs`: whether
-    `ensures` and the invariant `inv` hold after the call. Both must, so a call after which one of
-    them is false breaks the statement even if the other cannot be decided, as `ensures` with a
-    `forall` over addresses often cannot: `ensures` is judged first. -/
+/-- Whether the log `logs` is what the clauses `es` say, if there are any. -/
+def eventsTruth? (slots span : Nat) (cs : List Nat) (env : Env) (es : List EmitSpec)
+    (logs : List LogEntry) : Option Bool :=
+  if es.isEmpty then some true else emittedTruth? slots span cs env es logs
+
+/-- The verdict on a call that did not revert, ended with storage `σ'` and the log `logs`, and returned
+    `rs`: whether `ensures`, `emits` and the invariant `inv` hold after the call. All must, so a call
+    after which one of them is false breaks the statement even if another cannot be decided, as
+    `ensures` with a `forall` over addresses often cannot: `ensures` is judged first, then `emits`. -/
 def ensuresVerdict (slots span : Nat) (inv : Formula) (f : FunSpec) (cx : Counterexample) (σ' : Storage)
-    (rs : List Nat) : Verdict :=
+    (rs : List Nat) (logs : List LogEntry) : Verdict :=
   let env' := { cx.env with post := σ', results := rs }
   let ens := f.ensures.truth? slots span cx.candidates env'
+  let events := eventsTruth? slots span cx.candidates env' f.emits logs
   if ens = some false then .violated .ensuresFails
+  else if events = some false then .violated .wrongEvents
   else
     match f.updates.mapM (·.value? slots span cx.candidates env') with
     | none => .unknown "the ghost variables cannot be updated on this call"
@@ -248,7 +268,9 @@ def ensuresVerdict (slots span : Nat) (inv : Formula) (f : FunSpec) (cx : Counte
       match inv.truth? slots span cx.candidates { env' with ghosts := gs } with
       | some false => .violated .invariantBroken
       | some true =>
-        if ens = some true then .holds else .unknown "ensures cannot be evaluated on this call"
+        if ens ≠ some true then .unknown "ensures cannot be evaluated on this call"
+        else if events = some true then .holds
+        else .unknown "emits cannot be evaluated on this call"
       | none => .unknown "the invariant cannot be evaluated after this call"
 
 /-- Runs the call of `cx` to `f` on `code` and judges it against `f`'s statement, for the
@@ -291,43 +313,13 @@ def replay (code : Ast.YulContract) (c : Checked) (f : FunSpec) (cx : Counterexa
           | none => .violated .failed
         | some σ' =>
           match f.returns with
-          | [] => ensuresVerdict slots span c.invariant f cx σ' []
+          | [] => ensuresVerdict slots span c.invariant f cx σ' [] (logsAfter (run code f cx))
           | t :: ts =>
             if (t :: ts).all fun u => decide u.WellFormed then
               match (returnData (run code f cx)).bind (returnedValues? (t :: ts)) with
               | none => .violated .badReturn
-              | some rs => ensuresVerdict slots span c.invariant f cx σ' rs
+              | some rs => ensuresVerdict slots span c.invariant f cx σ' rs (logsAfter (run code f cx))
             else .unknown "the return type is not one a specification can describe"
-
-/-- A value of `t` is what its ABI word decodes to. -/
-theorem decode_encode {t : SolType} (ht : t.WellFormed) {x : Nat} (hx : x < t.bound) :
-    t.decode (UInt256.ofNat (t.encode x)).toNat = x := by
-  rw [Ratsol.UInt256.toNat_ofNat]
-  cases t with
-  | uint bits =>
-    exact Nat.mod_eq_of_lt (Nat.lt_of_lt_of_le hx (Nat.pow_le_pow_right (by decide) ht.2.1))
-  | int bits =>
-    have hle : 2 ^ bits ≤ 2 ^ 256 := Nat.pow_le_pow_right (by decide) ht.2.1
-    have hx : x < 2 ^ bits := hx
-    show signExtend bits x % 2 ^ 256 % 2 ^ bits = x
-    unfold signExtend
-    rw [Nat.mod_mod_of_dvd _ (Nat.pow_dvd_pow 2 ht.2.1)]
-    split
-    · exact Nat.mod_eq_of_lt hx
-    · obtain ⟨k, hk⟩ := Nat.pow_dvd_pow 2 ht.2.1
-      rw [show x + (2 ^ 256 - 2 ^ bits) = x + 2 ^ bits * (k - 1) by rw [Nat.mul_sub, ← hk, Nat.mul_one],
-        Nat.add_mul_mod_self_left, Nat.mod_eq_of_lt hx]
-  | fixedBytes size =>
-    have hle : 2 ^ (8 * (32 - size)) * 2 ^ (8 * size) = 2 ^ 256 := by
-      rw [← Nat.pow_add]
-      exact congrArg (2 ^ ·) (by have := ht.2; omega)
-    have hlt : 2 ^ (8 * (32 - size)) * x < 2 ^ 256 :=
-      hle ▸ Nat.mul_lt_mul_of_pos_left hx (Nat.two_pow_pos _)
-    show 2 ^ (8 * (32 - size)) * x % 2 ^ 256 / 2 ^ (8 * (32 - size)) = x
-    rw [Nat.mod_eq_of_lt hlt, Nat.mul_div_cancel_left _ (Nat.two_pow_pos _)]
-  | address => exact Nat.mod_eq_of_lt (Nat.lt_trans hx (by decide))
-  | bool => exact Nat.mod_eq_of_lt (Nat.lt_trans hx (by decide))
-  | mapping | struct => exact absurd hx (Nat.not_lt_zero _)
 
 /-- A value of `t` is what is read from its ABI word. -/
 theorem returnedValue?_encode {t : SolType} (ht : t.WellFormed) {x : Nat} (hx : x < t.bound) :
@@ -400,16 +392,26 @@ theorem map_eval_of_mapM {slots span : Nat} {cs : List Nat} {env : Env}
 
 theorem ensuresVerdict_violated {slots span : Nat} {inv : Formula} {f : FunSpec} {cx : Counterexample}
     (hinj : MappingSlotsInjective slots) (hnested : EntriesApart slots span cx.candidates) {σ' : Storage}
-    {rs : List Nat} {v : Violation} (h : ensuresVerdict slots span inv f cx σ' rs = .violated v) :
+    {rs : List Nat} {logs : List LogEntry} {v : Violation}
+    (h : ensuresVerdict slots span inv f cx σ' rs logs = .violated v) :
     let env' : Env := { cx.env with post := σ', results := rs }
-    ¬ andAlso (f.ensures.holds env') inv { env' with ghosts := f.updates.map (·.eval env') } := by
+    ¬ andAlso (andEmitted (f.ensures.holds env') f.emits env' logs) inv { env' with ghosts := f.updates.map (·.eval env') } := by
   intro env' hpost
   obtain ⟨he, hi⟩ := andAlso_holds hpost
+  obtain ⟨he, hl⟩ := andEmitted_holds he
   unfold ensuresVerdict at h
   dsimp only at h
   split at h
   · rename_i he'
     exact absurd he (by simpa using Formula.truth?_sound _ _ _ hinj hnested _ _ _ he')
+  split at h
+  · rename_i _ hl'
+    unfold eventsTruth? at hl'
+    split at hl'
+    · cases hl'
+    · rename_i hne
+      exact absurd (hl (by simpa using hne))
+        (by simpa using emittedTruth?_sound hinj hnested _ _ _ _ hl')
   · split at h
     · cases h
     · rename_i gs hgs
@@ -417,7 +419,9 @@ theorem ensuresVerdict_violated {slots span : Nat} {inv : Formula} {f : FunSpec}
       split at h
       · rename_i hi'
         exact absurd hi (by simpa using Formula.truth?_sound _ _ _ hinj hnested _ _ _ hi')
-      · split at h <;> cases h
+      · split at h
+        · cases h
+        · split at h <;> cases h
       · cases h
 
 /-- What `forallSelf` says of the address `a`, if it is about it. -/

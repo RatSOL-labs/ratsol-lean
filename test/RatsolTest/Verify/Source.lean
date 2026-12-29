@@ -82,6 +82,20 @@ def withStruct : Interface :=
 example : ({ contract := "S", vars := [{ name := "a", type := Ratsol.Abi.SolType.struct "S.P" }], selectors := [], unselected := [], structs := [{ name := "S.P", members := [{ name := "x", type := Ratsol.Abi.SolType.uint 8 }, { name := "y", type := Ratsol.Abi.SolType.bool }] }] } :
     Interface) = withStruct := rfl
 
+-- the events too, one with a parameter that a specification cannot describe
+def emitting : Interface :=
+  { contract := "E", vars := [], selectors := [], unselected := [],
+    events := [⟨"Note", [⟨some .address, true⟩, ⟨none, false⟩], false, 9⟩, ⟨"Ping", [], true, 10⟩] }
+
+#guard interfaceTerm emitting ==
+  "{ contract := \"E\", vars := [], selectors := [], unselected := [], events := [{ name := \"Note\", \
+  params := [{ type := some (Ratsol.Abi.SolType.address), indexed := true }, { type := none, indexed := \
+  false }], anonymous := false, topic := 9 }, { name := \"Ping\", params := [], anonymous := true, topic := \
+  10 }] }"
+
+example : ({ contract := "E", vars := [], selectors := [], unselected := [], events := [{ name := "Note", params := [{ type := some (Ratsol.Abi.SolType.address), indexed := true }, { type := none, indexed := false }], anonymous := false, topic := 9 }, { name := "Ping", params := [], anonymous := true, topic := 10 }] } :
+    Interface) = emitting := rfl
+
 -- names that need escaping stay one string literal
 #guard interfaceTerm { contract := "C\"x", vars := [], selectors := [("f\\()", 1)], unselected := [] } ==
   "{ contract := \"C\\\"x\", vars := [], selectors := [(\"f\\\\()\", 1)], unselected := [] }"

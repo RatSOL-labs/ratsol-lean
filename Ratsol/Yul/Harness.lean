@@ -6,7 +6,7 @@ import EvmYul.Yul.Interpreter
 `txStateWith` builds the Yul state for one call: a single account at `contractAddr` holding the
 contract's code and storage, a caller, a value and calldata. Everything else is default. The proofs
 run `callDispatcher` on this state, so the storage, the caller, the value and the calldata can all be
-symbolic. `callReverted`, `revertData`, `returnData`, `storageAfter` and `slotAfter` read the outcome
+symbolic. `callReverted`, `revertData`, `returnData`, `storageAfter`, `slotAfter` and `logsAfter` read the outcome
 of such a call.
 
 Two parts of a call depend on how the contract was deployed: its address, and the values of its
@@ -99,6 +99,13 @@ def slotAfter (k : UInt256) (r : Except EvmYul.Yul.Exception (EvmYul.Yul.State �
 def returnData : Except EvmYul.Yul.Exception (EvmYul.Yul.State × List EvmYul.Literal) → Option ByteArray
   | .error (.YulHalt s _) => some s.toSharedState.H_return
   | _ => none
+
+/-- The log of the call, the first entry first, if it ended normally or with `return`/`stop`; empty if it
+    failed. The transaction is this one call, so nothing is in the log before it. -/
+def logsAfter : Except EvmYul.Yul.Exception (EvmYul.Yul.State × List EvmYul.Literal) → List LogEntry
+  | .error (.YulHalt s _) => s.toSharedState.substate.logSeries.toList
+  | .ok (s, _) => s.toSharedState.substate.logSeries.toList
+  | _ => []
 
 /-- The values of the immutables the creation code set, by name, if the deployment ended normally or
     with `return`/`stop`; none of them if it failed. -/

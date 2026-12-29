@@ -1,5 +1,6 @@
-import Ratsol.Abi.Selector
+import Ratsol.Abi.Event
 import Ratsol.Layout.Storage
+import Ratsol.Spec.Emit
 import Ratsol.Spec.Parser
 import Ratsol.Spec.Nested
 import Ratsol.Yul.Names
@@ -9,7 +10,7 @@ import Ratsol.Yul.Names
 
 `check` takes a parsed specification and the contract's interface (`Interface`: its name, its state
 variables in declaration order, its structs, the selector of each function by signature, its immutables,
-and whether its address matters) and gives each function's
+the events it can emit, and whether its address matters) and gives each function's
 clauses their meaning, as `Formula`s (`Ratsol.Spec.Term`), or fails with the line and column of the
 clause at fault.
 
@@ -44,13 +45,18 @@ connectives):
 - `type(T).max` and `type(T).min` need `T = uintN` or `T = intN`; `forall (T x) e` ranges over the values of `T`;
 - every clause is a proposition.
 
-Where. `old(e)`, `result` and the names of return values are only allowed in `ensures` and `update`,
-`result` only for a function that returns one value (`result.x` if it is a struct), and `old` cannot be
-nested. Outside `old`, a
-state variable in `ensures` and `update` is read after the call; in `requires` and `reverts_if` there is only the
+Where. `old(e)`, `result` and the names of return values are only allowed in `ensures`, `update` and
+`emits`, `result` only for a function that returns one value (`result.x` if it is a struct), and `old`
+cannot be nested. Outside `old`, a state variable in `ensures`, `update` and `emits` is read after the
+call; in `requires` and `reverts_if` there is only the
 state before it. An immutable and `address(this)` are the same before and after the call, and may be
 read anywhere. `m[a][b]` is not allowed in an invariant, and with a `forall` variable as a key it is
-only allowed in `ensures`.
+only allowed in `ensures` and `emits`.
+
+Events. `emits E(e₁, ..., eₙ) if c;` needs an event `E` of the interface with `n` parameters of value
+types, an expression of the parameter's kind for each (a number, an address, a `bytesN` of the same `N` or
+a proposition), and a proposition `c`, all read as in `ensures`. If several events have that name and
+number of parameters, the name does not say which one is meant, and the clause is an error.
 
 Sums, ghost variables and invariants.
 
@@ -105,6 +111,8 @@ structure Interface where
   unselected : List Unselected
   /-- The immutables. If there are any, the theorems are about any values of them. -/
   immutables : List Immutable := []
+  /-- The events the contract can emit, for `emits`. -/
+  events : List Event := []
   /-- Whether the theorems are about any address of the contract, and not only `contractAddr`: they
       have to be if its code, or the specification, reads `address(this)`. -/
   ownAddress : Bool := false
@@ -140,6 +148,9 @@ structure FunSpec where
   /-- What the theorem assumes of keccak256 for the entries `m[a][b]` that the clauses name, about the
       storage before the call (`tt` for none). -/
   slots : Formula := .tt
+  /-- The events of a call that does not revert, in order; nothing is said about them if there is no
+      clause. -/
+  emits : List EmitSpec := []
   /-- The function's signature, if it takes a struct: the types of `params` do not say which of them are
       in one. -/
   written : Option String := none
@@ -169,19 +180,14 @@ def Checked.hasInvariant (c : Checked) : Bool :=
   | .tt => false
   | _ => true
 
-/-- The number of values of a type `T`: `forall (T x)` and a parameter of type `T` range over the
-numbers below it (for `intN`, the integers in two's complement, `Term.signed`). -/
-def _root_.Ratsol.Abi.SolType.bound : SolType → Nat
-  | .uint bits | .int bits => 2 ^ bits
-  | .fixedBytes size => 2 ^ (8 * size)
-  | .address => 2 ^ 160
-  | .bool => 2
-  | .mapping _ _ | .struct _ => 0
+/-- The number of slots the state variables take. -/
+def slotCount (vars : List Placed) : Nat := (vars.map (·.slot)).foldl max 0 + 1
 
 /-- The entries `m[a][b]` that the clauses of a function read. -/
 def FunSpec.nestedEntries (f : FunSpec) : List NestedEntry :=
   f.requires.nestedEntries true ++ f.revertsIf.nestedEntries true ++ f.ensures.nestedEntries true ++
-    f.updates.flatMap (·.nestedEntries true)
+    f.updates.flatMap (·.nestedEntries true) ++ f.emits.flatMap fun e =>
+      e.cond.nestedEntries true ++ e.args.flatMap (·.value.nestedEntries true)
 
 namespace Resolve
 
@@ -211,7 +217,7 @@ structure Scope where
   bound : List Param
   /-- The return values of the function, which may be used where `ensures` is true. -/
   returns : List Param
-  /-- Whether this is an `ensures` or `update` clause, about the state after the call. -/
+  /-- Whether this is an `ensures`, `update` or `emits` clause, about the state after the call. -/
   ensures : Bool
   /-- Whether this is inside `old(...)`. -/
   old : Bool
@@ -599,7 +605,7 @@ def isStored : SolType → Bool
 def clauseScope (i : Interface) (vars : List Placed) (ghosts : List String) (entries : List NestedEntry)
     (f : Function) (structResult : Option String) (k : ClauseKind) : Scope :=
   let after := match k with
-    | .ensures | .update _ => true
+    | .ensures | .update _ | .emits _ _ => true
     | _ => false
   let readGhosts := match k with
     | .update _ => true
@@ -638,6 +644,59 @@ def updates (scope : ClauseKind → Scope) (ghosts : List String) (f : Function)
       | .ok (.num t) => .ok t
       | .ok r => .error ⟨c.pos, s!"the value of a ghost variable must be a number, not {r.describe}"⟩
       | .error msg => .error ⟨c.pos, msg⟩
+
+/-- That the value of an event's argument of type `t`, the innermost bound variable, is the one `r` gives,
+    if `r` is of the right kind. -/
+def eventValue (t : SolType) (r : Typed) : Option Formula :=
+  match typed t (.bound 0), r with
+  | .num x, .num y | .addr x, .addr y => some (.eq x y)
+  | .bytes m x, .bytes n y => if m = n then some (.eq x y) else none
+  | .prop p, .prop q => some (.iff p q)
+  | _, _ => none
+
+/-- `1 parameter`, `2 parameters`. -/
+def countParams (n : Nat) : String := if n = 1 then "1 parameter" else s!"{n} parameters"
+
+/-- The event `name` with `n` parameters that a clause means. -/
+def findEvent (events : List Event) (name : String) (n : Nat) : Except String Event :=
+  match events.filter (·.name == name) with
+  | [] => .error s!"the contract has no event '{name}'"
+  | named =>
+    match named.filter (·.params.length == n), named with
+    | [e], _ => .ok e
+    | [], [e] => .error s!"the event '{name}' has {countParams e.params.length}, not {n}"
+    | [], _ => .error s!"no event '{name}' has {countParams n}"
+    | _, _ => .error s!"'{name}' is the name of several events with {countParams n}, which a \
+        specification cannot tell apart"
+
+/-- The meaning of the arguments `args` of the event `name`, the first of which is number `k`. -/
+def eventArgs (s : Scope) (name : String) (k : Nat) :
+    List EventParam → List Expr → Except String (List EmitArg)
+  | p :: ps, arg :: args => do
+    let some t := p.type
+      | .error s!"parameter {k} of the event '{name}' has a type that a specification cannot describe"
+    -- the value has no name that an expression could use
+    let r ← resolve { s with bound := ⟨t, ""⟩ :: s.bound } arg
+    let some value := eventValue t r
+      | .error s!"argument {k} of '{name}' must be {(typed t (.bound 0)).describe}, not {r.describe}"
+    return ⟨t, p.indexed, value⟩ :: (← eventArgs s name (k + 1) ps args)
+  | _, _ => .ok []
+
+/-- The meaning of the `emits` clauses of `f`, in order, whose clauses of kind `k` are in `scope k`, for the
+    events `known` that the contract can emit. -/
+def emits (scope : ClauseKind → Scope) (known : List Event) (f : Function) : Except Error (List EmitSpec) :=
+  f.clauses.filterMapM fun c =>
+    match c.kind with
+    | .emits name args => do
+      let cond ← clause scope c
+      let spec : Except String EmitSpec := do
+        let e ← findEvent known name args.length
+        let args ← eventArgs (scope c.kind) name 1 e.params args
+        return ⟨if e.anonymous then none else some e.topic, args, cond⟩
+      match spec with
+      | .ok e => .ok (some e)
+      | .error msg => .error ⟨c.pos, msg⟩
+    | _ => .ok none
 
 /-- One checked function. The structs in its parameters and return values have their full names. -/
 def function (i : Interface) (vars : List Placed) (ghosts : List String) (f : Function) :
@@ -682,9 +741,10 @@ def function (i : Interface) (vars : List Placed) (ghosts : List String) (f : Fu
     let revertsIf ← clausesOf scope f .revertsIf
     let ensures ← clausesOf scope f .ensures
     let updates ← updates scope ghosts f
+    let events ← emits scope i.events f
     return { name := f.name, params := f.params, returns := f.returns.map (·.type), entry,
              requires := conj requires, revertsIf := disj revertsIf, ensures := conj ensures, updates,
-             slots := conj (slotFacts (slotCount vars) [] entries),
+             slots := conj (slotFacts (slotCount vars) [] entries), emits := events,
              written := if takesStruct then some sig else none }
   -- a `forall` assumes that its entries `m[a][b]` do not collide with those of the whole function, so
   -- the clauses are read once to find these

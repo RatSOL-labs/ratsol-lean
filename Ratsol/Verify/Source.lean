@@ -83,6 +83,9 @@ def Prepared.deploymentParams? (p : Prepared) : Option (List Ratsol.Abi.SolType)
     mapping's type. -/
 def declTerm (d : Ratsol.Layout.Decl) : String := (repr d).pretty (width := 1000000)
 
+/-- An event as a Lean term. -/
+def eventTerm (e : Ratsol.Abi.Event) : String := (repr e).pretty (width := 1000000)
+
 /-- The interface as a Lean term. What it says besides the declarations in storage and the selectors is
     written only if there is something to say. -/
 def interfaceTerm (i : Interface) : String :=
@@ -91,11 +94,13 @@ def interfaceTerm (i : Interface) : String :=
   let unselected := ", ".intercalate (i.unselected.map fun u => s!".{u.name}")
   let imms := ", ".intercalate (i.immutables.map fun m => (repr m).pretty (width := 1000000))
   let immutables := if i.immutables.isEmpty then "" else s!", immutables := [{imms}]"
+  let events := if i.events.isEmpty then "" else
+    s!", events := [{", ".intercalate (i.events.map eventTerm)}]"
   let ownAddress := if i.ownAddress then ", ownAddress := true" else ""
   let strs := ", ".intercalate (i.structs.map fun s => (repr s).pretty (width := 1000000))
   let structs := if i.structs.isEmpty then "" else s!", structs := [{strs}]"
   s!"\{ contract := {i.contract.quote}, vars := [{vars}], selectors := [{sels}], \
-    unselected := [{unselected}]{immutables}{ownAddress}{structs} }"
+    unselected := [{unselected}]{immutables}{events}{ownAddress}{structs} }"
 
 /-- How deep Lean may recurse in a proof. The default, 512, is not enough for the memory of a function
     that returns a struct of many members. It only limits the search for the proof. -/
@@ -158,8 +163,8 @@ def contractYul : String := include_str {yulFile.quote}
 /-- The specification, as received. -/
 def contractSpec : String := include_str {specFile.quote}
 
-/-- The contract's name, state variables and selectors, and which of `receive` and `fallback` it has, read
-    from solc's output. -/
+/-- The contract's name, state variables and selectors, which of `receive` and `fallback` it has, and what
+    else the specification or the code depends on, read from solc's output. -/
 def contractInterface : Interface :=
   {interfaceTerm p.iface}
 

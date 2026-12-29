@@ -393,6 +393,36 @@ def calldataReads (a : List Json) (b : List Json := []) : Option (List String) :
 -- Those the contract inherits from do.
 #guard calldataReads [contract 1 "C" [] [2]] [contract 2 "D" [body [msgData]]] == some ["msg.data"]
 
+/-! ## Events -/
+
+def event (id : Nat) (name topic : String) (params : List (Json × Bool)) (anonymous := false) :
+    Json :=
+  let ps := Json.arr (params.map fun (t, i) => json% {typeName: $t, indexed: $i}).toArray
+  json% {nodeType: "EventDefinition", id: $id, name: $name, eventSelector: $topic,
+    anonymous: $anonymous, parameters: {parameters: $ps}}
+
+/-- Contract `C`, which can emit the events with the ids `used`. -/
+def emitter (used : List Nat) (members : List Json) : Json :=
+  (contract 1 "C" members).setObjVal! "usedEvents" (Lean.toJson used)
+
+def events (a : List Json) (b : List Json := []) : Except String (List Event) :=
+  ofC (readEvents (output a b)) a b
+
+-- Its own, one of a library and one at the file level, in the order `solc` gives them; the others are
+-- not read.
+#guard (events
+    [emitter [5, 7, 6] [event 5 "Paid" "0a" [(typeName "address", true), (typeName "uint8", false)]],
+      event 6 "Free" "ff" [] (anonymous := true)]
+    [contract 2 "L" [event 7 "Text" "0b" [(typeName "string", false)], event 8 "Unused" "0c" []]
+      (kind := "library")]).toOption
+  == some [⟨"Paid", [⟨some .address, true⟩, ⟨some (uint 8), false⟩], false, 10⟩,
+    ⟨"Text", [⟨none, false⟩], false, 11⟩, ⟨"Free", [], true, 255⟩]
+-- The same event declared twice, as by a contract and an interface, is one.
+#guard ((events [emitter [5, 6] [event 5 "Reset" "0a" [], event 6 "Reset" "0a" []]]).toOption.map
+  (·.length)) == some 1
+#guard (events [emitter [9] []]).toOption.isNone
+#guard (events [emitter [5] [event 5 "Reset" "0x" []]]).toOption.isNone
+
 -- `solc`'s output for a contract without state variables.
 #guard match readReported (json% {storageLayout: {storage: [], types: null},
     evm: {methodIdentifiers: {"f()": "26121ff0"}}}) with
