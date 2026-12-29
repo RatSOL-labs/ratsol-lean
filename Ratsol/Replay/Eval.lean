@@ -13,9 +13,9 @@ the proposition does not hold.
 `sum(m)` is a sum over every address. It is computed from the slots the storage holds, if each is
 a static slot or the entry of a mapping for one of the `candidates` (`Ratsol.Replay.sumOver?`), and
 its value is right under `MappingSlotsInjective slots`, the collision freedom of keccak256 the
-theorems assume, and `NestedSlotsApart slots candidates`, the same for the entries `m[a][b]` with keys
-among the candidates: so are the values and truths that depend on it, and `Term.value?_sound` and
-`Formula.truth?_sound` take these hypotheses. That the slot of such an entry is `apart` from the slots
+theorems assume, and `EntriesApart slots span candidates`, the same for the entries `m[a][b]` with keys
+among the candidates and for the slots of structs in mappings, at most `span` each: so are the values
+and truths that depend on it, and `Term.value?_sound` and `Formula.truth?_sound` take these hypotheses. That the slot of such an entry is `apart` from the slots
 of every address is assumed in the same way, and unknown for other keys. What cannot be computed is a sum over a storage with
 another slot, a power too large to write down (`powerFits`), and `forall (T x) body` over a type with many values, such as an address or a
 `uint256`: not every value can be tried. `truth?` tries the values in `candidates` that are values
@@ -77,7 +77,7 @@ open EvmYul Ratsol.Layout Ratsol.Replay
 
 mutual
 /-- The value of `t` on the call `env`, if it can be computed. -/
-def Term.value? (slots : Nat) (candidates : List Nat) (env : Env) : Term → Option Int
+def Term.value? (slots span : Nat) (candidates : List Nat) (env : Env) : Term → Option Int
   | .lit n => some n
   | .sender => some env.caller.val
   | .value => some env.value.toNat
@@ -86,90 +86,90 @@ def Term.value? (slots : Nat) (candidates : List Nat) (env : Env) : Term → Opt
   | .result i => some (env.results.getD i 0)
   | .word old p => some (slotWord (env.storage old) (.ofNat p))
   | .field old f => some (f.get (slotWord (env.storage old) (.ofNat f.slot)))
-  | .entry old p k => match k.value? slots candidates env with
+  | .entry old p k => match k.value? slots span candidates env with
     | some v => some (slotWord (env.storage old) (mappingSlot (.ofNat p) (.ofNat v.toNat)))
     | none => none
-  | .nested old p a b => match a.value? slots candidates env, b.value? slots candidates env with
+  | .nested old p a b => match a.value? slots span candidates env, b.value? slots span candidates env with
     | some x, some y => some (slotWord (env.storage old)
         (mappingSlot (mappingSlot (.ofNat p) (.ofNat x.toNat)) (.ofNat y.toNat)))
     | _, _ => none
-  | .member old p k i => match k.value? slots candidates env with
+  | .member old p k i => match k.value? slots span candidates env with
     | some v => some (slotWord (env.storage old) (memberSlot (.ofNat p) (.ofNat v.toNat) i))
     | none => none
-  | .memberField old p k f => match k.value? slots candidates env with
+  | .memberField old p k f => match k.value? slots span candidates env with
     | some v => some (f.get (slotWord (env.storage old) (memberSlot (.ofNat p) (.ofNat v.toNat) f.slot)))
     | none => none
-  | .sum old p => (sumOver? slots candidates (env.storage old) p).map Int.ofNat
+  | .sum old p => (sumOver? slots span candidates (env.storage old) p).map Int.ofNat
   | .ghost i => some (env.ghosts.getD i 0)
   | .self => some env.self.val
   | .immutable n => some (slotWord env.immutables (.ofNat n))
   | .immutableField f => some (f.get (slotWord env.immutables (.ofNat f.slot)))
-  | .signed bits t => match t.value? slots candidates env with
+  | .signed bits t => match t.value? slots span candidates env with
     | some v => some (Ratsol.Math.signedValue bits v.toNat)
     | none => none
-  | .add a b => match a.value? slots candidates env, b.value? slots candidates env with
+  | .add a b => match a.value? slots span candidates env, b.value? slots span candidates env with
     | some x, some y => some (x + y)
     | _, _ => none
-  | .sub a b => match a.value? slots candidates env, b.value? slots candidates env with
+  | .sub a b => match a.value? slots span candidates env, b.value? slots span candidates env with
     | some x, some y => some (x - y)
     | _, _ => none
-  | .mul a b => match a.value? slots candidates env, b.value? slots candidates env with
+  | .mul a b => match a.value? slots span candidates env, b.value? slots span candidates env with
     | some x, some y => some (x * y)
     | _, _ => none
-  | .div a b => match a.value? slots candidates env, b.value? slots candidates env with
+  | .div a b => match a.value? slots span candidates env, b.value? slots span candidates env with
     | some x, some y => some (x.tdiv y)
     | _, _ => none
-  | .mod a b => match a.value? slots candidates env, b.value? slots candidates env with
+  | .mod a b => match a.value? slots span candidates env, b.value? slots span candidates env with
     | some x, some y => some (x.tmod y)
     | _, _ => none
   -- a power that would take too long to write down is not computed
-  | .pow a b => match a.value? slots candidates env, b.value? slots candidates env with
+  | .pow a b => match a.value? slots span candidates env, b.value? slots span candidates env with
     | some x, some y => if powerFits x y.toNat then some (x ^ y.toNat) else none
     | _, _ => none
-  | .ite c a b => match c.truth? slots candidates env with
-    | some true => a.value? slots candidates env
-    | some false => b.value? slots candidates env
+  | .ite c a b => match c.truth? slots span candidates env with
+    | some true => a.value? slots span candidates env
+    | some false => b.value? slots span candidates env
     | none => none
 
 /-- Whether `p` holds on the call `env`, if that can be computed. -/
-def Formula.truth? (slots : Nat) (candidates : List Nat) (env : Env) : Formula → Option Bool
+def Formula.truth? (slots span : Nat) (candidates : List Nat) (env : Env) : Formula → Option Bool
   | .tt => some true
   | .ff => some false
-  | .isTrue t => match t.value? slots candidates env with
+  | .isTrue t => match t.value? slots span candidates env with
     | some x => some (decide (x ≠ 0))
     | none => none
-  | .eq a b => match a.value? slots candidates env, b.value? slots candidates env with
+  | .eq a b => match a.value? slots span candidates env, b.value? slots span candidates env with
     | some x, some y => some (decide (x = y))
     | _, _ => none
-  | .lt a b => match a.value? slots candidates env, b.value? slots candidates env with
+  | .lt a b => match a.value? slots span candidates env, b.value? slots span candidates env with
     | some x, some y => some (decide (x < y))
     | _, _ => none
-  | .le a b => match a.value? slots candidates env, b.value? slots candidates env with
+  | .le a b => match a.value? slots span candidates env, b.value? slots span candidates env with
     | some x, some y => some (decide (x ≤ y))
     | _, _ => none
-  | .not p => match p.truth? slots candidates env with
+  | .not p => match p.truth? slots span candidates env with
     | some b => some !b
     | none => none
-  | .and p q => and3 (p.truth? slots candidates env) (q.truth? slots candidates env)
-  | .or p q => or3 (p.truth? slots candidates env) (q.truth? slots candidates env)
-  | .imp p q => or3 ((p.truth? slots candidates env).map (!·)) (q.truth? slots candidates env)
-  | .iff p q => match p.truth? slots candidates env, q.truth? slots candidates env with
+  | .and p q => and3 (p.truth? slots span candidates env) (q.truth? slots span candidates env)
+  | .or p q => or3 (p.truth? slots span candidates env) (q.truth? slots span candidates env)
+  | .imp p q => or3 ((p.truth? slots span candidates env).map (!·)) (q.truth? slots span candidates env)
+  | .iff p q => match p.truth? slots span candidates env, q.truth? slots span candidates env with
     | some x, some y => some (x == y)
     | _, _ => none
   | .all n body =>
     let rs := (tried candidates n).map fun x =>
-      body.truth? slots candidates { env with bound := x :: env.bound }
+      body.truth? slots span candidates { env with bound := x :: env.bound }
     if rs.any (· == some false) then some false
     else if n ≤ exhaustiveBound ∧ rs.all (· == some true) then some true
     else none
-  | .apart n p a b => match a.value? slots candidates env, b.value? slots candidates env with
+  | .apart n p a b => match a.value? slots span candidates env, b.value? slots span candidates env with
     | some x, some y =>
       if n = slots ∧ p < slots ∧ x.toNat ∈ candidates ∧ y.toNat ∈ candidates ∧
         x.toNat < 2 ^ 160 ∧ y.toNat < 2 ^ 160 then some true else none
     | _, _ => none
   | .distinct p a b q c d =>
-    match a.value? slots candidates env, b.value? slots candidates env,
-      c.value? slots candidates env, d.value? slots candidates env with
+    match a.value? slots span candidates env, b.value? slots span candidates env,
+      c.value? slots span candidates env, d.value? slots span candidates env with
     | some x, some y, some z, some w => some (decide
         (mappingSlot (mappingSlot (.ofNat p) (.ofNat x.toNat)) (.ofNat y.toNat)
             = mappingSlot (mappingSlot (.ofNat q) (.ofNat z.toNat)) (.ofNat w.toNat) →
@@ -179,9 +179,9 @@ end
 
 mutual
 /-- A value `value?` computes is the value of the term. -/
-theorem Term.value?_sound (slots : Nat) (cs : List Nat) (hinj : MappingSlotsInjective slots)
-    (hnested : NestedSlotsApart slots cs) :
-    (t : Term) → ∀ (env : Env) (v : Int), t.value? slots cs env = some v → t.eval env = v
+theorem Term.value?_sound (slots span : Nat) (cs : List Nat) (hinj : MappingSlotsInjective slots)
+    (hnested : EntriesApart slots span cs) :
+    (t : Term) → ∀ (env : Env) (v : Int), t.value? slots span cs env = some v → t.eval env = v
   | .lit _, _, _, h | .sender, _, _, h | .value, _, _, h | .param _, _, _, h | .bound _, _, _, h
   | .result _, _, _, h | .word _ _, _, _, h | .field _ _, _, _, h | .ghost _, _, _, h
   | .self, _, _, h | .immutable _, _, _, h | .immutableField _, _, _, h => by
@@ -197,22 +197,22 @@ theorem Term.value?_sound (slots : Nat) (cs : List Nat) (hinj : MappingSlotsInje
     split at h
     · rename_i x hx
       simp only [Option.some.injEq] at h
-      simp [Term.eval, Term.value?_sound slots cs hinj hnested k env x hx, h]
+      simp [Term.eval, Term.value?_sound slots span cs hinj hnested k env x hx, h]
     · cases h
   | .nested old p a b, env, v, h => by
     simp only [Term.value?] at h
     split at h
     · rename_i x y hx hy
       simp only [Option.some.injEq] at h
-      simp [Term.eval, Term.value?_sound slots cs hinj hnested a env x hx,
-        Term.value?_sound slots cs hinj hnested b env y hy, h]
+      simp [Term.eval, Term.value?_sound slots span cs hinj hnested a env x hx,
+        Term.value?_sound slots span cs hinj hnested b env y hy, h]
     · cases h
   | .signed bits t, env, v, h => by
     simp only [Term.value?] at h
     split at h
     · rename_i x hx
       simp only [Option.some.injEq] at h
-      simp [Term.eval, Term.value?_sound slots cs hinj hnested t env x hx, h]
+      simp [Term.eval, Term.value?_sound slots span cs hinj hnested t env x hx, h]
     · cases h
   | .add a b, env, v, h | .sub a b, env, v, h | .mul a b, env, v, h
   | .div a b, env, v, h | .mod a b, env, v, h => by
@@ -220,7 +220,7 @@ theorem Term.value?_sound (slots : Nat) (cs : List Nat) (hinj : MappingSlotsInje
     split at h
     · rename_i x y hx hy
       simp only [Option.some.injEq] at h
-      simp [Term.eval, Term.value?_sound slots cs hinj hnested a env x hx, Term.value?_sound slots cs hinj hnested b env y hy, h]
+      simp [Term.eval, Term.value?_sound slots span cs hinj hnested a env x hx, Term.value?_sound slots span cs hinj hnested b env y hy, h]
     · cases h
   | .pow a b, env, v, h => by
     simp only [Term.value?] at h
@@ -228,25 +228,25 @@ theorem Term.value?_sound (slots : Nat) (cs : List Nat) (hinj : MappingSlotsInje
     · rename_i x y hx hy
       split at h
       · simp only [Option.some.injEq] at h
-        simp [Term.eval, Term.value?_sound slots cs hinj hnested a env x hx, Term.value?_sound slots cs hinj hnested b env y hy, h]
+        simp [Term.eval, Term.value?_sound slots span cs hinj hnested a env x hx, Term.value?_sound slots span cs hinj hnested b env y hy, h]
       · cases h
     · cases h
   | .ite c a b, env, v, h => by
     simp only [Term.value?] at h
     split at h
     · rename_i hc
-      have hc := (Formula.truth?_sound slots cs hinj hnested c env true hc).2 rfl
-      simp [Term.eval, cond_pos hc, Term.value?_sound slots cs hinj hnested a env v h]
+      have hc := (Formula.truth?_sound slots span cs hinj hnested c env true hc).2 rfl
+      simp [Term.eval, cond_pos hc, Term.value?_sound slots span cs hinj hnested a env v h]
     · rename_i hc
-      have hc : ¬c.holds env := by simpa using Formula.truth?_sound slots cs hinj hnested c env false hc
-      simp [Term.eval, cond_neg hc, Term.value?_sound slots cs hinj hnested b env v h]
+      have hc : ¬c.holds env := by simpa using Formula.truth?_sound slots span cs hinj hnested c env false hc
+      simp [Term.eval, cond_neg hc, Term.value?_sound slots span cs hinj hnested b env v h]
     · cases h
 
 /-- A truth `truth?` computes is the truth of the formula. -/
-theorem Formula.truth?_sound (slots : Nat) (cs : List Nat) (hinj : MappingSlotsInjective slots)
-    (hnested : NestedSlotsApart slots cs) :
+theorem Formula.truth?_sound (slots span : Nat) (cs : List Nat) (hinj : MappingSlotsInjective slots)
+    (hnested : EntriesApart slots span cs) :
     (p : Formula) → ∀ (env : Env) (b : Bool),
-      p.truth? slots cs env = some b → (p.holds env ↔ b = true)
+      p.truth? slots span cs env = some b → (p.holds env ↔ b = true)
   | .tt, _, _, h | .ff, _, _, h => by
     simp only [Formula.truth?, Option.some.injEq] at h
     simp [Formula.holds, ← h]
@@ -255,42 +255,42 @@ theorem Formula.truth?_sound (slots : Nat) (cs : List Nat) (hinj : MappingSlotsI
     split at h
     · rename_i x hx
       simp only [Option.some.injEq] at h
-      simp [Formula.holds, Term.value?_sound slots cs hinj hnested t env x hx, ← h]
+      simp [Formula.holds, Term.value?_sound slots span cs hinj hnested t env x hx, ← h]
     · cases h
   | .eq a c, env, b, h | .lt a c, env, b, h | .le a c, env, b, h => by
     simp only [Formula.truth?] at h
     split at h
     · rename_i x y hx hy
       simp only [Option.some.injEq] at h
-      simp [Formula.holds, Term.value?_sound slots cs hinj hnested a env x hx, Term.value?_sound slots cs hinj hnested c env y hy, ← h]
+      simp [Formula.holds, Term.value?_sound slots span cs hinj hnested a env x hx, Term.value?_sound slots span cs hinj hnested c env y hy, ← h]
     · cases h
   | .not p, env, b, h => by
     simp only [Formula.truth?] at h
     split at h
     · rename_i x hx
       simp only [Option.some.injEq] at h
-      simp [Formula.holds, Formula.truth?_sound slots cs hinj hnested p env x hx, ← h]
+      simp [Formula.holds, Formula.truth?_sound slots span cs hinj hnested p env x hx, ← h]
     · cases h
   | .and p q, env, b, h => by
     simp only [Formula.truth?] at h
-    have ihp := Formula.truth?_sound slots cs hinj hnested p env
-    have ihq := Formula.truth?_sound slots cs hinj hnested q env
+    have ihp := Formula.truth?_sound slots span cs hinj hnested p env
+    have ihq := Formula.truth?_sound slots span cs hinj hnested q env
     rcases and3_eq_some h with ⟨rfl, hp | hq⟩ | ⟨rfl, hp, hq⟩
     · simp [Formula.holds, ihp _ hp]
     · simp [Formula.holds, ihq _ hq]
     · simp [Formula.holds, ihp _ hp, ihq _ hq]
   | .or p q, env, b, h => by
     simp only [Formula.truth?] at h
-    have ihp := Formula.truth?_sound slots cs hinj hnested p env
-    have ihq := Formula.truth?_sound slots cs hinj hnested q env
+    have ihp := Formula.truth?_sound slots span cs hinj hnested p env
+    have ihq := Formula.truth?_sound slots span cs hinj hnested q env
     rcases or3_eq_some h with ⟨rfl, hp | hq⟩ | ⟨rfl, hp, hq⟩
     · simp [Formula.holds, ihp _ hp]
     · simp [Formula.holds, ihq _ hq]
     · simp [Formula.holds, ihp _ hp, ihq _ hq]
   | .imp p q, env, b, h => by
     simp only [Formula.truth?] at h
-    have ihp := Formula.truth?_sound slots cs hinj hnested p env
-    have ihq := Formula.truth?_sound slots cs hinj hnested q env
+    have ihp := Formula.truth?_sound slots span cs hinj hnested p env
+    have ihq := Formula.truth?_sound slots span cs hinj hnested q env
     rcases or3_eq_some h with ⟨rfl, hp | hq⟩ | ⟨rfl, hp, hq⟩
     · obtain ⟨x, hx, hx'⟩ := Option.map_eq_some_iff.1 hp
       simp only [Bool.not_eq_eq_eq_not, Bool.not_true] at hx'
@@ -304,13 +304,13 @@ theorem Formula.truth?_sound (slots : Nat) (cs : List Nat) (hinj : MappingSlotsI
     split at h
     · rename_i x y hx hy
       simp only [Option.some.injEq] at h
-      rw [Formula.holds, Formula.truth?_sound slots cs hinj hnested p env x hx, Formula.truth?_sound slots cs hinj hnested q env y hy,
+      rw [Formula.holds, Formula.truth?_sound slots span cs hinj hnested p env x hx, Formula.truth?_sound slots span cs hinj hnested q env y hy,
         ← h]
       cases x <;> cases y <;> simp
     · cases h
   | .all n body, env, b, h => by
     simp only [Formula.truth?] at h
-    have ih := fun x => Formula.truth?_sound slots cs hinj hnested body { env with bound := x :: env.bound }
+    have ih := fun x => Formula.truth?_sound slots span cs hinj hnested body { env with bound := x :: env.bound }
     split at h
     · rename_i hf
       simp only [Option.some.injEq] at h
@@ -338,9 +338,9 @@ theorem Formula.truth?_sound (slots : Nat) (cs : List Nat) (hinj : MappingSlotsI
       · rename_i hc
         obtain ⟨rfl, hp, hxs, hys, hx', hy'⟩ := hc
         cases h
-        simp only [Formula.holds, Term.value?_sound _ cs hinj hnested a env x hx,
-          Term.value?_sound _ cs hinj hnested b env y hy, iff_true]
-        exact hnested p hp _ hxs _ hys hx' hy'
+        simp only [Formula.holds, Term.value?_sound _ span cs hinj hnested a env x hx,
+          Term.value?_sound _ span cs hinj hnested b env y hy, iff_true]
+        exact hnested.nested p hp _ hxs _ hys hx' hy'
       · cases h
     · cases h
   | .distinct p a b q c d, env, r, h => by
@@ -348,10 +348,10 @@ theorem Formula.truth?_sound (slots : Nat) (cs : List Nat) (hinj : MappingSlotsI
     split at h
     · rename_i x y z w hx hy hz hw
       simp only [Option.some.injEq] at h
-      rw [Formula.holds, Term.value?_sound slots cs hinj hnested a env x hx,
-        Term.value?_sound slots cs hinj hnested b env y hy,
-        Term.value?_sound slots cs hinj hnested c env z hz,
-        Term.value?_sound slots cs hinj hnested d env w hw, ← h, decide_eq_true_eq]
+      rw [Formula.holds, Term.value?_sound slots span cs hinj hnested a env x hx,
+        Term.value?_sound slots span cs hinj hnested b env y hy,
+        Term.value?_sound slots span cs hinj hnested c env z hz,
+        Term.value?_sound slots span cs hinj hnested d env w hw, ← h, decide_eq_true_eq]
       exact Iff.rfl
     · cases h
 end

@@ -86,8 +86,8 @@ def checked : Checked := { contract := "C", slotsHyp := some 2, functions := [na
   let cx := { cx with storage := [(.slot 0, 13)] }
   let slots := Ratsol.Replay.slotsOf checked
   let cx' := withNamedKeys checked named cx
-  named.slots.truth? slots cx.candidates cx.env == none &&
-    named.slots.truth? slots cx'.candidates cx'.env == some true
+  named.slots.truth? slots 1 cx.candidates cx.env == none &&
+    named.slots.truth? slots 1 cx'.candidates cx'.env == some true
 #guard (withNamedKeys checked f cx).witnesses == cx.witnesses
 
 /-- A contract whose address matters, with two immutables. -/

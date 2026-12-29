@@ -126,7 +126,7 @@ def ask (s : Solver) (file : System.FilePath) (script : String) :
     `owner` in `allowance[owner][spender]`, need not be one of them otherwise. -/
 def withNamedKeys (c : Checked) (f : FunSpec) (cx : Replay.Counterexample) : Replay.Counterexample :=
   let keys := f.slots.apartKeys.filterMap fun k =>
-    (k.value? (Replay.slotsOf c) cx.candidates cx.env).map (·.toNat)
+    (k.value? (Replay.slotsOf c) (Replay.spanOf c) cx.candidates cx.env).map (·.toNat)
   { cx with witnesses := cx.witnesses ++ (keys.filter (· ∉ cx.candidates)).eraseDups }
 
 /-- A counterexample to `f` from the queries of its open halves, the first the replay confirms,
