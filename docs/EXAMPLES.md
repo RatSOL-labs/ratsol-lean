@@ -1,6 +1,6 @@
 # The proofs of the examples
 
-What is proved about the contracts in [`ratsol-examples`](https://github.com/RatSOL-labs/ratsol-examples), and about two small ones kept here (Events and Allowances). Each is proved to meet its specification by `vc_meets`, with nothing written for the contract. Owner, Vault, Tally, Token and Range also have theorems about their whole runtime dispatcher, written by hand and proved by `vc_prove`.
+What is proved about the contracts in [`ratsol-examples`](https://github.com/RatSOL-labs/ratsol-examples), and about three small ones kept here (Events, Emits and Allowances). Each is proved to meet its specification by `vc_meets`, with nothing written for the contract. Owner, Vault, Tally, Token and Range also have theorems about their whole runtime dispatcher, written by hand and proved by `vc_prove`.
 
 ## How each example is checked
 
@@ -32,7 +32,7 @@ In `test/RatsolTest/<Example>/Spec.lean`:
 | Range | `include`, `setFrozen`, `low`, `high`, `keeper`, `frozen`, and the invariant `low <= high` | RangeBuggy (an `x` inside the range shrinks it) |
 | Listing | `raise`, `extend`, `describe`, `isTagged`, `seller`, `price`, `expiry`, `extensions`, `tag`, `terms` | ListingTruncatedPrice (the price wraps around), ListingWrongTag (the tag is taken from the terms) |
 | Position | `settle`, `charge`, `moveTick`, `shift`, `pnl`, `tick`, `lower`, `keeper` | PositionBuggy (`settle` ignores a loss) |
-| ERC20 | `approve`, `transfer`, `transferFrom`, `balanceOf`, `allowance`, `totalSupply` | ERC20KeepsAllowance (`transferFrom` does not lower the allowance), ERC20UncheckedAllowance (`transferFrom` does not check the allowance) |
+| ERC20 | `approve`, `transfer`, `transferFrom`, `balanceOf`, `allowance`, `totalSupply` | ERC20KeepsAllowance (`transferFrom` does not lower the allowance), ERC20UncheckedAllowance (`transferFrom` does not check the allowance), ERC20SilentTransferFrom (`transferFrom` emits no event) |
 
 ## The invariants
 
@@ -197,23 +197,23 @@ Products, quotients and remainders of signed numbers are proved for the Yul func
 
 ## Events
 
-A contract that emits events can be proved like any other. `log0` to `log4` append to a log that no opcode reads, so an event changes neither the storage, nor the returned bytes, nor when a call reverts. `vc_simp` runs it as a step that leaves the log as an opaque term (`Ratsol/VC/Event.lean`). What does change is memory: `solc` writes the event's data past the first three words, and it is still there when the code after the event computes the slot of a mapping entry, reverts with data or returns a word. The lemmas of `Ratsol/Yul/Words.lean` hold whatever is there, in a function and in a constructor.
+A contract that emits events can be proved like any other. `log0` to `log4` append to a log that no opcode reads, so an event changes neither the storage, nor the returned bytes, nor when a call reverts. `vc_simp` runs it as a step that leaves the log as an opaque term (`Ratsol/VC/Event.lean`), and reads the log only at the end of a path, to compare it with the [`emits`](SPECIFICATIONS.md#events) clauses of the function (`Ratsol/VC/Emit.lean`). What does change is memory: `solc` writes the event's data past the first three words, and it is still there when the code after the event computes the slot of a mapping entry, reverts with data or returns a word. The lemmas of `Ratsol/Yul/Words.lean` hold whatever is there, in a function and in a constructor.
 
-`test/RatsolTest/Events/Events.sol` emits an event with each of the five opcodes, with `indexed` arguments and with no data or one or two words of it. `events_meets` (`VC.lean` there) is `by vc_meets`. Control: `EventsBuggy`, whose `transfer` emits the same events but overwrites the receiver's balance, does not meet the specification: `vc_meets` leaves `transfer` open, and the replay of a call confirms it.
+`test/RatsolTest/Events/Events.sol` emits an event with each of the five opcodes, with `indexed` arguments and with no data or one or two words of it, and its specification lists them all. `events_meets` (`VC.lean` there) is `by vc_meets`. Control: `EventsBuggy`, whose `transfer` emits the same events but overwrites the receiver's balance, does not meet the specification: `vc_meets` leaves `transfer` open, and the replay of a call confirms it.
+
+`test/RatsolTest/Emits/Emits.sol` is about the clause itself: an event with a condition, arguments of types whose word is not the value (`int64`, `bytes4`, `bytes20`), an event without arguments, a condition on the returned value, and a function that emits nothing. `emits_meets` is `by vc_meets`. Control: `EmitsBuggy` has one mistake in each function (an event is missing, has a wrong argument, is emitted twice, is emitted when its condition does not hold, or is not in the specification). `vc_meets` proves none of the five, and the replay of a call confirms each.
 
 ## Allowances
 
 `test/RatsolTest/Allowance/Allowance.sol` has `mapping(address => mapping(address => uint256)) allowance` next to `balances`, whose sum its specification keeps equal to `supply`. The specification reads `allowance[a][b]` with every kind of key: `approve` sets `allowance[msg.sender][spender]` and keeps every other one, `revokeForOwner` uses a key read from storage (`allowance[owner][spender]`), and `transferFrom` lowers `allowance[from][msg.sender]` and moves the balance. `allowance_meets` (`VC.lean` there) is `by vc_meets`. Control: `AllowanceBuggy`, whose `approve` swaps the two keys and whose `transferFrom` does not lower the allowance, does not meet the specification: the replay of a call confirms each bug.
 
-Limits: a specification cannot say which events a call emits, so a contract that emits a wrong event, or none, can still be `PROVED`.
-
 ## ERC20: transfers, allowances and events together
 
-`src/ERC20.sol` in `ratsol-examples` is an ERC-20 token with `transfer`, `approve`, `transferFrom` and the `Transfer` and `Approval` events. An allowance of `type(uint256).max` is unlimited: `transferFrom` does not lower it. `erc20_meets` (`test/RatsolTest/ERC20/VC.lean`) is `by vc_meets`: `approve` sets one allowance, `transfer` and `transferFrom` move the amount and revert exactly when they should, and no other balance or allowance changes. The specification has no invariant, so it says nothing about the constructor.
+`src/ERC20.sol` in `ratsol-examples` is an ERC-20 token with `transfer`, `approve`, `transferFrom` and the `Transfer` and `Approval` events. An allowance of `type(uint256).max` is unlimited: `transferFrom` does not lower it. `erc20_meets` (`test/RatsolTest/ERC20/VC.lean`) is `by vc_meets`: `approve` sets one allowance, `transfer` and `transferFrom` move the amount and revert exactly when they should, no other balance or allowance changes, and each emits exactly its one event. The specification has no invariant, so it says nothing about the constructor.
 
 `transferFrom` branches on the allowance and on whether `from` is `to`, and writes both mappings, so its proof needs more heartbeats than those of the other examples: `erc20_meets` sets `maxHeartbeats` to 10000000, which is also the default limit of `ratsol verify`.
 
-Control: `ERC20KeepsAllowance`, whose `transferFrom` does not lower the allowance, and `ERC20UncheckedAllowance`, whose `transferFrom` does not check the allowance, so that lowering it wraps around, do not meet the specification: the replay of a call confirms each bug.
+Control: `ERC20KeepsAllowance`, whose `transferFrom` does not lower the allowance, `ERC20UncheckedAllowance`, whose `transferFrom` does not check the allowance, so that lowering it wraps around, and `ERC20SilentTransferFrom`, whose `transferFrom` emits no `Transfer`, do not meet the specification: the replay of a call confirms each bug.
 
 ## Inheritance, modifiers, custom errors, several return values, `receive` and `fallback`
 
