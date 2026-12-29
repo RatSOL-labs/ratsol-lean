@@ -15,7 +15,8 @@ specifications are proved in their `Constructor.lean`. Here:
   entry of a mapping, the deployer's or a fixed address's;
 - creation codes that read constructor arguments: two of them, one that is not used, arguments
   copied elsewhere than to the usual start of the free memory, a `bytes4` and a `bytes32`, and an
-  `int24` and an `int256`, whose words are not both their values;
+  `int24` and an `int256`, whose words are not both their values, and a struct, which is put together in
+  memory while the arguments are read;
 - a creation code that writes four fields of one slot, from arguments and constants;
 - creation codes that write entries of a mapping with the arguments in memory: one entry, two that
   may be the same, and one in each of two mappings;
@@ -182,6 +183,26 @@ theorem storesTick_deploys :
   vc_deployment
 
 #assert_proved storesTick_deploys
+
+/-- `solc`'s steps for `constructor(Pair memory pair)`: memory is allocated for the struct before its
+members are read, and each is written there before the next one is read. -/
+def storesStruct : String :=
+  object "let p := memoryguard(128) if callvalue() { revert(0, 0) }
+    let programSize := datasize(\"C\") let argSize := sub(codesize(), programSize)
+    mstore(64, add(p, and(add(argSize, 31), not(31)))) codecopy(p, programSize, argSize)
+    let pair := mload(64) mstore(64, add(pair, 64))
+    let x := mload(p) mstore(pair, x)
+    let y := mload(add(p, 32)) mstore(add(pair, 32), y)
+    if gt(x, y) { revert(0, 0) } sstore(0, x) sstore(1, y)
+    let q := mload(64) let s := datasize(\"C_deployed\")
+    codecopy(q, dataoffset(\"C_deployed\"), s) return(q, s)"
+
+theorem storesStruct_deploys :
+    DeploymentEstablishes pairIface [.uint 256, .uint 256] storesStruct creation runtime
+      "spec C { invariant low <= high; function f() { } }" := by
+  vc_deployment
+
+#assert_proved storesStruct_deploys
 
 /-- Stores the arguments as they come. -/
 def storesPair : String := withPair 128 "sstore(0, x) sstore(1, y)"
