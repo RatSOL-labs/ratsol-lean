@@ -217,7 +217,7 @@ Control: `ERC20KeepsAllowance`, whose `transferFrom` does not lower the allowanc
 
 ## Inheritance, modifiers, custom errors, several return values, structs, `receive` and `fallback`
 
-Six small examples in `ratsol-examples`, each about one construct. Their specifications need a version of `ratsol` that is not released yet, except that of Gate. `ratsol verify` proves each of them and disproves its mutant; there is no theorem about them in this repository.
+Six small examples in `ratsol-examples`, each about one construct. Their specifications need `ratsol` 0.2.0, except that of Gate. `ratsol verify` proves each of them and disproves its mutant; there is no theorem about them in this repository.
 
 | Example | Construct | Mutant that does not meet the specification |
 |---|---|---|
