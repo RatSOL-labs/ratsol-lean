@@ -422,4 +422,107 @@ example : immutableErr { immutableIface with immutables := [⟨"total", .uint 25
     "line 1, column 34: 'total' is the name of several state variables, of the contract and of the \
       contracts it inherits from" := by kernel_rfl
 
+/-! ## Structs -/
+
+/-- `limits` takes slots 0 and 1 (`maxDebt` and `paused` share slot 0), `epoch` slot 2, `positions` slot 3
+and `rates` slot 4. A `Position` takes two slots. -/
+def structIface : Interface where
+  contract := "C"
+  vars := [⟨"limits", .struct "C.Limits"⟩, ⟨"epoch", .uint 64⟩,
+    ⟨"positions", .mapping .address (.struct "C.Position")⟩,
+    ⟨"rates", .mapping .address (.uint 256)⟩]
+  selectors := [("f((uint128,bool,address),address)", 1), ("p(address)", 2)]
+  unselected := []
+  structs := [⟨"C.Limits", [⟨"maxDebt", .uint 128⟩, ⟨"paused", .bool⟩, ⟨"keeper", .address⟩]⟩,
+    ⟨"C.Dates", [⟨"opened", .uint 64⟩]⟩,
+    ⟨"C.Position", [⟨"amount", .uint 256⟩, ⟨"debt", .uint 128⟩, ⟨"dates", .struct "C.Dates"⟩]⟩,
+    ⟨"Lib.Limits", [⟨"x", .bool⟩]⟩]
+
+/-- The specification of both functions of `structIface`, with `clause` in `f` and `getter` in `p`. -/
+def structSpec (clause : String) (getter : String := "") : Except String Checked :=
+  checkText structIface ("spec C { function f(C.Limits next, address a) { " ++ clause ++
+    " } function p(address who) returns (Position) { " ++ getter ++ " } }")
+
+/-- The first `ensures` of `structSpec`, for the function `f`. -/
+def structEnsures (e : String) : Except String Formula :=
+  (structSpec ("ensures " ++ e ++ ";")).map fun c => (c.functions.map (·.ensures)).headD .ff
+
+/-- Whether `msg` is the error of checking the `ensures` clause `e` of `f`, at the clause. -/
+def structErr (e msg : String) : Bool :=
+  match structEnsures e with
+  | .ok _ => false
+  | .error e => e == "line 1, column 49: " ++ msg
+
+-- A member of a state variable is a variable, and one of a parameter is a parameter.
+example : structEnsures "limits.maxDebt == next.maxDebt && limits.paused == next.paused && limits.keeper == a" =
+    .ok (.and (.and (.eq (.field false ⟨0, 0, 16⟩) (.param 0))
+      (.iff (.isTrue (.field false ⟨0, 16, 1⟩)) (.isTrue (.param 1))))
+      (.eq (.field false ⟨1, 0, 20⟩) (.param 3))) := rfl
+
+-- A member of an entry is read from its slot of the struct, whole or packed, also in a struct inside it.
+example : structEnsures "positions[a].amount == old(positions[msg.sender].debt) + positions[a].dates.opened" =
+    .ok (.eq (.member false 3 (.param 3) 0)
+      (.add (.memberField true 3 .sender ⟨1, 0, 16⟩) (.memberField false 3 (.param 3) ⟨2, 0, 8⟩))) := rfl
+
+-- The parameters and return values are the members; the signature has the tuple; the slots of the members
+-- of positions are assumed not to collide.
+example : (structSpec "" "ensures result.debt == positions[who].debt;").map
+      (fun c => (c.slotsHyp, c.membersHyp, c.functions.map fun f =>
+        (f.written, f.params.map (·.name), f.returns, f.ensures))) =
+    .ok (some 5, some 3, [
+      (some "f((uint128,bool,address),address)", ["next.maxDebt", "next.paused", "next.keeper", "a"], [], .tt),
+      (none, ["who"], [.uint 256, .uint 128, .uint 64],
+        .eq (.result 1) (.memberField false 3 (.param 0) ⟨1, 0, 16⟩))]) := rfl
+
+-- The name of a struct as the return value is not `result`, but `result.x` is still its member.
+example : (checkText structIface "spec C { function p(address who) returns (Position now) {
+      ensures now.amount == result.amount; }
+      function f(C.Limits next, address a) { } }").map (fun c => (c.functions.map (·.ensures)).headD .ff) =
+    .ok (.eq (.result 0) (.result 0)) := rfl
+
+-- Without a mapping to a struct of several slots, nothing is assumed of its members.
+example : (checkText { structIface with vars := [⟨"m", .mapping .address (.struct "C.Dates")⟩],
+                                        selectors := [] } "spec C { }").map
+      (fun c => (c.slotsHyp, c.membersHyp)) = .ok (some 1, none) := rfl
+
+example : structErr "limits == next"
+    "'limits' is a struct: name one of its members, such as limits.maxDebt" := rfl
+example : structErr "next == limits"
+    "'next' is a struct: name one of its members, such as next.maxDebt" := rfl
+example : structErr "limits.max == 0" "unknown name 'limits.max'" := rfl
+example : structErr "positions[a] == 0" "'positions' is a mapping to a struct: only the members of its \
+    entries, positions[a].x, can be read" := rfl
+example : structErr "positions[a].rate == 0" "the struct in 'positions' has no member 'rate'" := rfl
+example : structErr "positions[a].dates == 0"
+    "'dates' is a struct: name one of its members, such as positions[a].dates.opened" := rfl
+example : structErr "positions[epoch].debt == 0"
+    "the key of 'positions' must be an address, not a number" := rfl
+example : structErr "rates[a].debt == 0"
+    "the entries of 'rates' are not structs: they have no members" := rfl
+example : structErr "a.debt == 0" "unknown name 'a.debt'" := rfl
+example : structErr "result.debt == 0"
+    "result has members only for a function that returns one value, a struct" := rfl
+example : structErr "msg.sender.debt == 0" "only a state variable, an entry m[k], a parameter and a return \
+    value have members" := rfl
+example : structErr "forall (address next) rates[next] == 0" "the name 'next' is already used" := rfl
+example : structErr "forall (address limits) rates[limits] == 0" "the name 'limits' is already used" := rfl
+example : (structSpec "" "ensures result == 0;").toOption.isNone = true := rfl
+
+/-- The error of checking `text` against `structIface`. -/
+def structTextErr (text : String) : String :=
+  match checkText structIface text with
+  | .ok _ => "ok"
+  | .error e => e
+
+-- The name of a struct: one that two of them share needs the whole of it.
+example : structTextErr "spec C { function f(Limits next, address a) { } }" =
+    "line 1, column 10: 'Limits' is the name of several structs: write one of C.Limits, Lib.Limits" := rfl
+example : structTextErr "spec C { function f(Limit next, address a) { } }" =
+    "line 1, column 10: unknown type 'Limit': no struct of the contract's state variables, parameters or \
+      return values has this name" := rfl
+example : structTextErr "spec C { function f(Lib.Limits next, address a) { } }" =
+    "line 1, column 10: the contract has no function f((bool),address)" := rfl
+example : structTextErr "spec C { function p(address limits) { } }" =
+    "line 1, column 10: the parameter 'limits' has the name of a state variable" := rfl
+
 end RatsolTest.Spec.Resolve

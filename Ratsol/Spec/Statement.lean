@@ -25,7 +25,8 @@ where `wᵢ` is the ABI word of `xᵢ`: `xᵢ` itself, except for a negative `in
 bits above the `N`, and a `bytesN`, whose bytes are at the high end of the word (`SolType.encode`).
 `requires` and `reverts_if` are read in the storage `σ` before the call, and `ensures` in `σ'` (and
 `σ` under `old`). So the call reverts exactly when `reverts_if` holds: a function that always reverts
-fails the second part, one that never does fails the first. A call that does not revert must end
+fails the second part, one that never does fails the first. A parameter or a return value of a struct type
+counts as its members, one after the other, as the ABI encodes them. A call that does not revert must end
 normally (with `stop`, `return` or the end of the code), not with another exception or by running out
 of fuel. For a function that returns values of the types `T₁, ..., Tₖ`, it must also return `k` words, the
 ABI encodings of some `r₁ < bound T₁`, ..., `rₖ < bound Tₖ`, and these are the return values in
@@ -35,7 +36,8 @@ The arguments range over the values of their types, encoded as the ABI encodes t
 function with other calldata (dirty upper bits, too short) is not covered, nor is one with an unknown
 selector if the contract has no `fallback`. The storage, the
 caller and `msg.value` are arbitrary. If the contract has a mapping, the statement assumes
-`MappingSlotsInjective n` for its `n` slots (`Ratsol.Layout.Mapping`). If the specification of `f`
+`MappingSlotsInjective n` for its `n` slots (`Ratsol.Layout.Mapping`), and if one is to a struct of more
+than one slot, `MemberSlotsInjective n w` (`Ratsol.Layout.MemberSlot`). If the specification of `f`
 reads entries `m[a][b]` of a mapping inside a mapping, the statement also assumes, before everything
 else about the call, that their slots do not collide: `slots` (`Ratsol.Spec.Nested`), one property for
 each entry it names and each two of them, read in `σ`.
@@ -205,7 +207,8 @@ def FunSpec.statement (code : Ast.YulContract) (inv : Formula) (ghosts : Nat) (f
             andAlso (f.ensures.holds env') inv { env' with ghosts := f.updates.map (·.eval env') })
 
 /-- The signature of a specified function, `f(T1,T2)`. -/
-def FunSpec.signature (f : FunSpec) : String := Ratsol.Abi.signature f.name (f.params.map (·.type))
+def FunSpec.signature (f : FunSpec) : String :=
+  f.written.getD (Ratsol.Abi.signature f.name (f.params.map (·.type)))
 
 /-- The theorem that `code` meets the specification of `f`, wherever the contract is deployed and
 whatever its immutables are, without the keccak256 hypothesis. -/
@@ -214,18 +217,25 @@ def Checked.statementAnywhere (c : Checked) (code : Ast.YulContract) (f : FunSpe
     forallImmutables c.hasImmutables fun immutables =>
       f.statement code c.invariant c.ghosts.length self immutables
 
+/-- `s` under the hypothesis on the slots of the members of structs in mappings, for a contract with `n`
+static slots, if the theorems have one. -/
+def Checked.assumingMembers (c : Checked) (n : Nat) (s : Prop) : Prop :=
+  match c.membersHyp with
+  | none => s
+  | some w => MemberSlotsInjective n w → s
+
 /-- The theorem that `code` meets the specification of `f`, under the specification's keccak256
-hypothesis. -/
+hypotheses. -/
 def Checked.statement (c : Checked) (code : Ast.YulContract) (f : FunSpec) : Prop :=
   match c.slotsHyp with
   | none => c.statementAnywhere code f
-  | some n => MappingSlotsInjective n → c.statementAnywhere code f
+  | some n => MappingSlotsInjective n → c.assumingMembers n (c.statementAnywhere code f)
 
 /-- The theorem that a deployment establishes the invariant: for any caller, value and constructor
 arguments of the types `params`, a deployment `deploy caller value words`, for the ABI words of the
 arguments, that ends normally leaves a storage in which the invariant holds, with the ghost
 variables at their values at deployment and the immutables at the values the constructor set
-(`immutablesAfter`). `self` is the address `deploy` deploys to. Under the specification's keccak256 hypothesis. A
+(`immutablesAfter`). `self` is the address `deploy` deploys to. Under the specification's keccak256 hypotheses. A
 deployment that reverts establishes nothing and needs nothing. -/
 def Checked.initStatement (c : Checked) (params : List SolType)
     (deploy : AccountAddress → UInt256 → List Nat → Except Yul.Exception (Yul.State × List Literal))
@@ -237,7 +247,7 @@ def Checked.initStatement (c : Checked) (params : List SolType)
           self, immutablesAfter (deploy caller value (encodeArgs params args))⟩
   match c.slotsHyp with
   | none => s
-  | some n => MappingSlotsInjective n → s
+  | some n => MappingSlotsInjective n → c.assumingMembers n s
 
 /-- The theorems a specification asks for, one per specified function, with its signature. -/
 def Checked.theorems (c : Checked) (code : Ast.YulContract) : List (String × Prop) :=
