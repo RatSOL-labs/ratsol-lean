@@ -223,6 +223,29 @@ example (hinj : MappingSlotsInjective 1) (hmembers : MemberSlotsInjective 1 2) (
   smt_query user
   sorry
 
+-- a returned word whose equation is next to that of another result, in brackets of their own
+/--
+info: (set-logic ALL)
+(set-option :produce-models true)
+(declare-const v0 Int)
+(assert (>= v0 0))
+(assert (< v0 1461501637330902918203684832716283019655932542976))
+(declare-const v1 Int)
+(assert (>= v1 0))
+(declare-const v2 Int)
+(assert (>= v2 0))
+(declare-const v3 Int)
+(assert (>= v3 0))
+(assert (not (and (< (mod v2 115792089237316195423570985008687907853269984665640564039457584007913129639936) 10) (and (= v2 v3) (= (mod v2 115792089237316195423570985008687907853269984665640564039457584007913129639936) 3)))))
+(check-sat)
+(get-value (v0 v1 v2 v3))
+-/
+#guard_msgs (info, drop warning) in
+example (caller : AccountAddress) (value a b : Nat) :
+    ∃ x < 10, ((UInt256.ofNat a).toByteArray = (UInt256.ofNat x).toByteArray ∧ a = b) ∧ x = 3 := by
+  smt_query a b
+  sorry
+
 -- a root is the number whose square is the last one up to its argument
 /--
 info: (set-logic ALL)

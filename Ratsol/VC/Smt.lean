@@ -685,7 +685,8 @@ def slotAxioms : M Unit := do
   let w := s.entrySlots
   let ok (p k : String) := s!"(and (< {p} {n}) (< {k} {two160}))"
   -- the slots of `m` and those of `m'` have one in common
-  let meet (m m' : String) := if w = 1 then s!"(= {m} {m'})" else s!"(and (< {m} (+ {m'} {w})) (< {m'} (+ {m} {w})))"
+  let meet (m m' : String) := if w = 1 then s!"(= {m} {m'})" else
+    s!"(and (< {m} (+ {m'} {w})) (< {m'} (+ {m} {w})))"
   for i in [0:s.slots.size] do
     let (p, k, m, nested) := s.slots[i]!
     if nested then assertSmt s!"(>= {m} {n})" else assertSmt s!"(=> {ok p k} (>= {m} {n}))"
@@ -740,9 +741,17 @@ inductive WordForm where
   /-- `signExtend bits res`, for an `intN`. -/
   | signed (bits : Nat)
 
+/-- The parts of a conjunction, in order, however it is bracketed. -/
+partial def conjuncts (e : Expr) : List Expr :=
+  match e.consumeMData.getAppFnArgs with
+  | (``And, #[a, b]) => conjuncts a ++ conjuncts b
+  | _ => [e]
+
 /-- The parts `B`, `w`, `v` and `Q x` of the returned word of a statement,
     `∃ res, res < B ∧ v.toByteArray = (UInt256.ofNat (w res)).toByteArray ∧ Q res`, for the
-    variable `x`; `Q x` is `True` for a function with no `ensures`, where `∧ Q res` is gone. -/
+    variable `x`; `Q x` is `True` for a function with no `ensures`, where `∧ Q res` is gone. The equation may
+    be any part of a conjunction: where the value of a later result is known, the simplifier puts that
+    result's equation next to this one. -/
 def returnedWord? (body : Expr) (x : Expr) : MetaM (Option (Expr × WordForm × Expr × Expr)) := do
   let body := body.instantiate1 x
   let isX (e : Expr) : Bool := e.consumeMData == x
@@ -764,25 +773,20 @@ def returnedWord? (body : Expr) (x : Expr) : MetaM (Option (Expr × WordForm × 
         | _ => return none
       | _ => return none
     | _ => return none
-  match body.consumeMData.getAppFnArgs with
-  | (``And, #[lt, rest]) =>
-    let (eq, q) := match rest.consumeMData.getAppFnArgs with
-      | (``And, #[eq, q]) => (eq, q)
-      | _ => (rest, mkConst ``True)
-    match lt.consumeMData.getAppFnArgs with
-    | (``LT.lt, #[_, _, y, bound]) =>
-      if !isX y || bound.containsFVar x.fvarId! then return none
-      match eq.consumeMData.getAppFnArgs with
-      | (``Eq, #[_, lhs, rhs]) =>
-        match lhs.consumeMData.getAppFnArgs with
-        | (``EvmYul.UInt256.toByteArray, #[v]) =>
-          match ← formOfX? rhs with
-          | some w => if v.containsFVar x.fvarId! then return none else return some (bound, w, v, q)
-          | none => return none
-        | _ => return none
-      | _ => return none
-    | _ => return none
-  | _ => return none
+  let (``And, #[lt, rest]) := body.consumeMData.getAppFnArgs | return none
+  let (``LT.lt, #[_, _, y, bound]) := lt.consumeMData.getAppFnArgs | return none
+  if !isX y || bound.containsFVar x.fvarId! then return none
+  let parts := conjuncts rest
+  for (part, i) in parts.zipIdx do
+    let (``Eq, #[_, lhs, rhs]) := part.consumeMData.getAppFnArgs | continue
+    let (``EvmYul.UInt256.toByteArray, #[v]) := lhs.consumeMData.getAppFnArgs | continue
+    if v.containsFVar x.fvarId! then continue
+    if let some w ← formOfX? rhs then
+      let q := match (parts.eraseIdx i).reverse with
+        | [] => mkConst ``True
+        | last :: others => others.foldl (fun acc e => mkAnd e acc) last
+      return some (bound, w, v, q)
+  return none
 
 /-- The conclusion of the goal, or a part of it, positive if `pos`. Every counterexample must stay
     a model of the negation of the result, so the result may be stronger than the conclusion where
