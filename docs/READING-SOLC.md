@@ -23,7 +23,7 @@ theorem ownerCode_read : readRuntime ownerYul = .ok ownerCode := by kernel_rfl
 
 The theorem is checked by the kernel evaluating the parser on the snapshot, so neither the `yul_runtime%` elaborator nor compiled code is trusted for it. Kernel time grows faster than the text: 1–2 s for each example (2–4 KB), 5 s for a 10 KB `irOptimized` output, and 66 s for a 35 KB unoptimized output with 110 functions. What stays trusted is the parser and the lowering themselves, as definitions. They are cross-checked in two ways: the round trip above covers the parser, and the lowering is compared with EVMYulLean's notation, an independent translation from text to AST, on the six example contracts (their old hand-pasted code, removed now, was equal to the parser's result) and on all 55 differential test programs, which cover loops, `break`, `continue`, `leave` and functions with several return values (`test/RatsolTest/Parser/DiffPrograms.lean`).
 
-Snapshots (`test/RatsolTest/*/*.yul`) are compared with `solc`'s current output by `scripts/check_yul.py` (those in `MulDiv/`, `Sqrt/` and `Log2/` by `scripts/check_openzeppelin_yul.py`, and in `SignedOps/`, `Events/` and `Allowance/` by `scripts/check_test_yul.py`), which are not part of `lake build`. Lake does not see files read with `include_str`, so `lakefile.lean` declares the snapshots as an input of the test library: changing one rebuilds the tests.
+Snapshots (`test/RatsolTest/*/*.yul`) are compared with `solc`'s current output by `scripts/check_yul.py` (those in `MulDiv/`, `Sqrt/` and `Log2/` by `scripts/check_openzeppelin_yul.py`, and in `SignedOps/`, `Events/`, `Emits/` and `Allowance/` by `scripts/check_test_yul.py`), which are not part of `lake build`. Lake does not see files read with `include_str`, so `lakefile.lean` declares the snapshots as an input of the test library: changing one rebuilds the tests.
 
 ## Storage layout and selectors, checked against `solc`
 
@@ -46,8 +46,9 @@ calldata that calls another function. Three layers keep these numbers honest.
    `lake exe crossCheck` reads each snapshot and compares, line by line: the layout Lean computes
    from the declarations in the AST with `storageLayout` (name, type, slot, offset, size); the
    selector Lean computes for each external or public function and getter with `methodIdentifiers`,
-   and both lists of functions with each other; and the example's hand-written variables and
-   selector constants with the same output. Selectors are hashed with the native keccak256 the
+   and both lists of functions with each other; the topic Lean computes for each event with the
+   AST's `eventSelector`; and the example's hand-written variables, selector constants and events
+   with the same output. Selectors and topics are hashed with the native keccak256 the
    semantics uses, which the kernel cannot run, so this layer is a check by two independent
    implementations, not a proof.
 3. **Getters.** For each public variable, a theorem runs its getter on the whole dispatcher with

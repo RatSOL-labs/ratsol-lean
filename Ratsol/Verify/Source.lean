@@ -83,6 +83,9 @@ def Prepared.deploymentParams? (p : Prepared) : Option (List Ratsol.Abi.SolType)
     mapping's type. -/
 def declTerm (d : Ratsol.Layout.Decl) : String := (repr d).pretty (width := 1000000)
 
+/-- An event as a Lean term. -/
+def eventTerm (e : Ratsol.Abi.Event) : String := (repr e).pretty (width := 1000000)
+
 /-- The interface as a Lean term. What it says besides the declarations in storage and the selectors is
     written only if there is something to say. -/
 def interfaceTerm (i : Interface) : String :=
@@ -91,9 +94,11 @@ def interfaceTerm (i : Interface) : String :=
   let unselected := ", ".intercalate (i.unselected.map fun u => s!".{u.name}")
   let imms := ", ".intercalate (i.immutables.map fun m => (repr m).pretty (width := 1000000))
   let immutables := if i.immutables.isEmpty then "" else s!", immutables := [{imms}]"
+  let events := if i.events.isEmpty then "" else
+    s!", events := [{", ".intercalate (i.events.map eventTerm)}]"
   let ownAddress := if i.ownAddress then ", ownAddress := true" else ""
   s!"\{ contract := {i.contract.quote}, vars := [{vars}], selectors := [{sels}], \
-    unselected := [{unselected}]{immutables}{ownAddress} }"
+    unselected := [{unselected}]{immutables}{events}{ownAddress} }"
 
 /-- The part of the Lean file about the deployment of contract `name`, whose constructor has
     parameters of the types `params`. -/
@@ -151,8 +156,8 @@ def contractYul : String := include_str {yulFile.quote}
 /-- The specification, as received. -/
 def contractSpec : String := include_str {specFile.quote}
 
-/-- The contract's name, state variables and selectors, and which of `receive` and `fallback` it has, read
-    from solc's output. -/
+/-- The contract's name, state variables and selectors, which of `receive` and `fallback` it has, and what
+    else the specification or the code depends on, read from solc's output. -/
 def contractInterface : Interface :=
   {interfaceTerm p.iface}
 

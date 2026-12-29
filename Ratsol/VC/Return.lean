@@ -1,3 +1,4 @@
+import Ratsol.Abi.Types
 import Ratsol.Yul.WordAt
 
 /-!
@@ -115,5 +116,86 @@ theorem bounds_word_and (a A b B : Nat) (v w : UInt256) (P Q : Prop) :
     (a < A ∧ b < B ∧ (v.toByteArray = w.toByteArray ∧ P) ∧ Q)
       = (a < A ∧ v.toByteArray = w.toByteArray ∧ b < B ∧ P ∧ Q) := by
   simp only [and_assoc, and_left_comm]
+
+/-! ## The value of a returned word -/
+
+/-- The return part of a statement: some `res` below `B` is the returned word `v`, and `Q res`
+    holds. The only candidate is `v` itself, so the existential goes away. -/
+theorem exists_returned_word (v : EvmYul.UInt256) (B : Nat) (hB : B ≤ 2 ^ 256) (Q : Nat → Prop) :
+    (∃ res, res < B ∧ v.toByteArray = (EvmYul.UInt256.ofNat res).toByteArray ∧ Q res)
+      ↔ v.toNat < B ∧ Q v.toNat := by
+  constructor
+  · rintro ⟨res, hr, he, hq⟩
+    obtain rfl := Ratsol.Yul.toByteArray_inj.1 he
+    rw [Ratsol.UInt256.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
+    exact ⟨hr, hq⟩
+  · rintro ⟨hr, hq⟩
+    exact ⟨v.toNat, hr, by rw [Ratsol.UInt256.ofNat_toNat], hq⟩
+
+/-- `exists_returned_word` for a statement with no `ensures`: only the bound is left. -/
+theorem exists_returned_word_only (v : EvmYul.UInt256) (B : Nat) (hB : B ≤ 2 ^ 256) :
+    (∃ res, res < B ∧ v.toByteArray = (EvmYul.UInt256.ofNat res).toByteArray) ↔ v.toNat < B := by
+  have := exists_returned_word v B hB fun _ => True
+  simpa only [and_true] using this
+
+/-- `exists_returned_word` for a `bytesN`, whose word is `K` times its value: the only candidate is
+    the word divided by `K`, and `K` must divide it (the bytes after the `N` are 0). -/
+theorem exists_returned_scaled_word (v : EvmYul.UInt256) (K B : Nat) (hK : 0 < K)
+    (hB : K * B ≤ 2 ^ 256) (Q : Nat → Prop) :
+    (∃ res, res < B ∧ v.toByteArray = (EvmYul.UInt256.ofNat (K * res)).toByteArray ∧ Q res)
+      ↔ v.toNat % K = 0 ∧ v.toNat / K < B ∧ Q (v.toNat / K) := by
+  constructor
+  · rintro ⟨res, hr, he, hq⟩
+    obtain rfl := Ratsol.Yul.toByteArray_inj.1 he
+    rw [Ratsol.UInt256.toNat_ofNat, Nat.mod_eq_of_lt (Nat.lt_of_lt_of_le
+      (Nat.mul_lt_mul_of_pos_left hr hK) hB), Nat.mul_mod_right, Nat.mul_div_cancel_left _ hK]
+    exact ⟨rfl, hr, hq⟩
+  · rintro ⟨hd, hr, hq⟩
+    refine ⟨v.toNat / K, hr, ?_, hq⟩
+    rw [Nat.mul_div_cancel' (Nat.dvd_of_mod_eq_zero hd), Ratsol.UInt256.ofNat_toNat]
+
+/-- `exists_returned_scaled_word` for a statement with no `ensures`. -/
+theorem exists_returned_scaled_word_only (v : EvmYul.UInt256) (K B : Nat) (hK : 0 < K)
+    (hB : K * B ≤ 2 ^ 256) :
+    (∃ res, res < B ∧ v.toByteArray = (EvmYul.UInt256.ofNat (K * res)).toByteArray)
+      ↔ v.toNat % K = 0 ∧ v.toNat / K < B := by
+  have := exists_returned_scaled_word v K B hK hB fun _ => True
+  simpa only [and_true] using this
+
+/-- `exists_returned_word` for an `intN` with `N = bits`, whose word is the sign extension of its
+    value: the only candidate is the low `bits` bits of the word. -/
+theorem exists_returned_signed_word (v : EvmYul.UInt256) (bits B : Nat) (hB : B = 2 ^ bits)
+    (hbits : bits ≤ 256) (Q : Nat → Prop) :
+    (∃ res, res < B ∧
+        v.toByteArray = (EvmYul.UInt256.ofNat (Ratsol.Abi.signExtend bits res)).toByteArray ∧ Q res)
+      ↔ Ratsol.Abi.signExtend bits (v.toNat % B) = v.toNat ∧ Q (v.toNat % B) := by
+  subst hB
+  have hle : 2 ^ bits ≤ 2 ^ 256 := Nat.pow_le_pow_right (by decide) hbits
+  have hword (x : Nat) (hx : x < 2 ^ bits) : Ratsol.Abi.signExtend bits x < 2 ^ 256 := by
+    unfold Ratsol.Abi.signExtend; split <;> omega
+  constructor
+  · rintro ⟨res, hr, he, hq⟩
+    obtain rfl := Ratsol.Yul.toByteArray_inj.1 he
+    rw [Ratsol.UInt256.toNat_ofNat, Nat.mod_eq_of_lt (hword res hr)]
+    have : Ratsol.Abi.signExtend bits res % 2 ^ bits = res := by
+      unfold Ratsol.Abi.signExtend
+      split
+      · exact Nat.mod_eq_of_lt hr
+      · obtain ⟨k, hk⟩ := Nat.pow_dvd_pow 2 hbits
+        rw [show res + (2 ^ 256 - 2 ^ bits) = res + 2 ^ bits * (k - 1) by
+          rw [Nat.mul_sub, ← hk, Nat.mul_one], Nat.add_mul_mod_self_left, Nat.mod_eq_of_lt hr]
+    rw [this]
+    exact ⟨rfl, hq⟩
+  · rintro ⟨he, hq⟩
+    exact ⟨_, Nat.mod_lt _ (Nat.two_pow_pos _), by rw [he, Ratsol.UInt256.ofNat_toNat], hq⟩
+
+/-- `exists_returned_signed_word` for a statement with no `ensures`. -/
+theorem exists_returned_signed_word_only (v : EvmYul.UInt256) (bits B : Nat) (hB : B = 2 ^ bits)
+    (hbits : bits ≤ 256) :
+    (∃ res, res < B ∧
+        v.toByteArray = (EvmYul.UInt256.ofNat (Ratsol.Abi.signExtend bits res)).toByteArray)
+      ↔ Ratsol.Abi.signExtend bits (v.toNat % B) = v.toNat := by
+  have := exists_returned_signed_word v bits B hB hbits fun _ => True
+  simpa only [and_true] using this
 
 end Ratsol.VC

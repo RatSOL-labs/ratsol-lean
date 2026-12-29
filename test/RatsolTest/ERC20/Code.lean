@@ -4,8 +4,8 @@ import Ratsol.Yul.Elab
 /-!
 # ERC20 example: Yul code
 
-Runtime Yul (`irOptimized`) of `src/ERC20.sol` and its mutants `src/mutants/ERC20KeepsAllowance.sol`
-and `src/mutants/ERC20UncheckedAllowance.sol` in ratsol-examples, produced by `solc` 0.8.39 with the
+Runtime Yul (`irOptimized`) of `src/ERC20.sol` and its mutants `ERC20KeepsAllowance`,
+`ERC20UncheckedAllowance` and `ERC20SilentTransferFrom` (`src/mutants/`) in ratsol-examples, produced by `solc` 0.8.39 with the
 settings in that repository's `foundry.toml`, read from snapshots of that output by the Yul parser.
 
 Storage: slot 0 is the mapping `balanceOf`, slot 1 the nested mapping `allowance`, slot 2 holds
@@ -32,5 +32,11 @@ def erc20UncheckedAllowanceYul : String := include_str "ERC20UncheckedAllowance.
 def erc20UncheckedAllowanceCode : YulContract := yul_runtime% erc20UncheckedAllowanceYul
 theorem erc20UncheckedAllowanceCode_read :
     readRuntime erc20UncheckedAllowanceYul = .ok erc20UncheckedAllowanceCode := by kernel_rfl
+
+/-- The mutant whose `transferFrom` does not emit `Transfer`. -/
+def erc20SilentTransferFromYul : String := include_str "ERC20SilentTransferFrom.yul"
+def erc20SilentTransferFromCode : YulContract := yul_runtime% erc20SilentTransferFromYul
+theorem erc20SilentTransferFromCode_read :
+    readRuntime erc20SilentTransferFromYul = .ok erc20SilentTransferFromCode := by kernel_rfl
 
 end RatsolTest.ERC20

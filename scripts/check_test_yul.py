@@ -21,6 +21,8 @@ SOURCES = [
     TEST / "SignedOps" / "SignedOps.sol",
     TEST / "Events" / "Events.sol",
     TEST / "Events" / "EventsBuggy.sol",
+    TEST / "Emits" / "Emits.sol",
+    TEST / "Emits" / "EmitsBuggy.sol",
     TEST / "Allowance" / "Allowance.sol",
     TEST / "Allowance" / "AllowanceBuggy.sol",
 ]

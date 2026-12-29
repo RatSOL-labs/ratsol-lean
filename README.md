@@ -26,7 +26,7 @@ Everything that decides *what is proved* lives in Lean. The contracts of [`ratso
 | [`docs/TRUSTED-BASE.md`](docs/TRUSTED-BASE.md) | What a result relies on without proof |
 | [`docs/SPECIFICATIONS.md`](docs/SPECIFICATIONS.md) | The specification language, and what a specification means |
 | [`docs/VERIFYING.md`](docs/VERIFYING.md) | How `ratsol-core` gets from `solc`'s output to a result: the proof, the solver, the counterexamples |
-| [`docs/READING-SOLC.md`](docs/READING-SOLC.md) | The Yul parser, and the check of storage slots and selectors against `solc` |
+| [`docs/READING-SOLC.md`](docs/READING-SOLC.md) | The Yul parser, and the check of storage slots, selectors and event topics against `solc` |
 | [`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md) | How constructors are run and proved |
 | [`docs/EXAMPLES.md`](docs/EXAMPLES.md) | What is proved about each example |
 | [`docs/LIBRARIES.md`](docs/LIBRARIES.md) | OpenZeppelin's `mulDiv`, `sqrt` and `log2` |

@@ -28,7 +28,7 @@ before the call; `reverts_if`, which says exactly when the call reverts (several
 Expressions are made of `msg.sender`, `msg.value`, `address(this)`, the parameters, the state variables (a packed
 variable is read as its own field), the immutables, `m[k]` for a mapping from `address` to `uint256`, `m[a][b]` for a
 mapping from `address` to such a mapping, `old(e)` (the
-value of `e` before the call, in `ensures`), `result` (the single return value; several have names, see [below](#several-return-values)), `forall (T x) e`
+value of `e` before the call, in `ensures` and `emits`), `result` (the single return value; several have names, see [below](#several-return-values)), `forall (T x) e`
 (over the values of `uintN`, `intN`, `bytesN`, `address` or `bool`; its body extends as far right as
 possible), `type(T).max` and `type(T).min` for `uintN` and `intN`, `-e`, `true`, `false`,
 `+ - * / % **`, `< <= > >= == !=`, `&& || ! ==>` and `c ? a : b`. Arithmetic is on mathematical
@@ -44,8 +44,8 @@ not allow, gives 1. A `bool` is true when it is not 0. A `bytesN` is the number 
 whatever its place in a word; it can only be compared, with `==` and `!=`, to another `bytesN` of the
 same size, and has no literals. A `constant` of the contract has no name in a specification: write its
 value. A key of `m[a][b]` is `msg.sender`, `address(this)`, a parameter, a state variable, an immutable or,
-in `ensures`, a variable of a `forall`; an invariant cannot read `m[a][b]`, and `sum` is only of a
-mapping from `address` to `uint256`. Not in v0: revert data, events, other mappings
+in `ensures` and `emits`, a variable of a `forall`; an invariant cannot read `m[a][b]`, and `sum` is only of a
+mapping from `address` to `uint256`. A fourth kind of clause, `emits`, lists [events](#events). Not in v0: revert data, other mappings
 and calls. So a custom error is like any other revert: `reverts_if` says when the call reverts, not
 with which error. A specification names its contract (`spec Owner`) and specifies every function the
 contract's dispatcher selects, public getters and inherited functions included, and `receive` and
@@ -67,6 +67,39 @@ function quote(uint256 amountIn) returns (uint256 amountOut, bool capped) {
 
 The names are the specification's own: they need not be the contract's, which may have none, but they cannot be
 those of parameters, state variables, immutables or ghost variables. A single return value is `result`, and may have a name too.
+
+### Events
+
+This is not in a release yet. `emits` lists the events of a call that does not revert, in the order of the calls to `emit`:
+
+```
+function pay(address to, uint128 amount) {
+  reverts_if msg.value != 0;
+  reverts_if amount < fee;
+  emits FeePaid(msg.sender, fee) if fee != 0;
+  emits Paid(msg.sender, to, amount - fee);
+}
+```
+
+The list is exact: a call that emits one of these events too few or too often, with another argument or in
+another order, or that emits any other event, does not meet the specification. After `if` comes the
+condition under which the event is emitted. A function without an `emits` clause says nothing about its
+events. To say that it emits none, write a clause whose condition is `false`, such as `emits Paid(to, to, 0) if false`.
+
+The arguments and the condition are read like `ensures`: a state variable has its value after the call,
+`old(e)` is the value of `e` before it, and `result` or the name of a return value is what the call returns.
+So a function that emits the owner it replaces needs `emits OwnerChanged(old(owner), newOwner)`. An argument
+is a value of the parameter's type, so nothing wraps around: with a `uint256` parameter,
+`emits Paid(to, to, a - b)` is met by no call in which `a < b`.
+
+An event is called by its name, whether the contract defines it, inherits it, or emits one of a library, of
+another contract or of the file level. All its parameters must have a type a specification has: an event with a
+`string`, `bytes`, array or struct among them can be emitted, but not listed, so leave `emits` out of a
+function that emits one. If the contract has two events of the same name and number of parameters, the clause is an error.
+
+As a statement, `emits` compares the log the call leaves with the clauses (`Ratsol/Spec/Emit.lean`): for each
+one whose condition holds, an entry at the contract's address, with the event's topic unless it is `anonymous`,
+the words of its `indexed` arguments as topics, and those of the others as data.
 
 ### `receive` and `fallback`
 

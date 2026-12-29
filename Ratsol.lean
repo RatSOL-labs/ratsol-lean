@@ -2,6 +2,7 @@ import Ratsol.Axioms
 import Ratsol.Tactic.KernelRfl
 import Ratsol.Abi.Types
 import Ratsol.Abi.Selector
+import Ratsol.Abi.Event
 import Ratsol.Abi.Calldata
 import Ratsol.Abi.Panic
 import Ratsol.Abi.PanicLibrary
@@ -56,12 +57,15 @@ import Ratsol.Spec.Skeleton
 import Ratsol.Spec.Term
 import Ratsol.Spec.Nested
 import Ratsol.Spec.Resolve
+import Ratsol.Spec.Emit
+import Ratsol.Spec.EmitLemmas
 import Ratsol.Spec.Statement
 import Ratsol.Spec.Lemmas
 import Ratsol.Spec.Deployment
 import Ratsol.Spec.Verified
 import Ratsol.Replay.Sum
 import Ratsol.Replay.Eval
+import Ratsol.Replay.Emit
 import Ratsol.Replay.Replay
 import Ratsol.VC.Omega
 import Ratsol.VC.Bitwise
@@ -75,6 +79,7 @@ import Ratsol.VC.Return
 import Ratsol.VC.Signed
 import Ratsol.VC.Code
 import Ratsol.VC.Event
+import Ratsol.VC.Emit
 import Ratsol.VC.Immutable
 import Ratsol.VC.Step
 import Ratsol.VC.Loop

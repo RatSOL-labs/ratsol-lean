@@ -42,6 +42,8 @@ def f : FunSpec where
 
 #guard describeViolation f .badReturn ==
   "reverts_if does not hold, but the call did not return a value of type bool"
+#guard describeViolation f .wrongEvents ==
+  "reverts_if does not hold and the call returned, but it did not emit exactly the events of emits"
 #guard describeViolation f .notReverted == "reverts_if holds, but the call did not revert"
 
 /-- A call that reverted with the selector of `Panic(uint256)`. -/

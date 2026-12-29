@@ -45,14 +45,14 @@ example : returnedValue? (.uint 256) ⟨Array.replicate 31 0⟩ = none := by ker
 -- the call is not one the statement is about; the code is not run, whatever it is.
 example (code : Yul.Ast.YulContract) :
     (match replay code ⟨"C", none, [], [("n", 0)], .le (.lit 1) (.ghost 0), false, false⟩
-        ⟨"f", [], [], .selector 0, .tt, .ff, .tt, [.add (.ghost 0) (.lit 1)], .tt⟩
+        ⟨"f", [], [], .selector 0, .tt, .ff, .tt, [.add (.ghost 0) (.lit 1)], .tt, []⟩
         { caller := 0, value := .ofNat 0, args := [], storage := [] } with
       | .notACall _ => true
       | _ => false) = true := by
   kernel_rfl
 example (code : Yul.Ast.YulContract) :
     (match replay code ⟨"C", none, [], [("n", 0)], .le (.lit 1) (.ghost 0), false, false⟩
-        ⟨"f", [], [], .selector 0, .tt, .ff, .tt, [.add (.ghost 0) (.lit 1)], .tt⟩
+        ⟨"f", [], [], .selector 0, .tt, .ff, .tt, [.add (.ghost 0) (.lit 1)], .tt, []⟩
         { caller := 0, value := .ofNat 0, args := [], storage := [], ghosts := [0] } with
       | .notACall _ => true
       | _ => false) = true := by
@@ -68,7 +68,7 @@ def verdict (body : String) (revertsIf : Ratsol.Spec.Formula) : String :=
   | .error e => s!"does not read: {e}"
   | .ok code =>
     match replay code ⟨"C", none, [], [], .tt, false, false⟩
-        ⟨"f", [], [], .selector 0, .tt, revertsIf, .tt, [], .tt⟩
+        ⟨"f", [], [], .selector 0, .tt, revertsIf, .tt, [], .tt, []⟩
         { caller := 0, value := .ofNat 0, args := [], storage := [] } with
     | .violated .notReverted => "violated: not reverted"
     | .violated .failed => "violated: failed"
@@ -107,7 +107,7 @@ def deployedVerdict (word : Nat) (own imms : Bool) : String :=
   | .error e => s!"does not read: {e}"
   | .ok code =>
     match replay code ⟨"C", none, [], [], .tt, own, imms⟩
-        ⟨"f", [], [], .selector 0, .tt, .ff, .eq (.immutable (Ratsol.Yul.Lower.immutableWord 1)) .self, [], .tt⟩
+        ⟨"f", [], [], .selector 0, .tt, .ff, .eq (.immutable (Ratsol.Yul.Lower.immutableWord 1)) .self, [], .tt, []⟩
         { caller := 0, value := .ofNat 0, args := [], storage := [], self := 5,
           immutables := [(Ratsol.Yul.Lower.immutableWord 1, word)] } with
     | .violated (.reverted _) => "violated: reverted"

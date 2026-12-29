@@ -57,6 +57,8 @@ def cases : List (String × String × Expected) := [
   ("test/RatsolTest/ERC20/ERC20KeepsAllowance.json", "ERC20KeepsAllowance",
     RatsolTest.ERC20.handWritten),
   ("test/RatsolTest/ERC20/ERC20UncheckedAllowance.json", "ERC20UncheckedAllowance",
+    RatsolTest.ERC20.handWritten),
+  ("test/RatsolTest/ERC20/ERC20SilentTransferFrom.json", "ERC20SilentTransferFrom",
     RatsolTest.ERC20.handWritten)]
 
 /-- The findings for one snapshot, which must hold exactly the contract `name`. -/

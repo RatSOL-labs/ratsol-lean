@@ -53,6 +53,7 @@ import RatsolTest.Listing.Code
 import RatsolTest.MulDiv.Code
 import RatsolTest.SignedOps.Code
 import RatsolTest.Events.Code
+import RatsolTest.Emits.Code
 import RatsolTest.MulDiv.VC
 import RatsolTest.Sqrt.Code
 import RatsolTest.Sqrt.VC
@@ -106,6 +107,7 @@ import RatsolTest.ERC20.Interface
 import RatsolTest.ERC20.Code
 import RatsolTest.ERC20.VC
 import RatsolTest.Events.VC
+import RatsolTest.Emits.VC
 import RatsolTest.Allowance.Code
 import RatsolTest.Allowance.Interface
 import RatsolTest.Allowance.VC

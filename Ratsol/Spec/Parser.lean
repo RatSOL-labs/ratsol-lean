@@ -16,6 +16,7 @@ returns   := type NAME? (',' type NAME?)*
 ghost     := 'ghost' type NAME '=' NUMBER ';'
 invariant := 'invariant' expr ';'
 clause    := ('requires' | 'reverts_if' | 'ensures') expr ';' | 'update' NAME '=' expr ';'
+           | 'emits' NAME '(' (expr (',' expr)*)? ')' ('if' expr)? ';'
 type      := 'uint8' | ... | 'uint256' | 'uint' | 'int8' | ... | 'int256' | 'int'
            | 'bytes1' | ... | 'bytes32' | 'address' | 'bool'
 ```
@@ -37,8 +38,8 @@ Expressions, from the loosest to the tightest binding operator:
 
 The primary expressions are numbers, `true`, `false`, `msg.sender`, `msg.value`, `address(this)`,
 `result`, `old(e)`, `type(T).max`, `type(T).min`, `sum(m)` for a name `m`, names, `(e)` and `forall (T x) e`,
-whose body extends as far to the right as possible. `sum`, `ghost`, `invariant`, `update`, `receive`
-and `fallback` are not keywords: `sum` followed by `(` is a sum, and the others only start a
+whose body extends as far to the right as possible. `sum`, `ghost`, `invariant`, `update`, `emits`, `if`,
+`receive` and `fallback` are not keywords: `sum` followed by `(` is a sum, and the others only start a
 declaration, a block or a clause. As in Solidity, `?:` binds looser than `||`, and comparisons looser
 than arithmetic.
 
@@ -238,7 +239,19 @@ def primary : Nat → P Expr
     | ts => fail eof "an expression" ts
 end
 
-/-- `requires e;`, `reverts_if e;`, `ensures e;` or `update x = e;`, zero or more times. -/
+/-- `e, ...` up to (not including) `)`: the arguments of an event, at least one. -/
+def arguments : Nat → P (List Expr)
+  | 0, ts => fail eof "fewer arguments" ts
+  | fuel + 1, ts => do
+    let (e, ts) ← expr eof fuel ts
+    match ts with
+    | ⟨.sym ",", _⟩ :: ts => do
+      let (es, ts) ← arguments fuel ts
+      return (e :: es, ts)
+    | _ => return ([e], ts)
+
+/-- `requires e;`, `reverts_if e;`, `ensures e;`, `update x = e;` or `emits E(e, ...) if e;`, zero or
+    more times. -/
 def clauses : Nat → P (List Clause)
   | 0, ts => fail eof "fewer clauses" ts
   | fuel + 1, ts =>
@@ -250,6 +263,19 @@ def clauses : Nat → P (List Clause)
       let ((), ts) ← symbol eof ";" ts
       let (cs, ts) ← clauses fuel ts
       return (⟨.update x, e, p⟩ :: cs, ts)
+    | ⟨.ident "emits", p⟩ :: ts => do
+      let (event, ts) ← anyName eof ts
+      let ((), ts) ← symbol eof "(" ts
+      let (args, ts) ← match ts with
+        | ⟨.sym ")", _⟩ :: _ => pure ([], ts)
+        | _ => arguments eof fuel ts
+      let ((), ts) ← symbol eof ")" ts
+      let (c, ts) ← match ts with
+        | ⟨.ident "if", _⟩ :: ts => expr eof fuel ts
+        | _ => pure (.bool true, ts)
+      let ((), ts) ← symbol eof ";" ts
+      let (cs, ts) ← clauses fuel ts
+      return (⟨.emits event args, c, p⟩ :: cs, ts)
     | ⟨.ident k, p⟩ :: ts' =>
       match clauseKind? k with
       | some kind => do
