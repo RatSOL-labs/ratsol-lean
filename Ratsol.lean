@@ -57,6 +57,7 @@ import Ratsol.Spec.Skeleton
 import Ratsol.Spec.Term
 import Ratsol.Spec.Nested
 import Ratsol.Spec.Resolve
+import Ratsol.Spec.Emit
 import Ratsol.Spec.Statement
 import Ratsol.Spec.Lemmas
 import Ratsol.Spec.Deployment
