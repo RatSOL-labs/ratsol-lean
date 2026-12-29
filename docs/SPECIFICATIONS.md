@@ -100,8 +100,10 @@ whole is no value: it cannot be compared, and `ensures` says of each member what
 a public struct, or of a mapping to structs, returns the members one by one, as [several return
 values](#several-return-values).
 
-Every member must have a value type or be such a struct. An array, a `string` or a mapping inside a struct is
-not supported, nor is a mapping inside a mapping whose entries are structs, and `sum` cannot add up a member.
+A contract with an array or a `string` inside a struct is `UNSUPPORTED`. A mapping inside a struct is read
+as `book.shares[a]` if `book` is a state variable. A contract may also have a mapping inside a struct that is in a
+mapping, or structs in a mapping inside a mapping, but a specification cannot read their entries: what it says of the other
+storage after a function that writes one may stay `UNKNOWN`. `sum` cannot add up a member of the entries of a mapping.
 
 ### `receive` and `fallback`
 
