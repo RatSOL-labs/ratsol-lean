@@ -33,6 +33,45 @@ contract StructInMapping {
     }
 }
 
+contract StructNextToSum {
+    struct Point {
+        uint256 x;
+        uint256 y;
+    }
+
+    mapping(address => Point) private points;
+    mapping(address => uint256) private shares;
+    uint256 private total;
+
+    function run(uint256 y) external {
+        require(shares[msg.sender] == 0);
+        shares[msg.sender] = 1;
+        points[msg.sender].y = y;
+        total += 1;
+    }
+}
+
+contract ReturnedStruct {
+    struct Point {
+        uint256 x;
+        uint256 y;
+    }
+
+    struct Box {
+        address owner;
+        uint64 opened;
+        uint256 size;
+        Point low;
+        Point high;
+    }
+
+    mapping(address => Box) private boxes;
+
+    function run(address owner) external view returns (Box memory) {
+        return boxes[owner];
+    }
+}
+
 contract StructMemory {
     struct Point {
         uint256 x;

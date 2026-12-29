@@ -68,6 +68,8 @@ The table leaves out what the examples of [`ratsol-examples`](https://github.com
 |---|---|---|---|---|---|
 | `struct` in storage | `StructStorage` | PROVED | DISPROVED | as now |  |
 | mapping to a `struct` | `StructInMapping` | PROVED | DISPROVED | as now |  |
+| mapping to a `struct` next to a `sum` | `StructNextToSum` | PROVED | DISPROVED | as now |  |
+| `struct` of five members returned | `ReturnedStruct` | PROVED | DISPROVED | as now |  |
 | `struct` in memory | `StructMemory` | PROVED | DISPROVED | as now |  |
 | `struct` parameter | `StructParameter` | PROVED | DISPROVED | as now |  |
 | fixed-size array in storage | `FixedArrayStorage` | UNSUPPORTED | UNSUPPORTED | as now |  |
