@@ -44,12 +44,15 @@ def linkerSymbol : String := "linkersymbol"
 
 namespace Constructs
 
-private def str? (j : Json) (k : String) : Option String := (j.getObjVal? k >>= Json.getStr?).toOption
+/-- The member `k` of `j`, if it is a string. -/
+def str? (j : Json) (k : String) : Option String := (j.getObjVal? k >>= Json.getStr?).toOption
 
-private def arr (j : Json) (k : String) : List Json :=
+/-- The elements of the member `k` of `j`, none if it is not an array. -/
+def arr (j : Json) (k : String) : List Json :=
   ((j.getObjVal? k >>= Json.getArr?).toOption.getD #[]).toList
 
-private def nat? (j : Json) (k : String) : Option Nat := (j.getObjVal? k >>= Json.getNat?).toOption
+/-- The member `k` of `j`, if it is a natural number. -/
+def nat? (j : Json) (k : String) : Option Nat := (j.getObjVal? k >>= Json.getNat?).toOption
 
 /-- The `typeIdentifier` of an expression, such as `t_function_barecall_payable$_...`. -/
 private def typeId (j : Json) : String :=

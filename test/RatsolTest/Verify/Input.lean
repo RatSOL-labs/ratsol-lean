@@ -137,6 +137,50 @@ def readsRefused (code : String) (assembly : Bool) : Option String :=
 #guard readsRefused "switch shr(224, calldataload(0)) case 0x13af4035 { sstore(0, calldataload(4)) }"
   (assembly := true) == none
 
+/-! ## What a constructor can read -/
+
+/-- A block of inline assembly that calls `builtin`. -/
+def assembly (builtin : String) : Json := json% {nodeType: "InlineAssembly",
+  AST: {nodeType: "YulFunctionCall", functionName: {nodeType: "YulIdentifier", name: $builtin}}}
+
+/-- Why `checkInitcode` refuses creation code `code` with this inline assembly in what it can run. -/
+def initcodeRefused (params : Except String (List SolType)) (assembly : List Json) (code : String) :
+    Option String :=
+  match Ratsol.Yul.readObject ("object \"C\" { code { " ++ code ++ " } }") with
+  | .error e => some e
+  | .ok creation => match checkInitcode params assembly creation.code with
+    | .ok _ => none
+    | .error e => some e
+
+/-- The end of each reason. -/
+def unsaid : String := ", and the theorem about the deployment, which an invariant needs, says nothing \
+  about bytes sent after the constructor's arguments"
+
+/-- What `solc` writes for the runtime code, and before it for a constructor with parameters. -/
+def runtimeCopy : String := "codecopy(128, 200, 300) return(128, 300) "
+def argumentsCopy : String := "codecopy(128, 500, sub(codesize(), 500)) "
+
+-- `solc`'s own reads
+#guard initcodeRefused (.ok []) [] runtimeCopy == none
+#guard initcodeRefused (.ok [.uint 256]) [] (argumentsCopy ++ runtimeCopy) == none
+-- the optimizer may repeat `codesize`
+#guard initcodeRefused (.ok [.uint 256]) [] (argumentsCopy ++ runtimeCopy ++ "sstore(0, codesize())") == none
+-- in assembly, with and without parameters
+#guard initcodeRefused (.ok []) [assembly "codesize"] runtimeCopy ==
+  some ("its constructor, or code that it can run, reads the creation code in inline assembly (codesize)" ++ unsaid)
+#guard initcodeRefused (.ok [.bool]) [assembly "codecopy"] runtimeCopy ==
+  some ("its constructor, or code that it can run, reads the creation code in inline assembly (codecopy)" ++ unsaid)
+-- any other assembly is refused only with parameters, which may be outside the subset
+#guard initcodeRefused (.ok []) [assembly "mload"] runtimeCopy == none
+#guard [.ok [.uint 256], .error "a string"].all fun params =>
+  initcodeRefused params [assembly "add"] runtimeCopy ==
+    some ("its constructor has parameters and can run inline assembly. `solc` copies everything sent after \
+      the creation code to memory, where inline assembly can read it" ++ unsaid)
+-- in the Yul, if the source does not show it
+#guard [([], "sstore(0, codesize())"), ([], "codecopy(0, 600, 32)"), ([.uint 256], argumentsCopy ++ "codecopy(0, 600, 32)")].all
+  fun (params, code) => initcodeRefused (.ok params) [] (code ++ runtimeCopy) ==
+    some ("its creation code reads itself for more than the runtime code and the constructor's arguments" ++ unsaid)
+
 /-! ## The structs a specification names -/
 
 /-- `C.Range` and `Lib.Range` have members of the same types, in another order. -/

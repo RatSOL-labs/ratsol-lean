@@ -1,3 +1,4 @@
+import Ratsol.Solc.Creation
 import Ratsol.Solc.CrossCheck
 import Ratsol.Solc.Headers
 import Ratsol.Spec.Statement
@@ -28,7 +29,8 @@ specification text. In order:
    calldata but its selector and arguments, if the source has inline assembly (`checkReads`)
    (`UNSUPPORTED` otherwise).
 6. The specification must check against the contract's interface (`ERROR` otherwise). If it has an
-   invariant, the creation code must not have loops or recursion either (`UNSUPPORTED` otherwise).
+   invariant, the creation code must not have loops or recursion either, nor inline assembly that can
+   read bytes sent after the constructor's arguments (`checkInitcode`) (`UNSUPPORTED` otherwise).
    The structs it names for parameters and return values must be the contract's (`checkStructs`).
    If the code or the specification reads `address(this)`, the interface says so, which makes the
    theorems about any address of the contract (`checkSpec`).
@@ -270,6 +272,40 @@ def checkReads (c : Contract) (selectors : List (String × Nat)) (runtime : List
         more than a function's arguments. Inline assembly can cause this: \
         {", ".intercalate (c.assembly.map (·.render))}"
 
+/-- Refuses a contract whose constructor could read what is sent after the creation code and the encoded
+    arguments. The theorem about the deployment is about exactly these bytes, but whoever deploys may add
+    more, and the deployed code stays the same. `solc`'s own code only decodes the arguments from them, so it
+    takes inline assembly to read more, in what the creation code can run (`creationAssembly`):
+
+    - `codesize` and `codecopy` read the added bytes;
+    - if the constructor has parameters, `solc` first copies every byte after the creation code to memory, and
+      moves the free memory pointer behind them. Assembly can then read them from there, or point a variable of
+      Solidity to them, so none is allowed.
+
+    `creation` is checked too, in case the source does not show such a builtin: `solc` writes one `codecopy`
+    for the runtime code, and for a constructor with parameters another one and `codesize`, which its
+    optimizer may repeat. A constructor whose parameters are outside the supported subset
+    (`constructorParams`) counts as one with parameters. -/
+def checkInitcode (constructorParams : Except String (List Ratsol.Abi.SolType)) (assembly : List Json)
+    (creation : List Ratsol.Yul.Cst.Stmt) (sources : Sources := []) : Except String Unit := do
+  let unsaid := "and the theorem about the deployment, which an invariant needs, says nothing about bytes sent \
+    after the constructor's arguments"
+  let reads := assembly.flatMap (builtinCallsIn ["codesize", "codecopy"] · sources)
+  unless reads.isEmpty do
+    throw s!"its constructor, or code that it can run, reads the creation code in inline assembly \
+      ({", ".intercalate (reads.map (·.render))}), {unsaid}"
+  let hasParams := match constructorParams with
+    | .ok [] => false
+    | _ => true
+  if hasParams && !assembly.isEmpty then
+    let places := assembly.map fun b => (⟨"inline assembly", sources.at b⟩ : Found).render
+    throw s!"its constructor has parameters and can run {", ".intercalate places}. `solc` copies \
+      everything sent after the creation code to memory, where inline assembly can read it, {unsaid}"
+  let calls := stmtsCalls creation
+  if (!hasParams && calls.contains "codesize") || calls.count "codecopy" > (if hasParams then 2 else 1) then
+    throw s!"its creation code reads itself for more than the runtime code and the constructor's arguments, \
+      {unsaid}"
+
 /-- Reads `solc`'s output `outText` for contract `name` and the specification `spec`. `texts` are the
     texts of the source files, by name, for the lines in reasons. -/
 def prepare (outText : String) (name : String) (spec : String)
@@ -301,7 +337,11 @@ def prepare (outText : String) (name : String) (spec : String)
   unless iface.structs.isEmpty do
     let headers ← orStop r .error "solc's output" (readHeaders c.out c.source name)
     orStop r .error "the specification does not check" (checkStructs iface headers spec)
-  if checked.hasInvariant then checkCode (deployment := true)
+  if checked.hasInvariant then
+    checkCode (deployment := true)
+    let chain ← orStop r .error "solc's output" (lineage c.out c.source name)
+    orStop r .unsupported "the contract is outside the supported subset"
+      (checkInitcode contract.constructorParams (creationAssembly c.out chain c.sources) creation.code c.sources)
   return { source := c.source, name, compiler := c.compiler, hashes := r.hashes,
            yul := artifacts.irOptimized, spec, iface,
            functions := checked.functions.map FunSpec.signature,
