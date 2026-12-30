@@ -406,7 +406,7 @@ def checkReturn (creationAssembly : List Json) (assembly : Bool) (creation : Rat
   let ends := creationAssembly.flatMap (builtinCallsIn ["return", "stop"] · sources)
   unless ends.isEmpty do
     throw s!"its constructor, or code that it can run, ends the deployment in inline assembly \
-      ({", ".intercalate (ends.map (·.render))}). The contract could then have other code than the runtime \
+      ({", ".intercalate (ends.map (·.render)).eraseDups}). The contract could then have other code than the runtime \
       code `solc` writes, which a result is about"
   if assembly then
     unless returnsRuntime (← creation.deployed).name creation.code do
@@ -434,7 +434,7 @@ def checkInitcode (constructorParams : Except String (List Ratsol.Abi.SolType)) 
   let reads := assembly.flatMap (builtinCallsIn ["codesize", "codecopy"] · sources)
   unless reads.isEmpty do
     throw s!"its constructor, or code that it can run, reads the creation code in inline assembly \
-      ({", ".intercalate (reads.map (·.render))}), {unsaid}"
+      ({", ".intercalate (reads.map (·.render)).eraseDups}), {unsaid}"
   let hasParams := match constructorParams with
     | .ok [] => false
     | _ => true
