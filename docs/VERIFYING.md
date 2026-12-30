@@ -52,7 +52,7 @@ A contract's code on chain is what its constructor returns. `solc` writes a cons
 - Its constructor can run inline assembly with `return` or `stop`. What a constructor can run is described [below](#bytes-after-the-constructors-arguments). A function that both the constructor and calls use counts too.
 - Its source has inline assembly, and the Yul of its creation code does not end as `solc` writes it: by copying the runtime object to memory, setting the immutables and returning it, with no other `return` and no `stop`. This does not depend on the search in the source. A constructor that always reverts has no `return`, and is not refused.
 
-`return` and `stop` in functions that the constructor does not refer to are not refused.
+`return` and `stop` in other functions are not refused, unless the constructor refers to a function of the contract with the same name, such as an overload.
 
 ### Bytes after the constructor's arguments
 
