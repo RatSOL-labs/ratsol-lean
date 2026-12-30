@@ -40,6 +40,7 @@ These are tests and a review, not a proof that the model is the EVM.
 
 - **Gas.** It is not modelled, so nothing is said about running out of gas.
 - **The environment.** The state holds one account, in a default block and transaction. A contract that reads the rest, or calls another contract, is `UNSUPPORTED`, and so is one with loops or recursion, which the proofs do not go through (see [VERIFYING.md](VERIFYING.md#what-the-model-leaves-out)).
+- **Failing reads of return data.** On the EVM, `returndatacopy` fails if it reads past the end of the return data. In the semantics it does not, so a contract that uses it is `UNSUPPORTED`.
 
 ### What the theorem does not cover
 

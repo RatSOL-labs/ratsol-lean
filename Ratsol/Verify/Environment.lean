@@ -11,6 +11,13 @@ that reads any of these would be about those values only: a correct contract cou
 because the replay runs before its start time.
 Calls to other contracts, `create` and `selfdestruct` act on accounts the state does not have.
 
+`returndatacopy` is here for another reason: the semantics has it, but it does not do what the EVM does.
+Reading past the end of the return data fails on the EVM, and gives zeros in the semantics. Without calls to
+other contracts the return data is always empty, so on chain every `returndatacopy` fails, except one of no
+bytes from position 0. A contract that always reverts could be `DISPROVED`. `solc` itself writes this builtin
+only after a call to another account, which is refused anyway. It can go from the list once the
+semantics fails there as well.
+
 `checkCode` finds these builtins in the runtime and the creation code, and `prepare` refuses a
 contract that uses one. The parser accepts most of them: the semantics runs them, and the
 differential test compares them with the EVM in the environment they are given. It does not accept
@@ -33,8 +40,8 @@ namespace Ratsol.Verify
 
 open Ratsol.Solc Ratsol.Yul
 
-/-- The Yul builtins the model has no value or effect for, each with what it is in Solidity, if that has
-    another name. -/
+/-- The Yul builtins the model has no value or effect for, or another effect than the EVM, each with what it
+    is in Solidity, if that has another name. -/
 def unmodelledBuiltins : List (String × Option String) := [
   -- the block
   ("timestamp", "block.timestamp"), ("number", "block.number"), ("chainid", "block.chainid"),
@@ -50,7 +57,9 @@ def unmodelledBuiltins : List (String × Option String) := [
   ("extcodecopy", "<address>.code"), ("extcodehash", "<address>.codehash"),
   -- calls to other contracts, new contracts, and the end of this one
   ("call", none), ("callcode", none), ("staticcall", none), ("delegatecall", none),
-  ("create", none), ("create2", none), ("selfdestruct", none)]
+  ("create", none), ("create2", none), ("selfdestruct", none),
+  -- in the semantics, but there it does not fail past the end of the return data
+  ("returndatacopy", none)]
 
 mutual
 /-- The names called in an expression, builtins and functions, in the order written. -/

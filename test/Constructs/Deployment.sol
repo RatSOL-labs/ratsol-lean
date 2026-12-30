@@ -252,3 +252,18 @@ contract ReturnInFunctionOnly {
         }
     }
 }
+
+// on the EVM, the deployment always fails
+contract ReturnDataCopyInConstructor {
+    uint256 private fee;
+
+    constructor() {
+        assembly {
+            returndatacopy(0, 0, 1)
+        }
+    }
+
+    function run(uint8 x) external {
+        fee = x;
+    }
+}

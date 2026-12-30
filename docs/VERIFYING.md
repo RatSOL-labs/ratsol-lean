@@ -29,7 +29,8 @@ A theorem holds for every storage, caller, value and calldata, but the rest of t
 - block data: `timestamp`, `number`, `chainid`, `coinbase`, `prevrandao`, `gaslimit`, `basefee`, `blobbasefee`, `blockhash`;
 - transaction data: `origin`, `gasprice`, `blobhash`, `gas`, and `tload`, since transient storage keeps what earlier calls of the same transaction wrote;
 - accounts: `balance`, `selfbalance`, `extcodesize`, `extcodecopy` and `extcodehash`;
-- `call`, `callcode`, `staticcall`, `delegatecall`, `create`, `create2` and `selfdestruct`.
+- `call`, `callcode`, `staticcall`, `delegatecall`, `create`, `create2` and `selfdestruct`;
+- `returndatacopy`. The model has it, but reading past the end of the return data gives zeros there, and fails on the EVM. Without calls to other contracts the return data is always empty, so a function with `returndatacopy(0, 0, 1)` always reverts on chain, and a correct specification of it would be `DISPROVED`. The code `solc` writes uses it only after a call to another account.
 
 `address(this)` is not in the list: if the runtime code, the creation code or the specification reads it, the theorems are about any address of the contract, and otherwise it makes no difference. A theorem holds for all values of the immutables too.
 
