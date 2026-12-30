@@ -105,6 +105,10 @@ def returnParameter (t : String) : Json := json% {typeDescriptions: {typeString:
 #guard (Headers.returned [(returnParameter "uint256").setObjVal! "name" "a",
     (returnParameter "address payable").setObjVal! "name" ""]).toOption ==
   some (.several [(.uint 256, "a"), (.address, "")])
+-- a single value and those a specification cannot describe keep their names too
+#guard (Headers.returned [(returnParameter "uint256").setObjVal! "name" "a"]).toOption == some (.one (.uint 256) "a")
+#guard (Headers.returned [(returnParameter "string memory").setObjVal! "name" "a",
+    (returnParameter "bool").setObjVal! "name" ""]).toOption == some (.other ["string memory", "bool"] ["a", ""])
 
 /-! ## Structs -/
 

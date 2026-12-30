@@ -219,7 +219,7 @@ def checkStructs (iface : Interface) (headers : List Header) (spec : String) : E
     let some h := headers.find? fun h => h.name == f.name && signature (h.params.map (·.1)) == signature params
       | continue
     let returned := match h.returned with
-      | .one t => [t]
+      | .one t _ => [t]
       | .several ts => ts.map (·.1)
       | _ => []
     for (what, written, declared) in
@@ -257,28 +257,34 @@ def checkNames (structs : List Ratsol.Layout.StructDecl) (hidden : List HiddenVa
           {h.owner.render}, but in {h.reader} `{h.decl.name}` is {h.other.render}. Rename one of them in the \
           contract or, to mean a constant, write its value"⟩ : Ratsol.Yul.Lexer.Error).render spec)
 
-/-- Refuses a specification `spec` that gives a parameter or a return value the name that another one has
-    in the contract: for `move(address from, address to)`, `function move(address to, address from)` has
-    the same signature, and its clauses would be about the wrong one. Other names are allowed.
+/-- Refuses a specification `spec` that gives a parameter or a return value the name that another one of the
+    function has in the contract: for `move(address from, address to)`, `function move(address to, address from)`
+    has the same signature, and its clauses would be about the wrong one. Other names are allowed.
     `headers` are the contract's functions, and `spec` checks against `iface`. -/
 def checkOrder (iface : Interface) (headers : List Header) (spec : String) : Except String Unit := do
   let tuples := Ratsol.Layout.structTuples iface.structs
   let signature (f : String) (ts : List Ratsol.Abi.SolType) := Ratsol.Abi.signature f ts tuples
+  -- each name with its place
+  let places (params returns : List String) : List (String × String) :=
+    [("parameter", params), ("return value", returns)].flatMap fun (what, names) =>
+      names.zipIdx.filterMap fun (x, i) => if x == "" then none else some (x, s!"{what} {i + 1}")
   for f in (← Parser.parse spec).functions do
     if f.unselected.isSome then continue
     let params ← (Resolve.withStructs iface.structs f.pos f.params).mapError (·.render spec)
     let sig := signature f.name (params.map (·.type))
     let some h := headers.find? fun h => signature h.name (h.params.map (·.1)) == sig | continue
     let returned := match h.returned with
+      | .one _ x => [x]
       | .several ts => ts.map (·.2)
-      | _ => []
-    for (what, written, declared) in
-        [("parameter", f.params, h.params.map (·.2)), ("return value", f.returns, returned)] do
-      for (p, i) in written.zipIdx do
-        if let some j := declared.findIdx? (· == p.name) then
-          if p.name != "" && i != j && declared[i]? != some p.name then
-            throw ((⟨f.pos, s!"'{p.name}' is {what} {i + 1} of {f.name} here, but {what} {j + 1} in the \
-              contract"⟩ : Ratsol.Yul.Lexer.Error).render spec)
+      | .other _ names => names
+      | .nothing => []
+    let declared := places (h.params.map (·.2)) returned
+    for (x, place) in places (f.params.map (·.name)) (f.returns.map (·.name)) do
+      -- a getter can have a key and a member of the same name
+      unless declared.contains (x, place) do
+        if let some (_, other) := declared.find? (·.1 == x) then
+          throw ((⟨f.pos, s!"'{x}' is {place} of {f.name} here, but {other} in the contract"⟩ :
+            Ratsol.Yul.Lexer.Error).render spec)
 
 /-- Refuses runtime code that reads an immutable of a contract that declares none: the theorem would
     be about the value 0. `solc` does not write such code. -/

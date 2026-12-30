@@ -182,7 +182,8 @@ the contract can name itself, whatever a base contract or its file calls so.
 
 A specification may give parameters and return values other names than the contract does, but not the name that
 another one of the function has there: for `move(address from, address to)`, `function move(address to, address from)`
-is an error, since its clauses would be about the wrong one.
+is an error, since its clauses would be about the wrong one. So is `function deposit(uint256 shares)` for
+`deposit(uint256 assets) returns (uint256 shares)`.
 
 ## Invariants and ghost variables
 

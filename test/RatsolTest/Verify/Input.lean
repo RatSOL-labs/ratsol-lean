@@ -294,12 +294,17 @@ def namesRefused (clauses : String) (before := "") (hidden := hidden) : Option S
 #guard namesRefused "reverts_if n > cap; reverts_if n > limits.max;" (hidden := []) == none
 
 /-- Why the specification of `move`, or of the other functions, is refused for its names. In the contract,
-    they are `move(uint256 from, uint256 to) returns (uint256 left, uint256 moved)`, `move(uint256, bool from)`
-    and `both(Limits a, Limits b)`. -/
+    they are `move(uint256 from, uint256 to) returns (uint256 left, uint256 moved)`, `move(uint256, bool from)`,
+    `both(Limits a, Limits b)`, `deposit(uint256 assets) returns (uint256 shares)`,
+    `label(uint256 id) returns (string, uint256 size)`, and the getter `keys(address owner)` of a struct whose
+    first member is `owner`. -/
 def orderRefused (f : String) : Option String :=
   let headers := [⟨"move", [(.uint 256, "from"), (.uint 256, "to")], .several [(.uint 256, "left"), (.uint 256, "moved")]⟩,
     ⟨"move", [(.uint 256, ""), (.bool, "from")], .nothing⟩,
-    ⟨"both", [(.struct "Limits", "a"), (.struct "Limits", "b")], .nothing⟩]
+    ⟨"both", [(.struct "Limits", "a"), (.struct "Limits", "b")], .nothing⟩,
+    ⟨"deposit", [(.uint 256, "assets")], .one (.uint 256) "shares"⟩,
+    ⟨"label", [(.uint 256, "id")], .other ["string memory", "uint256"] ["", "size"]⟩,
+    ⟨"keys", [(.address, "owner")], .several [(.address, "owner"), (.uint 256, "since")]⟩]
   match checkOrder withHidden headers s!"spec C \{ function {f} \{ } }" with
   | .error e => some e
   | .ok _ => none
@@ -313,10 +318,20 @@ def orderRefused (f : String) : Option String :=
 -- one of the names is enough
 #guard orderRefused "move(uint256 to, uint256 x) returns (uint256 left, uint256 moved)" ==
   some "line 1, column 10: 'to' is parameter 1 of move here, but parameter 2 in the contract"
+-- a parameter with the name of a return value, and the other way round
+#guard orderRefused "deposit(uint256 shares) returns (uint256)" ==
+  some "line 1, column 10: 'shares' is parameter 1 of deposit here, but return value 1 in the contract"
+#guard orderRefused "label(uint256 size)" ==
+  some "line 1, column 10: 'size' is parameter 1 of label here, but return value 2 in the contract"
+#guard orderRefused "move(uint256 a, uint256 b) returns (uint256 from, uint256 c)" ==
+  some "line 1, column 10: 'from' is return value 1 of move here, but parameter 1 in the contract"
 -- the contract's names, others, and those of an overload
 #guard ["move(uint256 from, uint256 to) returns (uint256 left, uint256 moved)",
     "move(uint256 a, uint256 b) returns (uint256 c, uint256 d)",
     "move(uint256 a, uint256 to) returns (uint256 left, uint256 d)",
-    "move(uint256 to, bool from)", "both(Limits a, Limits b)"].all fun f => orderRefused f == none
+    "move(uint256 to, bool from)", "both(Limits a, Limits b)", "deposit(uint256 assets) returns (uint256 shares)",
+    "deposit(uint256 amount) returns (uint256)", "label(uint256 id)",
+    "keys(address owner) returns (address ret0, uint256 since)",
+    "keys(address user) returns (address owner, uint256 since)"].all fun f => orderRefused f == none
 
 end RatsolTest.Verify.Input
