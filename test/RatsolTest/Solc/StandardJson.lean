@@ -423,7 +423,7 @@ def writes (a : List Json) (b : List Json := []) := finds readCalldataWrites a b
 
 #guard writes [contract 1 "C" [body [localVar 5 "calldata", assigns [("x.offset", some 5)],
   assigns [("x.length", some 5)], assigns [("x", some 5)]]]] == some ["x.offset", "x.length", "x"]
--- One of several, and next to a variable of the assembly's own with the same declaration nowhere.
+-- One of several, next to a variable of the assembly's own.
 #guard writes [contract 1 "C" [body [localVar 5 "calldata", assigns [("z", none), ("x", some 5)]]]]
   == some ["x"]
 -- Other variables may be set.

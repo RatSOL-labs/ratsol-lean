@@ -149,7 +149,7 @@ def flipped : String → String
 def sizeOf (k : Int) : M Val :=
   if k.natAbs < 2 ^ 64 then return .size k else dependsOnLength
 
-/-- Whether the `count` bytes of calldata at `offset` are in the selector and the arguments. -/
+/-- Fails unless the `count` bytes of calldata at `offset` are in the selector and the arguments. -/
 def checkRead (offset count : Val) : M Unit := do
   if count == .known [0] then return
   let length := (← read).length

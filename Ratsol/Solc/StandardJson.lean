@@ -31,9 +31,9 @@ storage or interface goes unchecked. Only a constructor parameter outside the su
 reading: `Contract.constructorParams` then holds the reason, for whoever needs the constructor. Nor
 do `receive` and `fallback`, which have no selector: `Contract.unselected` names the ones the contract
 has. An event with a parameter outside the subset does not stop the reading either (`readEvents`).
-`Contract.calldataReads` names what its code reads calldata with besides its parameters, and
+`Contract.calldataReads` names what its code reads calldata with besides its parameters,
 `Contract.calldataWrites` the calldata variables that its inline assembly sets, and
-`Contract.calldataPointers` the function pointers through which it could make one. Whoever proves
+`Contract.calldataPointers` the function pointers through which inline assembly could make one. Whoever proves
 something about the contract must look at all four.
 
 An error about a declaration ends with its place, ` (<file>:<line>)`, as far as the `Sources` given

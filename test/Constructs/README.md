@@ -124,14 +124,14 @@ The table leaves out what the examples of [`ratsol-examples`](https://github.com
 | `invalid` | `AssemblyInvalid` | PROVED | DISPROVED | as now | Counts as reverting, as `revert` does |
 | `for` | `AssemblyLoop` | UNSUPPORTED | UNSUPPORTED | as now |  |
 | `calldataload` | `AssemblyCalldata` | UNSUPPORTED | UNSUPPORTED | as now |  |
-| calldata array set by assembly | `CalldataArrayPointer` | UNSUPPORTED | UNSUPPORTED | as now | A specification cannot mention calldata after the arguments: `run` reverts for every call without it, and not for every call with it. The same holds for the next seven |
+| calldata array set by assembly | `CalldataArrayPointer` | UNSUPPORTED | UNSUPPORTED | as now | A specification cannot mention calldata after the arguments: `run` reverts for every call without it, and not for every call with it. The same holds for the next six |
 | calldata array of fixed size set by assembly | `CalldataFixedArrayPointer` | UNSUPPORTED | UNSUPPORTED | as now |  |
 | calldata struct set by assembly in a modifier | `CalldataPointerInModifier` | UNSUPPORTED | UNSUPPORTED | as now |  |
 | the same in a base contract | `CalldataPointerInherited` | UNSUPPORTED | UNSUPPORTED | as now |  |
 | the same in a library | `CalldataPointerInLibrary` | UNSUPPORTED | UNSUPPORTED | as now |  |
 | calldata `bytes` set by assembly in a free function | `CalldataPointerInFreeFunction` | UNSUPPORTED | UNSUPPORTED | as now |  |
 | function pointer set by assembly, called with a number for a calldata struct | `FunctionPointerToCalldata` | UNSUPPORTED | UNSUPPORTED | as now |  |
-| the same, called with another calldata struct | `FunctionPointerToOtherStruct` | UNSUPPORTED | UNSUPPORTED | as now | It reads all bits of a `uint128` |
+| the same, called with another calldata struct | `FunctionPointerToOtherStruct` | UNSUPPORTED | UNSUPPORTED | as now | `run` reads all 256 bits of a `uint128`. It reverts for every valid argument, and not for one with higher bits set |
 | calldata structs next to assembly that does not set them | `CalldataStructWithAssembly` | PROVED | DISPROVED | as now |  |
 
 ### Contracts and libraries

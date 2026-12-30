@@ -41,7 +41,7 @@ A theorem about a function is about calldata that is its selector and its encode
 
 - Its inline assembly sets a calldata variable: `x.offset`, `x.length`, or `x` itself for a struct or an array of fixed size.
 - It has inline assembly, and a function with a calldata parameter or return value is used as a function pointer. Assembly can put a function into a pointer of another type, by name or through memory or storage. The function then takes a number for its struct, or a struct whose members have other types, and reads bits that the types do not allow.
-- The Yul of one of its functions reads calldata after the arguments, or at a position that cannot be told from the code, or does something else for longer calldata (`Ratsol/Verify/Calldata.lean`). This finds every other way to such a read, for example assembly that overwrites a pointer `solc` keeps in memory.
+- It has inline assembly, and the Yul of one of its functions reads calldata after the arguments, or at a position that cannot be told from the code, or does something else for longer calldata (`Ratsol/Verify/Calldata.lean`). This finds every other way to such a read, for example assembly that overwrites a pointer `solc` keeps in memory. It refuses some code that is right: a position read from memory or storage is not known, whatever is there.
 
 The first two look at the source, so the reason names the place: in the contract, in those it inherits from, and in every library and free function compiled with it, even if the contract does not call them. The third follows the code from the function's selector, and its reason names the function and the places of inline assembly.
 
@@ -51,7 +51,7 @@ The semantics runs them, but the proofs do not go through them, so a contract wh
 
 ### What a reason names
 
-Nothing is refused that the Yul does not have, so a library's function with a loop does not matter to a contract that does not call it. The reason names what the source has instead, from the AST (`Ratsol/Solc/Constructs.lean`), with its file and line: `` `sha256` (src/Vault.sol:12) `` rather than the builtins `gas` and `staticcall`. A declaration outside the subset, such as a `string` variable, has its place in the reason too. `solc`'s output has byte offsets but not the text of the sources, so the lines need `--source-dir`, the directory `solc` ran in. Without it, or if a file cannot be read there, the reason has the file alone. A builtin that nothing found in the source accounts for is named as it is in the Yul.
+Except for what reads or could read calldata (see above), nothing is refused that the Yul does not have, so a library's function with a loop does not matter to a contract that does not call it. The reason names what the source has instead, from the AST (`Ratsol/Solc/Constructs.lean`), with its file and line: `` `sha256` (src/Vault.sol:12) `` rather than the builtins `gas` and `staticcall`. A declaration outside the subset, such as a `string` variable, has its place in the reason too. `solc`'s output has byte offsets but not the text of the sources, so the lines need `--source-dir`, the directory `solc` ran in. Without it, or if a file cannot be read there, the reason has the file alone. A builtin that nothing found in the source accounts for is named as it is in the Yul.
 
 ## Closing open goals with an SMT solver
 
