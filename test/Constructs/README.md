@@ -124,6 +124,15 @@ The table leaves out what the examples of [`ratsol-examples`](https://github.com
 | `invalid` | `AssemblyInvalid` | PROVED | DISPROVED | as now | Counts as reverting, as `revert` does |
 | `for` | `AssemblyLoop` | UNSUPPORTED | UNSUPPORTED | as now |  |
 | `calldataload` | `AssemblyCalldata` | UNSUPPORTED | UNSUPPORTED | as now |  |
+| calldata array set by assembly | `CalldataArrayPointer` | UNSUPPORTED | UNSUPPORTED | as now | A specification cannot mention calldata after the arguments: `run` reverts for every call without it, and not for every call with it. The same holds for the next six |
+| calldata array of fixed size set by assembly | `CalldataFixedArrayPointer` | UNSUPPORTED | UNSUPPORTED | as now |  |
+| calldata struct set by assembly in a modifier | `CalldataPointerInModifier` | UNSUPPORTED | UNSUPPORTED | as now |  |
+| the same in a base contract | `CalldataPointerInherited` | UNSUPPORTED | UNSUPPORTED | as now |  |
+| the same in a library | `CalldataPointerInLibrary` | UNSUPPORTED | UNSUPPORTED | as now |  |
+| calldata `bytes` set by assembly in a free function | `CalldataPointerInFreeFunction` | UNSUPPORTED | UNSUPPORTED | as now |  |
+| function pointer set by assembly, called with a number for a calldata struct | `FunctionPointerToCalldata` | UNSUPPORTED | UNSUPPORTED | as now |  |
+| the same, called with another calldata struct | `FunctionPointerToOtherStruct` | UNSUPPORTED | UNSUPPORTED | as now | `run` reads all 256 bits of a `uint128`. It reverts for every valid argument, and not for one with higher bits set |
+| calldata structs next to assembly that does not set them | `CalldataStructWithAssembly` | PROVED | DISPROVED | as now |  |
 
 ### Contracts and libraries
 
@@ -195,6 +204,14 @@ The reason of an `UNSUPPORTED` result names the construct, with its file and lin
 | `RecoverSigner` | `` `ecrecover` (Encoding.sol:50) `` |
 | `AssemblyLoop` | `` a `for` loop in assembly (Assembly.sol:105) `` |
 | `AssemblyCalldata` | `` reads calldata directly (calldataload (Assembly.sol:117)) `` |
+| `CalldataArrayPointer` | `` sets a calldata variable in inline assembly (a.offset (CalldataPointer.sol:32), a.length (CalldataPointer.sol:33)) `` |
+| `CalldataFixedArrayPointer` | `` sets a calldata variable in inline assembly (a (CalldataPointer.sol:47)) `` |
+| `CalldataPointerInModifier` | `` sets a calldata variable in inline assembly (p (CalldataPointer.sol:60)) `` |
+| `CalldataPointerInherited` | `` sets a calldata variable in inline assembly (p (CalldataPointer.sol:74)) `` |
+| `CalldataPointerInLibrary` | `` sets a calldata variable in inline assembly (p (CalldataPointerLibrary.sol:12)) `` |
+| `CalldataPointerInFreeFunction` | `` sets a calldata variable in inline assembly (b.offset (CalldataPointerFree.sol:6), b.length (CalldataPointerFree.sol:7)) `` |
+| `FunctionPointerToCalldata` | `` has inline assembly (CalldataPointer.sol:95) and a pointer to a function with a calldata parameter or return value (_store (CalldataPointer.sol:93)) `` |
+| `FunctionPointerToOtherStruct` | `` has inline assembly (CalldataPointer.sol:114) and a pointer to a function with a calldata parameter or return value (_store (CalldataPointer.sol:112), f (CalldataPointer.sol:117)) `` |
 | `FallbackWithData` | `` it has a `fallback` function (Contracts.sol:114) that takes the calldata as a parameter `` |
 | `LoopInConstructor` | `` a `for` loop (Contracts.sol:80) `` |
 | `StorageBaseSlot` | `` `StorageBaseSlot` sets its storage base slot (`layout at`), which is outside the supported subset (Contracts.sol:84) `` |

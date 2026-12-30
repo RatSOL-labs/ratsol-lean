@@ -93,6 +93,7 @@ import Ratsol.VC.Prove
 import Ratsol.VC.Deployment
 import Ratsol.Verify.Result
 import Ratsol.Verify.Environment
+import Ratsol.Verify.Calldata
 import Ratsol.Verify.Input
 import Ratsol.Verify.Skeleton
 import Ratsol.Verify.Source

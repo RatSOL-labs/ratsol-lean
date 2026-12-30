@@ -31,8 +31,10 @@ storage or interface goes unchecked. Only a constructor parameter outside the su
 reading: `Contract.constructorParams` then holds the reason, for whoever needs the constructor. Nor
 do `receive` and `fallback`, which have no selector: `Contract.unselected` names the ones the contract
 has. An event with a parameter outside the subset does not stop the reading either (`readEvents`).
-`Contract.calldataReads` names what its code reads calldata with besides its parameters. Whoever
-proves something about the contract must look at both.
+`Contract.calldataReads` names what its code reads calldata with besides its parameters,
+`Contract.calldataWrites` the calldata variables that its inline assembly sets, and
+`Contract.calldataPointers` the function pointers through which inline assembly could make one. Whoever proves
+something about the contract must look at all four.
 
 An error about a declaration ends with its place, ` (<file>:<line>)`, as far as the `Sources` given
 to the reader tell it.
@@ -106,6 +108,13 @@ structure Contract where
   /-- What the source reads calldata with, besides parameters: `msg.data`, or a builtin of inline
   assembly (`readCalldataReads`). -/
   calldataReads : List Found
+  /-- The calldata variables that inline assembly sets, such as `a.offset` (`readCalldataWrites`):
+  Solidity code then reads calldata wherever they point. -/
+  calldataWrites : List Found
+  /-- The function pointers with a calldata parameter or return value (`readCalldataPointers`). -/
+  calldataPointers : List Found
+  /-- The blocks of inline assembly in the code that the contract may run (`readAssembly`). -/
+  assembly : List Found
   /-- The events it can emit, with the topics `solc` gives them. -/
   events : List Event
   reported : Reported
@@ -400,18 +409,98 @@ partial def calldataReadsIn (j : Json) (sources : Sources := []) : List Found :=
     own.toOption.getD [] ++ members.toList.flatMap fun (_, v) => calldataReadsIn v sources
   | _ => []
 
-/-- What the code of a contract with the given `lineage` reads calldata with (`calldataReadsIn`), each
-once for every place. It looks at the contract, at those it inherits from, and at the free functions
-and libraries of every source of the output, since the contract may call them. The code of other
-contracts does not become a part of this one. -/
-def readCalldataReads (out : Json) (chain : List Json) (sources : Sources := []) :
-    Except String (List Found) := do
+/-- The nodes of the code that a contract with the given `lineage` may run: the contract, those it
+inherits from, and the free functions and libraries of every source of the output, since the contract
+may call them. The code of other contracts does not become a part of this one. -/
+def codeNodes (out : Json) (chain : List Json) : Except String (List Json) := do
   let shared ← (← getMembers out "sources").flatMapM fun (_, j) => do
     (← getArr (← j.getObjVal? "ast") "nodes").filterM fun n => do
       if (← getStr n "nodeType") != "ContractDefinition" then return true
       return (← getStr n "contractKind") == "library"
-  let found := (chain ++ shared).flatMap (calldataReadsIn · sources)
+  return chain ++ shared
+
+/-- What `find` finds in that code (`codeNodes`), each once for every place. -/
+def findInCode (out : Json) (chain : List Json) (find : Json → List Found) :
+    Except String (List Found) := do
+  let found := (← codeNodes out chain).flatMap find
   return found.foldl (init := []) fun acc f => if acc.contains f then acc else acc ++ [f]
+
+/-- What the code of a contract with the given `lineage` reads calldata with (`calldataReadsIn`). -/
+def readCalldataReads (out : Json) (chain : List Json) (sources : Sources := []) :
+    Except String (List Found) :=
+  findInCode out chain (calldataReadsIn · sources)
+
+/-- The nodes in `j` with the given `nodeType`, `j` included, in the order found. -/
+partial def nodesOfType (type : String) (j : Json) : List Json :=
+  match j with
+  | .arr a => a.toList.flatMap (nodesOfType type)
+  | .obj members =>
+    (if (getStr j "nodeType").toOption == some type then [j] else []) ++
+      members.toList.flatMap fun (_, v) => nodesOfType type v
+  | _ => []
+
+/-- The variables that inline assembly in `j` assigns to, if `which` has the `id` of their declaration:
+each as written there, such as `x`, `x.offset` or `x.length`. A block lists the places where it names a
+variable of Solidity (`externalReferences`); any other name is a variable of its own. -/
+def assemblyWritesIn (which : Nat → Bool) (j : Json) (sources : Sources := []) : List Found :=
+  (nodesOfType "InlineAssembly" j).flatMap fun block =>
+    let references := ((getArr block "externalReferences").toOption.getD []).filter fun r =>
+      (r.getObjValAs? Nat "declaration").toOption.any which
+    let places := references.filterMap fun r => (getStr r "src").toOption
+    (nodesOfType "YulAssignment" block).flatMap fun a =>
+      ((getArr a "variableNames").toOption.getD []).filterMap fun x => do
+        guard (places.contains (← (getStr x "src").toOption))
+        return ⟨← (getStr x "name").toOption, sources.at x⟩
+
+/-- The calldata variables that inline assembly sets in the code of a contract with the given
+`lineage`: parameters, return values and local variables. For an array or `bytes` it sets `x.offset` or
+`x.length`, for a struct or an array of fixed size `x` itself. -/
+def readCalldataWrites (out : Json) (chain : List Json) (sources : Sources := []) :
+    Except String (List Found) := do
+  let inCalldata := ((← codeNodes out chain).flatMap (nodesOfType "VariableDeclaration")).filterMap fun v => do
+    guard ((getStr v "storageLocation").toOption == some "calldata")
+    (v.getObjValAs? Nat "id").toOption
+  findInCode out chain (assemblyWritesIn inCalldata.contains · sources)
+
+/-- The expressions in `j` that are pointers to internal functions with a calldata parameter or return value,
+unless `isFunction` has the `id` of the function that the expression names and it is called right there. -/
+partial def calldataPointersIn (isFunction : Nat → Bool) (j : Json) (sources : Sources := []) :
+    List Found :=
+  match j with
+  | .arr a => a.toList.flatMap (calldataPointersIn isFunction · sources)
+  | .obj members =>
+    let type := ((j.getObjVal? "typeDescriptions" >>= (getStr · "typeIdentifier")).toOption).getD ""
+    let isExpression := (getStr j "nodeType").toOption.any fun t =>
+      t != "VariableDeclaration" && t != "FunctionTypeName"
+    let own := if isExpression && type.startsWith "t_function_internal" && (type.splitOn "_calldata").length > 1
+      then
+        let name := (getStr j "name" <|> getStr j "memberName").toOption
+        [(⟨name.getD "a function pointer", sources.at j⟩ : Found)]
+      else []
+    let isCall := (getStr j "nodeType").toOption == some "FunctionCall"
+    own ++ members.toList.flatMap fun (k, v) =>
+      let named := isCall && k == "expression" && (v.getObjValAs? Nat "referencedDeclaration").toOption.any isFunction
+      -- the object of `x.f(...)` may have a pointer in it
+      if named then
+        ((v.getObjVal? "expression").toOption.map (calldataPointersIn isFunction · sources)).getD []
+      else calldataPointersIn isFunction v sources
+  | _ => []
+
+/-- The pointers to internal functions with a calldata parameter or return value, in the code of a
+contract with the given `lineage`. Inline assembly can give a function pointer the function of another
+one, by its name or through memory or storage. A call then takes a number for a pointer into calldata,
+or the arguments of the call for a struct with other members, whose types Solidity does not check. -/
+def readCalldataPointers (out : Json) (chain : List Json) (sources : Sources := []) :
+    Except String (List Found) := do
+  let functions := ((← codeNodes out chain).flatMap (nodesOfType "FunctionDefinition")).filterMap fun f =>
+    (f.getObjValAs? Nat "id").toOption
+  findInCode out chain (calldataPointersIn functions.contains · sources)
+
+/-- The blocks of inline assembly in the code of a contract with the given `lineage`. -/
+def readAssembly (out : Json) (chain : List Json) (sources : Sources := []) :
+    Except String (List Found) :=
+  findInCode out chain fun j =>
+    (nodesOfType "InlineAssembly" j).map fun b => ⟨"inline assembly", sources.at b⟩
 
 /-- The event an `EventDefinition` node defines. -/
 def readEvent (n : Json) : Except String Event := do
@@ -507,6 +596,9 @@ def readContract (out : Json) (source name : String) (sources : Sources := []) :
              constructorParams := readConstructorParams chain sources structs,
              unselected := ← readUnselected chain sources,
              calldataReads := ← readCalldataReads out chain sources,
+             calldataWrites := ← readCalldataWrites out chain sources,
+             calldataPointers := ← readCalldataPointers out chain sources,
+             assembly := ← readAssembly out chain sources,
              events := ← readEvents out chain, reported := ← readReported c }
 
 /-- Every contract of the output that can be deployed: interfaces, libraries and abstract contracts are

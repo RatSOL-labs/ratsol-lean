@@ -97,6 +97,46 @@ def refusedBy {α : Type} (check : Ratsol.Solc.Contract → Except String α) (t
     (msg.data (a.sol:3), calldatasize), and a specification says nothing about calldata with more than a \
     function's arguments"
 
+-- so is one that sets a calldata variable in assembly
+#guard refusedBy (fun c => checkCalldata { c with
+    calldataWrites := [⟨"a.offset", " (a.sol:3)"⟩, ⟨"a.length", " (a.sol:4)"⟩] })
+    (include_str "../Owner/Owner.json") ==
+  some "its source, or a library or free function compiled with it, sets a calldata variable in inline \
+    assembly (a.offset (a.sol:3), a.length (a.sol:4)), and could then read calldata after a function's \
+    arguments, which a specification says nothing about"
+-- and one with a function pointer that takes a calldata struct, if it has assembly
+#guard refusedBy (fun c => checkCalldata { c with calldataPointers := [⟨"g", " (a.sol:3)"⟩] })
+  (include_str "../Owner/Owner.json") == none
+#guard refusedBy (fun c => checkCalldata { c with
+    calldataPointers := [⟨"g", " (a.sol:3)"⟩], assembly := [⟨"inline assembly", " (a.sol:5)"⟩] })
+    (include_str "../Owner/Owner.json") ==
+  some "its source, or a library or free function compiled with it, has inline assembly (a.sol:5) and a \
+    pointer to a function with a calldata parameter or return value (g (a.sol:3)). Inline assembly can \
+    change what such a pointer calls, and the function could then read calldata that is not a valid argument"
+
+/-- Why `checkReads` refuses Owner with this runtime code, with inline assembly in the source or without. -/
+def readsRefused (code : String) (assembly : Bool) : Option String :=
+  match Ratsol.Yul.readObject ("object \"C\" { code { } object \"C_deployed\" { code { " ++ code ++ " } } }") >>=
+      Ratsol.Yul.Cst.Object.deployed with
+  | .error e => some e
+  | .ok runtime => refusedBy (fun c => checkReads
+      { c with assembly := if assembly then [⟨"inline assembly", " (a.sol:5)"⟩] else [] }
+      [("setOwner(address)", 0x13af4035), ("owner()", 0x8da5cb5b)] runtime.code)
+    (include_str "../Owner/Owner.json")
+
+-- the Yul is looked at only if the source has inline assembly, with the arguments of each function
+#guard readsRefused "sstore(0, calldataload(mload(0)))" (assembly := false) == none
+#guard readsRefused "sstore(0, calldataload(mload(0)))" (assembly := true) ==
+  some "the code of owner() reads calldata at a position that is not known, and a specification \
+    says nothing about calldata with more than a function's arguments. Inline assembly can cause this: \
+    inline assembly (a.sol:5)"
+#guard readsRefused "sstore(0, calldataload(4))" (assembly := true) ==
+  some "the code of owner() reads calldata at byte 4, after its arguments, and a specification says \
+    nothing about calldata with more than a function's arguments. Inline assembly can cause this: \
+    inline assembly (a.sol:5)"
+#guard readsRefused "switch shr(224, calldataload(0)) case 0x13af4035 { sstore(0, calldataload(4)) }"
+  (assembly := true) == none
+
 /-! ## The structs a specification names -/
 
 /-- `C.Range` and `Lib.Range` have members of the same types, in another order. -/
