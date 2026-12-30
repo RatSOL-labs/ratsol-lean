@@ -40,11 +40,12 @@ def returnType? (p : Json) (structs : Structs) : Option SolType := do
 /-- What a function with the return parameters `ps` returns. -/
 def returned (ps : List Json) (structs : Structs := fun _ => none) : Except String Returned := do
   let types ← ps.mapM fun p => do getStr (← p.getObjVal? "typeDescriptions") "typeString"
+  let names := ps.map fun p => (getStr p "name").toOption.getD ""
   match ps.mapM (returnType? · structs) with
-  | none => return .other types
+  | none => return .other types (if names.all (· == "") then [] else names)
   | some [] => return .nothing
-  | some [t] => return .one t
-  | some ts => return .several (ts.zip (← ps.mapM (getStr · "name")))
+  | some [t] => return .one t (names.headD "")
+  | some ts => return .several (ts.zip names)
 
 /-- The parameters of the getter of a state variable whose type name is `j`, one for each key of a
     mapping, with the key's name if it has one, and what it returns. -/
@@ -78,7 +79,9 @@ def getter? (n : Json) (structs : Structs := fun _ => none) : Except String (Opt
   unless (← getStr n "nodeType") == "VariableDeclaration" do return none
   unless (← getStr n "visibility") == "public" do return none
   if (← getStr n "mutability") == "constant" then
-    return some { name := ← getStr n "name", params := [], returned := ← returned [n] }
+    -- `n` is the constant, whose name is not one of the value
+    let returned ← returned [n.setObjVal! "name" ""]
+    return some { name := ← getStr n "name", params := [], returned }
   let (params, returned) ← getter (← n.getObjVal? "typeName") structs
   return some { name := ← getStr n "name", params, returned }
 

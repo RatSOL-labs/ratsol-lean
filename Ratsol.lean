@@ -49,6 +49,7 @@ import Ratsol.Solc.CrossCheck
 import Ratsol.Solc.Artifacts
 import Ratsol.Solc.Bytecode
 import Ratsol.Solc.Headers
+import Ratsol.Solc.Names
 import Ratsol.Solc.Constructs
 import Ratsol.Solc.Creation
 import Ratsol.Spec.Sha256
