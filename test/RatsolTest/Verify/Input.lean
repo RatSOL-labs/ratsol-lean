@@ -181,6 +181,49 @@ def argumentsCopy : String := "codecopy(128, 500, sub(codesize(), 500)) "
   fun (params, code) => initcodeRefused (.ok params) [] (code ++ runtimeCopy) ==
     some ("its creation code reads itself for more than the runtime code and the constructor's arguments" ++ unsaid)
 
+/-! ## What a constructor can deploy -/
+
+/-- Why `checkReturn` refuses creation code `code`, for the runtime object `D`, with this inline assembly in
+    what it can run. `inSource` says whether there is assembly anywhere. -/
+def returnRefused (assembly : List Json) (code : String) (inSource := true) : Option String :=
+  match Ratsol.Yul.readObject ("object \"C\" { code { " ++ code ++ " } object \"D\" { code { stop() } } }") with
+  | .error e => some e
+  | .ok creation => match checkReturn assembly inSource creation with
+    | .ok _ => none
+    | .error e => some e
+
+-- as `solc` writes it, with and without the optimizer
+#guard ["{ let s := datasize(\"D\") codecopy(128, dataoffset(\"D\"), s) return(128, s) }",
+  "sstore(0, 1) let p := mload(64) codecopy(p, dataoffset(\"D\"), datasize(\"D\")) \
+    setimmutable(p, \"7\", mload(128)) setimmutable(p, \"9\", mload(160)) return(p, datasize(\"D\")) \
+    function f() { revert(0, 0) }",
+  -- a constructor that always reverts
+  "{ revert(0, 0) }"].all fun code => returnRefused [assembly "sstore"] code == none
+
+/-- What `solc` writes at the end. -/
+def ending : String := " let p := mload(64) codecopy(p, dataoffset(\"D\"), datasize(\"D\")) return(p, datasize(\"D\"))"
+
+-- `return` and `stop` in assembly
+#guard ["return", "stop"].all fun builtin => returnRefused [assembly "add", assembly builtin] ending ==
+  some s!"its constructor, or code that it can run, ends the deployment in inline assembly ({builtin}). The \
+    contract could then have other code than the runtime code `solc` writes, which a result is about"
+-- in the Yul, if the source does not show it
+#guard ["if callvalue() { return(0, 2) }" ++ ending, "if callvalue() { stop() }" ++ ending,
+  "f()" ++ ending ++ " function f() { return(0, 2) }", "return(0, 2)", "stop()",
+  -- another place, size or object, or something between the copy and the `return`
+  "codecopy(128, dataoffset(\"D\"), datasize(\"D\")) return(0, datasize(\"D\"))",
+  "codecopy(128, dataoffset(\"D\"), 2) return(128, datasize(\"D\"))",
+  "codecopy(128, dataoffset(\"D\"), datasize(\"D\")) return(128, 2)",
+  "codecopy(128, dataoffset(\"C\"), datasize(\"C\")) return(128, datasize(\"C\"))",
+  "codecopy(mload(64), dataoffset(\"D\"), datasize(\"D\")) return(mload(64), datasize(\"D\"))",
+  "codecopy(128, dataoffset(\"D\"), datasize(\"D\")) mstore(128, 0) return(128, datasize(\"D\"))",
+  "let s := datasize(\"D\") if callvalue() { s := 2 } codecopy(128, dataoffset(\"D\"), s) return(128, s)"].all
+  fun code => returnRefused [] code ==
+    some "its creation code does not end as `solc` writes it, by returning the runtime code, which a result is \
+      about. Inline assembly can cause this"
+-- without assembly in the source, all of it is `solc`'s
+#guard returnRefused [] "stop()" (inSource := false) == none
+
 /-! ## The structs a specification names -/
 
 /-- `C.Range` and `Lib.Range` have members of the same types, in another order. -/

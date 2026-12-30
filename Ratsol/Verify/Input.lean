@@ -25,7 +25,8 @@ specification text. In order:
    parameters, nor set a calldata variable in inline assembly (`checkCalldata`) (`UNSUPPORTED` otherwise).
 5. Its runtime and creation code must not use what the model has only a default for, such as the
    block's timestamp, other contracts, loops or recursion (`checkCode`), and its Yul must be in the
-   subset the parser reads (`UNSUPPORTED` otherwise). The runtime code of a function must read no
+   subset the parser reads (`UNSUPPORTED` otherwise). Its creation code must return `solc`'s runtime
+   code (`checkReturn`) (`UNSUPPORTED` otherwise). The runtime code of a function must read no
    calldata but its selector and arguments, if the source has inline assembly (`checkReads`)
    (`UNSUPPORTED` otherwise).
 6. The specification must check against the contract's interface (`ERROR` otherwise). If it has an
@@ -272,6 +273,86 @@ def checkReads (c : Contract) (selectors : List (String × Nat)) (runtime : List
         more than a function's arguments. Inline assembly can cause this: \
         {", ".intercalate (c.assembly.map (·.render))}"
 
+/-- The statements of `code` with those of the blocks among them in place, in the order they run. -/
+partial def flatten (code : List Ratsol.Yul.Cst.Stmt) : List Ratsol.Yul.Cst.Stmt :=
+  code.flatMap fun
+    | .block b => flatten b
+    | s => [s]
+
+mutual
+/-- The variables a statement assigns to, those in function definitions included. -/
+partial def assignedIn : Ratsol.Yul.Cst.Stmt → List String
+  | .assign names _ => names
+  | .block b | .funDef _ _ _ b | .ifStmt _ b => assignedInAll b
+  | .switchStmt _ cases dflt => (cases.map (·.2) ++ dflt.toList).flatMap assignedInAll
+  | .forLoop i _ p b => assignedInAll i ++ assignedInAll p ++ assignedInAll b
+  | _ => []
+
+partial def assignedInAll (code : List Ratsol.Yul.Cst.Stmt) : List String := code.flatMap assignedIn
+end
+
+/-- Whether the creation code `code` can end a deployment only by returning the object `deployed`, as `solc`
+    writes it: its only `return`, and no `stop`, in
+
+    ```
+    codecopy(p, dataoffset("D"), size)
+    setimmutable(p, "7", v)  // for each place of an immutable
+    return(p, size)
+    ```
+
+    where `p` is a variable or a number, and `size` is `datasize("D")` or a variable with that value. Nothing
+    between the copy and the `return` can change the code, except for its immutables, which the theorems about
+    the functions take any value for. If the constructor always reverts, the optimizer leaves no `return`, and no
+    deployment succeeds. Other ways to end one, such as `selfdestruct`, are refused by `checkCode`. -/
+def returnsRuntime (deployed : String) (code : List Ratsol.Yul.Cst.Stmt) : Bool :=
+  let calls := stmtsCalls code
+  let statements := (flatten code).filter fun | .funDef .. => false | _ => true
+  let isObject : Ratsol.Yul.Cst.Expr → Bool
+    | .lit (.string d) => d == deployed
+    | _ => false
+  let isSize : Ratsol.Yul.Cst.Expr → Bool
+    | .call "datasize" [d] => isObject d
+    | .var v =>
+      !(assignedInAll code).contains v &&
+        match statements.filter fun | .letDecl names _ => names.contains v | _ => false with
+        | [.letDecl _ (some (.call "datasize" [d]))] => isObject d
+        | _ => false
+    | _ => false
+  let samePlace : Ratsol.Yul.Cst.Expr → Ratsol.Yul.Cst.Expr → Bool
+    | .var p, .var q => p == q
+    | .lit p, .lit q => p == q
+    | _, _ => false
+  let ending := match statements.reverse with
+    | .exprStmt (.call "return" [p, size]) :: before =>
+      let copy := before.dropWhile fun
+        | .exprStmt (.call "setimmutable" [q, _, _]) => samePlace p q
+        | _ => false
+      isSize size && match copy with
+        | .exprStmt (.call "codecopy" [q, .call "dataoffset" [d], copied]) :: _ =>
+          samePlace p q && isObject d && isSize copied
+        | _ => false
+    | _ => false
+  !calls.contains "stop" && (!calls.contains "return" || calls.count "return" == 1 && ending)
+
+/-- Refuses a contract whose constructor could deploy other code than `solc`'s runtime code, which every
+    theorem and counterexample is about. In a constructor, `return` in inline assembly ends the deployment with
+    the bytes it gives as the contract's code, and `stop` with no code. `creationAssembly` is the inline
+    assembly that the creation code can run.
+
+    The Yul is checked too (`returnsRuntime`), in case the source does not show it. `assembly` says whether any
+    code compiled with the contract has inline assembly: without it, all of the creation code is `solc`'s own. -/
+def checkReturn (creationAssembly : List Json) (assembly : Bool) (creation : Ratsol.Yul.Cst.Object)
+    (sources : Sources := []) : Except String Unit := do
+  let ends := creationAssembly.flatMap (builtinCallsIn ["return", "stop"] · sources)
+  unless ends.isEmpty do
+    throw s!"its constructor, or code that it can run, ends the deployment in inline assembly \
+      ({", ".intercalate (ends.map (·.render))}). The contract could then have other code than the runtime \
+      code `solc` writes, which a result is about"
+  if assembly then
+    unless returnsRuntime (← creation.deployed).name creation.code do
+      throw "its creation code does not end as `solc` writes it, by returning the runtime code, which a \
+        result is about. Inline assembly can cause this"
+
 /-- Refuses a contract whose constructor could read what is sent after the creation code and the encoded
     arguments. The theorem about the deployment is about exactly these bytes, but whoever deploys may add
     more, and the deployed code stays the same. `solc`'s own code only decodes the arguments from them, so it
@@ -327,6 +408,10 @@ def prepare (outText : String) (name : String) (spec : String)
     orStop r .unsupported "the contract uses what ratsol verify does not support"
       (checkCode constructs creation.code runtime.code deployment)
   checkCode (deployment := false)
+  let chain ← orStop r .error "solc's output" (lineage c.out c.source name)
+  let creationAssembly := creationAssembly c.out chain c.sources
+  orStop r .unsupported "the contract is outside the supported subset"
+    (checkReturn creationAssembly (!contract.assembly.isEmpty) creation c.sources)
   let _ ← orStop r .unsupported outside (Ratsol.Yul.readRuntime artifacts.irOptimized)
   orStop r .unsupported "the contract is outside the supported subset"
     (checkReads contract iface.selectors runtime.code)
@@ -339,9 +424,8 @@ def prepare (outText : String) (name : String) (spec : String)
     orStop r .error "the specification does not check" (checkStructs iface headers spec)
   if checked.hasInvariant then
     checkCode (deployment := true)
-    let chain ← orStop r .error "solc's output" (lineage c.out c.source name)
     orStop r .unsupported "the contract is outside the supported subset"
-      (checkInitcode contract.constructorParams (creationAssembly c.out chain c.sources) creation.code c.sources)
+      (checkInitcode contract.constructorParams creationAssembly creation.code c.sources)
   return { source := c.source, name, compiler := c.compiler, hashes := r.hashes,
            yul := artifacts.irOptimized, spec, iface,
            functions := checked.functions.map FunSpec.signature,

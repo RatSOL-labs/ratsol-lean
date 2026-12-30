@@ -145,6 +145,12 @@ structure Result where
   /-- `none` if the specification has no invariant, or Lean did not report on the deployment. -/
   deployment : Option DeploymentResult := none
 
+/-- What every result relies on about the deployment, with or without an invariant. -/
+def returnsRuntimeCode : String :=
+  "That the creation code returns the runtime bytecode, with the values of the immutables in it, so that the \
+    deployed code is the code this result is about. ratsol-core refuses a constructor that can return other \
+    code from inline assembly, but there is no theorem about it."
+
 /-- What a `PROVED` result relies on without proof. -/
 def trusted : List String := [
   "The specification, which a person must review and approve; it is identified by its hash.",
@@ -161,16 +167,17 @@ def trusted : List String := [
     the slots of two structs in a mapping do not overlap; this is a hypothesis of the theorem, not an axiom.",
   "Gas is not modelled: the result says nothing about running out of gas.",
   "solc's translation of the verified Yul into bytecode, optimizer included.",
-  "That the Yul and the bytecode come from the same solc run, which ratsol-cli makes."]
+  "That the Yul and the bytecode come from the same solc run, which ratsol-cli makes.",
+  returnsRuntimeCode]
 
 /-- What a `PROVED` result relies on besides `trusted` if the specification has an invariant. -/
 def trustedDeployment : List String := [
   "ratsol-core also reads the creation and runtime bytecode and the types of the constructor's \
     parameters from solc's output, for the theorem about the deployment.",
   "The theorem about the deployment has the same hypothesis on keccak256, for the slots of every \
-    address's entry, and the axioms it depends on are listed under deployment.theorem.axioms.",
-  "That the creation code returns the runtime bytecode, with the values of the immutables in it: the \
-    theorem about the deployment is about the storage it leaves and the values it sets."]
+    address's entry, and the axioms it depends on are listed under deployment.theorem.axioms. It is about \
+    the storage the creation code leaves and the values of the immutables it sets, not about the code it \
+    returns."]
 
 /-- What a `DISPROVED` result relies on without proof. -/
 def trustedDisproved : List String := [
@@ -192,7 +199,8 @@ def trustedDisproved : List String := [
     value of a sum over a mapping, as the replay computes it, relies on it too).",
   "Gas is not modelled: the call may need more gas than a transaction can give.",
   "solc's translation of the verified Yul into bytecode, optimizer included.",
-  "That the Yul and the bytecode come from the same solc run, which ratsol-cli makes."]
+  "That the Yul and the bytecode come from the same solc run, which ratsol-cli makes.",
+  returnsRuntimeCode]
 
 /-- `null` or the value. -/
 def optJson {α : Type} (f : α → Json) : Option α → Json
