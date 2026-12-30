@@ -167,6 +167,24 @@ state variables and immutables of the base contracts as its own, and specifies e
 the version that overrides the others. If two state variables or immutables of the contract and its bases have the same name, which Solidity
 allows if one is `private`, a specification cannot use the name.
 
+The contract itself cannot name a `private` variable of a base contract, so there the name can mean something
+else. A specification that reads such a variable is an error, which names both declarations, if the name is also:
+
+- a constant of the contract, of a base contract, or of the file that one of them is in, imported ones included, also under another name;
+- for a member `x.y` of a struct, a library, contract, enum or imported file `x`, or another variable `x`.
+
+For example, with `uint256 private cap` in a base contract and `uint256 constant cap = 1000` in the contract, `n > cap`
+would be about the variable. Rename one of them, or write `n > 1000`. A function with the
+name, such as a getter `cap()`, is no error: `cap` is then the variable. Neither is a variable that
+the contract can name itself, whatever a base contract or its file calls so.
+
+### Names of parameters and return values
+
+A specification may give parameters and return values other names than the contract does, but not the name that
+another one of the function has there: for `move(address from, address to)`, `function move(address to, address from)`
+is an error, since its clauses would be about the wrong one. So is `function deposit(uint256 shares)` for
+`deposit(uint256 assets) returns (uint256 shares)`.
+
 ## Invariants and ghost variables
 
 `invariant e;`, next to the functions, states a property of the
@@ -256,7 +274,7 @@ byte is still zero or still non-zero. A statement covers calls with the selector
 function, or the calls that run `receive` or `fallback` if the contract has them. In a contract without a
 `fallback`, calls with an unknown selector or short calldata are left to separate theorems (in Owner's
 `Dispatcher.lean` and the `Calldata.lean` of Vault, Tally, Token and Range). `ratsol-core` refuses a
-contract whose source reads calldata besides its parameters. The types in `returns (...)` are not
+contract that reads, or could read, calldata besides its parameters. The types in `returns (...)` are not
 compared with the contract's: a wrong one changes what the statements say about the return data, so they
 become unprovable or weaker than intended. Only the name of a struct is: `ratsol-core` refuses a
 specification that names another struct than the contract for a parameter or a return value.
