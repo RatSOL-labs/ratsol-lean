@@ -6,7 +6,7 @@ No specification that a contract breaks is `PROVED`, and no correct contract is 
 
 - **Correct** and **Wrong** are the results today, with the solver cvc5 at hand.
 - **Should be** is the result a user should get for a construct in its present state of support: `PROVED / DISPROVED` for the two specifications if a specification can describe what the contract does, and `UNSUPPORTED` with the construct's name if it is not supported. `UNKNOWN` is never wrong, but it does not tell the user what stands in the way.
-- For a contract that is refused, the specification makes no difference: it is refused before its specification is read. Only a loop or recursion in the constructor depends on it: it matters if there is an invariant. A specification cannot name a parameter of a type such as `string`, so those contracts have the closest one that can be written. Nor can it say that a call reverts because of another account, as in `EtherTransfer`, `InterfaceCall` and `TryCatch`.
+- For a contract that is refused, the specification makes no difference: it is refused before its specification is read. Only a loop, recursion or inline assembly in the constructor depends on it: it matters if there is an invariant. A specification cannot name a parameter of a type such as `string`, so those contracts have the closest one that can be written. Nor can it say that a call reverts because of another account, as in `EtherTransfer`, `InterfaceCall` and `TryCatch`.
 - The storage before a call is one that calls of the contract can leave: `push` reverts on an array longer than any call can make it.
 
 `<Contract>.spec` is the correct specification. A line `<clause> // wrong: <other clause>` gives the wrong one, which has the other clause instead. To compare the tables with the results, build the core and run
@@ -133,6 +133,13 @@ The table leaves out what the examples of [`ratsol-examples`](https://github.com
 | function pointer set by assembly, called with a number for a calldata struct | `FunctionPointerToCalldata` | UNSUPPORTED | UNSUPPORTED | as now |  |
 | the same, called with another calldata struct | `FunctionPointerToOtherStruct` | UNSUPPORTED | UNSUPPORTED | as now | `run` reads all 256 bits of a `uint128`. It reverts for every valid argument, and not for one with higher bits set |
 | calldata structs next to assembly that does not set them | `CalldataStructWithAssembly` | PROVED | DISPROVED | as now |  |
+| `codesize` and `codecopy` in a constructor | `CodeCopyInConstructor` | UNSUPPORTED | UNSUPPORTED | as now | Whoever deploys the contract can send more bytes than a specification can mention, and leave any `fee`. The same holds for the next four |
+| `codesize` alone in a constructor | `CodeSizeInConstructor` | UNSUPPORTED | UNSUPPORTED | as now |  |
+| `codesize` in a function that gives a base constructor its argument | `CodeSizeForBaseConstructor` | UNSUPPORTED | UNSUPPORTED | as now |  |
+| `mload` in a constructor with parameters | `MemoryInConstructor` | UNSUPPORTED | UNSUPPORTED | as now |  |
+| memory array set by assembly in a modifier of such a constructor | `MemoryPointerInConstructor` | UNSUPPORTED | UNSUPPORTED | as now |  |
+| `sstore` in a constructor without parameters | `AssemblyInConstructor` | PROVED | DISPROVED | as now |  |
+| assembly in a function, next to a constructor with parameters | `AssemblyNextToConstructor` | PROVED | DISPROVED | as now |  |
 
 ### Contracts and libraries
 
@@ -212,6 +219,11 @@ The reason of an `UNSUPPORTED` result names the construct, with its file and lin
 | `CalldataPointerInFreeFunction` | `` sets a calldata variable in inline assembly (b.offset (CalldataPointerFree.sol:6), b.length (CalldataPointerFree.sol:7)) `` |
 | `FunctionPointerToCalldata` | `` has inline assembly (CalldataPointer.sol:95) and a pointer to a function with a calldata parameter or return value (_store (CalldataPointer.sol:93)) `` |
 | `FunctionPointerToOtherStruct` | `` has inline assembly (CalldataPointer.sol:114) and a pointer to a function with a calldata parameter or return value (_store (CalldataPointer.sol:112), f (CalldataPointer.sol:117)) `` |
+| `CodeCopyInConstructor` | `` reads the creation code in inline assembly (codesize (Deployment.sol:12), codecopy (Deployment.sol:13), codesize (Deployment.sol:13)) `` |
+| `CodeSizeInConstructor` | `` reads the creation code in inline assembly (codesize (Deployment.sol:30)) `` |
+| `CodeSizeForBaseConstructor` | `` reads the creation code in inline assembly (codesize (Deployment.sol:42)) `` |
+| `MemoryInConstructor` | `` has parameters and can run inline assembly (Deployment.sol:65) `` |
+| `MemoryPointerInConstructor` | `` has parameters and can run inline assembly (Deployment.sol:84) `` |
 | `FallbackWithData` | `` it has a `fallback` function (Contracts.sol:114) that takes the calldata as a parameter `` |
 | `LoopInConstructor` | `` a `for` loop (Contracts.sol:80) `` |
 | `StorageBaseSlot` | `` `StorageBaseSlot` sets its storage base slot (`layout at`), which is outside the supported subset (Contracts.sol:84) `` |

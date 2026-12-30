@@ -50,6 +50,7 @@ import Ratsol.Solc.Artifacts
 import Ratsol.Solc.Bytecode
 import Ratsol.Solc.Headers
 import Ratsol.Solc.Constructs
+import Ratsol.Solc.Creation
 import Ratsol.Spec.Sha256
 import Ratsol.Spec.Syntax
 import Ratsol.Spec.Lexer
