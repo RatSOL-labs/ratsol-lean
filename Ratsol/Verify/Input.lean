@@ -1,6 +1,7 @@
 import Ratsol.Solc.Creation
 import Ratsol.Solc.CrossCheck
 import Ratsol.Solc.Headers
+import Ratsol.Solc.Names
 import Ratsol.Spec.Statement
 import Ratsol.Yul.Lower
 import Ratsol.Verify.Result
@@ -32,7 +33,9 @@ specification text. In order:
 6. The specification must check against the contract's interface (`ERROR` otherwise). If it has an
    invariant, the creation code must not have loops or recursion either, nor inline assembly that can
    read bytes sent after the constructor's arguments (`checkInitcode`) (`UNSUPPORTED` otherwise).
-   The structs it names for parameters and return values must be the contract's (`checkStructs`).
+   The structs it names for parameters and return values must be the contract's (`checkStructs`), and so
+   must the order of their names (`checkOrder`). A variable it reads must not have a name that means
+   something else in the contract (`checkNames`).
    If the code or the specification reads `address(this)`, the interface says so, which makes the
    theorems about any address of the contract (`checkSpec`).
 
@@ -225,6 +228,57 @@ def checkStructs (iface : Interface) (headers : List Header) (spec : String) : E
         if let (some w, some d) := (structOf w, structOf d) then
           if w != d then
             throw ((⟨f.pos, s!"{what} of {f.name} is the struct {d}, not {w}"⟩ : Ratsol.Yul.Lexer.Error).render spec)
+
+/-- The names that an expression reads: variables, or paths to their members. -/
+def namesIn : Syntax.Expr → List String
+  | .name x | .sum x => [x]
+  | .index a b | .bin _ a b => namesIn a ++ namesIn b
+  | .member e _ | .old e | .not e | .all _ _ e => namesIn e
+  | .cond c a b => namesIn c ++ namesIn a ++ namesIn b
+  | .num _ | .bool _ | .sender | .value | .self | .result | .max _ | .min _ => []
+
+/-- Refuses a specification `spec` that reads one of the variables `hidden`, whose name means something else
+    in the contract (`Ratsol.Solc.hiddenVariables`), such as a constant. `n > cap` would then be about a
+    `private` variable of a base contract, and not about the `cap` of the contract. `spec` checks against an
+    interface with the structs `structs`, so no parameter or variable of its own has the name of a
+    state variable. -/
+def checkNames (structs : List Ratsol.Layout.StructDecl) (hidden : List HiddenVariable) (spec : String) :
+    Except String Unit := do
+  let file ← Parser.parse spec
+  for c in file.functions.flatMap (·.clauses) ++ file.invariants do
+    let args := match c.kind with
+      | .emits _ args => args
+      | _ => []
+    for x in (c.expr :: args).flatMap namesIn do
+      let meant := hidden.find? fun h =>
+        (Ratsol.Layout.expand structs [h.decl]).any (·.name == x) && (!h.qualifier || x != h.decl.name)
+      if let some h := meant then
+        throw ((⟨c.pos, s!"'{x}' would be read from the private variable `{h.decl.name}` of \
+          {h.owner.render}, but in {h.reader} `{h.decl.name}` is {h.other.render}. Rename one of them in the \
+          contract or, to mean a constant, write its value"⟩ : Ratsol.Yul.Lexer.Error).render spec)
+
+/-- Refuses a specification `spec` that gives a parameter or a return value the name that another one has
+    in the contract: for `move(address from, address to)`, `function move(address to, address from)` has
+    the same signature, and its clauses would be about the wrong one. Other names are allowed.
+    `headers` are the contract's functions, and `spec` checks against `iface`. -/
+def checkOrder (iface : Interface) (headers : List Header) (spec : String) : Except String Unit := do
+  let tuples := Ratsol.Layout.structTuples iface.structs
+  let signature (f : String) (ts : List Ratsol.Abi.SolType) := Ratsol.Abi.signature f ts tuples
+  for f in (← Parser.parse spec).functions do
+    if f.unselected.isSome then continue
+    let params ← (Resolve.withStructs iface.structs f.pos f.params).mapError (·.render spec)
+    let sig := signature f.name (params.map (·.type))
+    let some h := headers.find? fun h => signature h.name (h.params.map (·.1)) == sig | continue
+    let returned := match h.returned with
+      | .several ts => ts.map (·.2)
+      | _ => []
+    for (what, written, declared) in
+        [("parameter", f.params, h.params.map (·.2)), ("return value", f.returns, returned)] do
+      for (p, i) in written.zipIdx do
+        if let some j := declared.findIdx? (· == p.name) then
+          if p.name != "" && i != j && declared[i]? != some p.name then
+            throw ((⟨f.pos, s!"'{p.name}' is {what} {i + 1} of {f.name} here, but {what} {j + 1} in the \
+              contract"⟩ : Ratsol.Yul.Lexer.Error).render spec)
 
 /-- Refuses runtime code that reads an immutable of a contract that declares none: the theorem would
     be about the value 0. `solc` does not write such code. -/
@@ -419,9 +473,12 @@ def prepare (outText : String) (name : String) (spec : String)
   let readsAddress := (stmtsCalls creation.code ++ stmtsCalls runtime.code).contains "address"
   let (iface, checked) ← orStop r .error "the specification does not check"
     (checkSpec iface readsAddress spec)
-  unless iface.structs.isEmpty do
-    let headers ← orStop r .error "solc's output" (readHeaders c.out c.source name)
-    orStop r .error "the specification does not check" (checkStructs iface headers spec)
+  let headers ← orStop r .error "solc's output" (readHeaders c.out c.source name)
+  let hidden ← orStop r .error "solc's output" (hiddenVariables c.out chain c.sources)
+  orStop r .error "the specification does not check" do
+    checkStructs iface headers spec
+    checkOrder iface headers spec
+    checkNames iface.structs hidden spec
   if checked.hasInvariant then
     checkCode (deployment := true)
     orStop r .unsupported "the contract is outside the supported subset"

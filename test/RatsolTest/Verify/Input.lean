@@ -248,4 +248,75 @@ def structsRefused (param returned : String) : Option String :=
 #guard structsRefused "C.Range" "Lib.Range" ==
   some "line 2, column 1: a return value of g is the struct C.Range, not Lib.Range"
 
+/-! ## Names that mean something else in the contract -/
+
+/-- `Base` has a `private` variable `cap`, a `private` struct `limits` and a `private` immutable `keeper`. -/
+def withHidden : Interface :=
+  { contract := "C", unselected := [], structs := [⟨"Limits", [⟨"max", .uint 256⟩]⟩]
+    vars := [⟨"cap", .uint 256⟩, ⟨"limits", .struct "Limits"⟩, ⟨"minted", .uint 256⟩,
+      ⟨"balances", .mapping .address (.uint 256)⟩]
+    immutables := [⟨"keeper", .address, 7⟩]
+    selectors := [("mint(uint256)", 1)] }
+
+/-- In `C`, `cap` and `keeper` are constants and `limits` is a library. -/
+def hidden : List Ratsol.Solc.HiddenVariable :=
+  let owner := ⟨"Base", " (a.sol:3)"⟩
+  [⟨⟨"cap", .uint 256⟩, owner, "C", ⟨"the constant `cap`", " (a.sol:6)"⟩, false⟩,
+    ⟨⟨"keeper", .address⟩, owner, "C", ⟨"the constant `keeper`", " (a.sol:7)"⟩, false⟩,
+    ⟨⟨"limits", .struct "Limits"⟩, owner, "C", ⟨"the library `limits`", " (b.sol:1)"⟩, true⟩]
+
+/-- Why the specification of `mint` with these clauses is refused, after `before`. -/
+def namesRefused (clauses : String) (before := "") (hidden := hidden) : Option String :=
+  let spec := s!"spec C \{ {before}\nfunction mint(uint256 n) \{ {clauses} } }"
+  match checkText withHidden spec, checkNames withHidden.structs hidden spec with
+  | .error e, _ => some s!"does not check: {e}"
+  | _, .error e => some e
+  | _, _ => none
+
+#guard namesRefused "reverts_if n > cap;" ==
+  some "line 2, column 28: 'cap' would be read from the private variable `cap` of Base (a.sol:3), but in C \
+    `cap` is the constant `cap` (a.sol:6). Rename one of them in the contract or, to mean a constant, write \
+    its value"
+#guard namesRefused "reverts_if n > limits.max;" ==
+  some "line 2, column 28: 'limits.max' would be read from the private variable `limits` of Base (a.sol:3), \
+    but in C `limits` is the library `limits` (b.sol:1). Rename one of them in the contract or, to mean a \
+    constant, write its value"
+-- wherever a clause can read a name
+#guard ["requires cap == 1;", "ensures old(cap) == n;", "ensures minted == (n > 1 ? cap : n);",
+    "ensures balances[keeper] == 0;", "ensures !(msg.sender == keeper);",
+    "ensures forall (address a) a == keeper ==> balances[a] == 0;", "ensures minted == -(0 - cap);"].all
+  fun clause => (namesRefused clause).any (·.startsWith "line 2, column 28: '")
+#guard (namesRefused "" "invariant minted <= cap;").any (·.startsWith "line 1, column 10: 'cap'")
+#guard (namesRefused "update g = cap;" "ghost uint256 g = 0; invariant g == 0;").any
+  (·.startsWith "line 2, column 28: 'cap'")
+-- the other names, and all of them if they mean nothing else
+#guard namesRefused "reverts_if n > minted; ensures minted == n;" == none
+#guard namesRefused "reverts_if n > cap; reverts_if n > limits.max;" (hidden := []) == none
+
+/-- Why the specification of `move`, or of the other functions, is refused for its names. In the contract,
+    they are `move(uint256 from, uint256 to) returns (uint256 left, uint256 moved)`, `move(uint256, bool from)`
+    and `both(Limits a, Limits b)`. -/
+def orderRefused (f : String) : Option String :=
+  let headers := [⟨"move", [(.uint 256, "from"), (.uint 256, "to")], .several [(.uint 256, "left"), (.uint 256, "moved")]⟩,
+    ⟨"move", [(.uint 256, ""), (.bool, "from")], .nothing⟩,
+    ⟨"both", [(.struct "Limits", "a"), (.struct "Limits", "b")], .nothing⟩]
+  match checkOrder withHidden headers s!"spec C \{ function {f} \{ } }" with
+  | .error e => some e
+  | .ok _ => none
+
+#guard orderRefused "move(uint256 to, uint256 from) returns (uint256 left, uint256 moved)" ==
+  some "line 1, column 10: 'to' is parameter 1 of move here, but parameter 2 in the contract"
+#guard orderRefused "move(uint256 from, uint256 to) returns (uint256 moved, uint256 left)" ==
+  some "line 1, column 10: 'moved' is return value 1 of move here, but return value 2 in the contract"
+#guard orderRefused "both(Limits b, Limits a)" ==
+  some "line 1, column 10: 'b' is parameter 1 of both here, but parameter 2 in the contract"
+-- one of the names is enough
+#guard orderRefused "move(uint256 to, uint256 x) returns (uint256 left, uint256 moved)" ==
+  some "line 1, column 10: 'to' is parameter 1 of move here, but parameter 2 in the contract"
+-- the contract's names, others, and those of an overload
+#guard ["move(uint256 from, uint256 to) returns (uint256 left, uint256 moved)",
+    "move(uint256 a, uint256 b) returns (uint256 c, uint256 d)",
+    "move(uint256 a, uint256 to) returns (uint256 left, uint256 d)",
+    "move(uint256 to, bool from)", "both(Limits a, Limits b)"].all fun f => orderRefused f == none
+
 end RatsolTest.Verify.Input
