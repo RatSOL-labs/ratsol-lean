@@ -38,14 +38,14 @@ def calls : List (String × String) := [
   ("staticcall", "staticcall(0, 1, 0, 0, 0, 0)"),
   ("delegatecall", "delegatecall(0, 1, 0, 0, 0, 0)"),
   ("create", "create(0, 0, 0)"), ("create2", "create2(0, 0, 0, 0)"),
-  ("selfdestruct", "selfdestruct(1)")]
+  ("selfdestruct", "selfdestruct(1)"), ("returndatacopy", "returndatacopy(0, 0, 1)")]
 
 -- every refused builtin has a call above
 #guard calls.map (·.1) == unmodelledBuiltins.map (·.1)
 
-/-- `call` as a statement: `extcodecopy` and `selfdestruct` have no value. -/
+/-- `call` as a statement: `extcodecopy`, `selfdestruct` and `returndatacopy` have no value. -/
 def statement (f call : String) : String :=
-  if f == "extcodecopy" || f == "selfdestruct" then call else s!"pop({call})"
+  if ["extcodecopy", "selfdestruct", "returndatacopy"].contains f then call else s!"pop({call})"
 
 -- each is refused on its own, in the runtime code and in the creation code, and named
 #guard calls.all fun (f, call) =>
@@ -112,11 +112,17 @@ def recursive : Construct := ⟨⟨"the recursive function `f`", " (a.sol:9)"⟩
 /-! ## Naming what the source has -/
 
 def timestamp : Construct := ⟨⟨"`block.timestamp`", " (a.sol:3)"⟩, ["timestamp"], true, true⟩
-def hash : Construct := ⟨⟨"`sha256`", " (a.sol:5)"⟩, ["staticcall", "gas"], true, true⟩
+def hash : Construct := ⟨⟨"`sha256`", " (a.sol:5)"⟩, ["staticcall", "gas", "returndatacopy"], true, true⟩
 
 -- a construct is named instead of its Yul, whichever part has it, and one without any there is not
 #guard refused "sstore(0, timestamp())" "pop(staticcall(gas(), 2, 0, 0, 0, 32))"
     [timestamp, hash, loop] == some "`block.timestamp` (a.sol:3), `sha256` (a.sol:5)"
+-- the return data `solc` copies after a call belongs to the call; in assembly, it has a name of its own
+#guard refused "" "if iszero(staticcall(gas(), 2, 0, 0, 0, 32)) { returndatacopy(0, 0, returndatasize()) }"
+    [hash] == some "`sha256` (a.sol:5)"
+#guard refused "" "returndatacopy(0, 0, 1)"
+    [⟨⟨"`returndatacopy` in assembly", " (a.sol:6)"⟩, ["returndatacopy"], true, true⟩] ==
+  some "`returndatacopy` in assembly (a.sol:6)"
 -- for each part on its own: the constructor's construct does not account for the runtime code's Yul
 #guard refused "" "sstore(0, timestamp())" [{ timestamp with runtime := false }] ==
   some "the runtime code uses timestamp (block.timestamp)"

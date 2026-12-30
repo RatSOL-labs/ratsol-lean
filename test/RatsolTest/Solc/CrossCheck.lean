@@ -20,7 +20,7 @@ def withStorage (storage : List StorageEntry) (vars := vars) (structs : List Str
     (reported : List (String × Nat × List StorageEntry) := []) : Contract :=
   { source := "C.sol", name := "C", decls := { vars, functions := [], structs },
     constructorParams := .ok [], unselected := [], events := [],
-    calldataReads := [],
+    calldataReads := [], calldataWrites := [], calldataPointers := [], assembly := [],
     reported := { storage, methods := [], structs := reported } }
 
 def solcStorage : List StorageEntry :=

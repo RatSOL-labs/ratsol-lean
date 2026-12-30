@@ -393,6 +393,83 @@ def calldataReads (a : List Json) (b : List Json := []) : Option (List String) :
 -- Those the contract inherits from do.
 #guard calldataReads [contract 1 "C" [] [2]] [contract 2 "D" [body [msgData]]] == some ["msg.data"]
 
+/-! ## Calldata pointers -/
+
+/-- The declaration of a local variable. -/
+def localVar (id : Nat) (location : String) : Json :=
+  json% {nodeType: "VariableDeclaration", id: $id, name: "x", storageLocation: $location}
+
+/-- `assembly { <names> := f() }`, where each name is at a place of its own, and those with a declaration are
+variables of Solidity. -/
+def assigns (names : List (String × Option Nat)) : Json :=
+  let place (i : Nat) := s!"{i}:1:0"
+  let variables := Json.arr (names.zipIdx.map fun ((n, _), i) =>
+    let src := place i
+    json% {nodeType: "YulIdentifier", name: $n, src: $src}).toArray
+  let references := Json.arr (names.zipIdx.filterMap fun ((_, d), i) => d.map fun d =>
+    let src := place i
+    json% {declaration: $d, isOffset: false, isSlot: false, src: $src, valueSize: 1}).toArray
+  json% {nodeType: "InlineAssembly", externalReferences: $references, AST: {nodeType: "YulBlock",
+    statements: [{nodeType: "YulAssignment", variableNames: $variables,
+      value: {nodeType: "YulFunctionCall", arguments: [],
+        functionName: {nodeType: "YulIdentifier", name: "f"}}}]}}
+
+/-- What `read` finds in contract `C` of `a.sol`, for the top-level nodes of `a.sol` and `b.sol`. -/
+def finds (read : Json → List Json → Except String (List Found)) (a : List Json) (b : List Json := []) :
+    Option (List String) :=
+  (ofC (read (output a b)) a b).toOption.map (·.map (·.name))
+
+def writes (a : List Json) (b : List Json := []) := finds readCalldataWrites a b
+
+#guard writes [contract 1 "C" [body [localVar 5 "calldata", assigns [("x.offset", some 5)],
+  assigns [("x.length", some 5)], assigns [("x", some 5)]]]] == some ["x.offset", "x.length", "x"]
+-- One of several, next to a variable of the assembly's own.
+#guard writes [contract 1 "C" [body [localVar 5 "calldata", assigns [("z", none), ("x", some 5)]]]]
+  == some ["x"]
+-- Other variables may be set.
+#guard writes [contract 1 "C" [body [localVar 5 "default", localVar 6 "memory", localVar 7 "storage",
+  assigns [("a", some 5), ("b", some 6), ("c.slot", some 7), ("d", none)]]]] == some []
+-- In a base contract, a modifier, a library and a free function; not in another contract.
+#guard writes [contract 1 "C" [] [2]]
+  [contract 2 "D" [body [localVar 5 "calldata", assigns [("x", some 5)]]]] == some ["x"]
+#guard writes [contract 1 "C" [(body [localVar 5 "calldata", assigns [("x", some 5)]]).setObjVal! "nodeType"
+  "ModifierDefinition"]] == some ["x"]
+#guard writes [contract 1 "C" []] [contract 2 "L" [body [localVar 5 "calldata", assigns [("x", some 5)]]]
+  (kind := "library")] == some ["x"]
+#guard writes [contract 1 "C" []] [body [localVar 5 "calldata", assigns [("x", some 5)]]] == some ["x"]
+#guard writes [contract 1 "C" []] [contract 2 "D" [body [localVar 5 "calldata", assigns [("x", some 5)]]]]
+  == some []
+
+/-- The name of the function or variable with the declaration `id`, of a function type. -/
+def reference (name : String) (id : Nat) (type := "t_function_internal_pure$_t_struct$_S_$3_calldata_ptr_$returns$__$") :
+    Json :=
+  json% {nodeType: "Identifier", name: $name, referencedDeclaration: $id,
+    typeDescriptions: {typeIdentifier: $type}}
+
+def callOf (f : Json) (args : List Json := []) : Json :=
+  let args := Json.arr args.toArray
+  json% {nodeType: "FunctionCall", expression: $f, arguments: $args,
+    typeDescriptions: {typeIdentifier: "t_uint256"}}
+
+/-- What is found next to the function `g`, whose declaration is 9. -/
+def pointers (statements : List Json) : Option (List String) :=
+  finds readCalldataPointers [contract 1 "C" [(body []).setObjVal! "id" (9 : Nat), body statements]]
+
+-- A function that is called by its name is no pointer.
+#guard pointers [callOf (reference "g" 9)] == some []
+#guard pointers [callOf (reference "g" 9) [callOf (reference "g" 9)]] == some []
+-- A function used as a value is, as an argument too, and so is a variable that is called.
+#guard pointers [reference "g" 9] == some ["g"]
+#guard pointers [callOf (reference "g" 9) [reference "g" 9]] == some ["g"]
+#guard pointers [callOf (reference "f" 5)] == some ["f"]
+#guard pointers [callOf (json% {nodeType: "IndexAccess", typeDescriptions:
+  {typeIdentifier: "t_function_internal_pure$__$returns$_t_bytes_calldata_ptr_$"}})] == some ["a function pointer"]
+-- Pointers to functions without calldata are not looked for.
+#guard pointers [reference "f" 5 "t_function_internal_pure$_t_uint256_$returns$_t_uint256_$"] == some []
+
+#guard finds readAssembly [contract 1 "C" [body [assembly "caller"]], contract 2 "D" [body [assembly "caller"]]]
+  == some ["inline assembly"]
+
 /-! ## Events -/
 
 def event (id : Nat) (name topic : String) (params : List (Json × Bool)) (anonymous := false) :

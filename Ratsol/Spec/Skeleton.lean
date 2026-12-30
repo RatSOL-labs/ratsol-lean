@@ -26,11 +26,13 @@ open Ratsol.Abi
 /-- What a function returns. -/
 inductive Returned where
   | nothing
-  | one (type : SolType)
+  /-- One value, with its name, empty if it has none. A specification calls it `result`. -/
+  | one (type : SolType) (name : String := "")
   /-- Two values or more, each with its type and its name, empty if it has none. -/
   | several (values : List (SolType × String))
-  /-- Values a specification cannot describe, with the names Solidity gives their types. -/
-  | other (types : List String)
+  /-- Values a specification cannot describe, with the names Solidity gives their types, and their own
+      names, unless none has one. -/
+  | other (types : List String) (names : List String := [])
   deriving DecidableEq, Repr
 
 /-- A function as Solidity declares it. -/
@@ -75,10 +77,10 @@ def block (vars : List String) (h : Header) : String :=
   let params := declare h.params names
   let (returns, note) := match h.returned with
     | .nothing => ("", "")
-    | .one t => (s!" returns ({typeText t})", "")
+    | .one t _ => (s!" returns ({typeText t})", "")
     | .several rs =>
       (s!" returns ({declare rs (namesFor "ret" (vars ++ names) (rs.map Prod.snd))})", "")
-    | .other types => ("", s!"    // Returns ({", ".intercalate types}), which a specification \
+    | .other types _ => ("", s!"    // Returns ({", ".intercalate types}), which a specification \
         cannot describe yet.\n")
   s!"  function {h.name}({params}){returns} \{\n{note}    // TODO: reverts_if ...;\n    \
     // TODO: ensures ...;\n  }\n"

@@ -111,6 +111,9 @@ def disproved : Result :=
 #guard (Result.toJson disproved).getObjValD "trusted" ==
   Json.arr (trustedDisproved.map Json.str).toArray
 
+-- every result says that the constructor is trusted to deploy the code the result is about
+#guard [proved, deployed, disproved].all fun r => r.trusted.contains returnsRuntimeCode
+
 -- values by type, and revert data
 #guard valueText .bool 1 == "true" && valueText .bool 0 == "false"
 #guard valueText (.uint 8) 255 == "255"
