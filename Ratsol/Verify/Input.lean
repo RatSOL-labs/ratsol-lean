@@ -4,6 +4,7 @@ import Ratsol.Spec.Statement
 import Ratsol.Yul.Lower
 import Ratsol.Verify.Result
 import Ratsol.Verify.Environment
+import Ratsol.Verify.Calldata
 
 /-!
 # From `solc`'s output and a specification to what Lean is asked to prove
@@ -20,10 +21,11 @@ specification text. In order:
 4. Its declarations must be in the supported subset (`UNSUPPORTED` otherwise), and Lean's storage
    layout and selectors must agree with `solc`'s (`ERROR` otherwise). A `fallback` must not take the
    calldata as a parameter (`unselected`), and its source must not read calldata besides its
-   parameters (`checkCalldata`) (`UNSUPPORTED` otherwise).
+   parameters, nor set a calldata variable in inline assembly (`checkCalldata`) (`UNSUPPORTED` otherwise).
 5. Its runtime and creation code must not use what the model has only a default for, such as the
    block's timestamp, other contracts, loops or recursion (`checkCode`), and its Yul must be in the
-   subset the parser reads (`UNSUPPORTED` otherwise).
+   subset the parser reads (`UNSUPPORTED` otherwise). The runtime code of a function must read no
+   calldata but its selector and arguments (`checkReads`) (`UNSUPPORTED` otherwise).
 6. The specification must check against the contract's interface (`ERROR` otherwise). If it has an
    invariant, the creation code must not have loops or recursion either (`UNSUPPORTED` otherwise).
    The structs it names for parameters and return values must be the contract's (`checkStructs`).
@@ -228,15 +230,38 @@ def checkImmutables (iface : Interface) (runtime : List Ratsol.Yul.Cst.Stmt) : E
   else .ok ()
 
 /-- Refuses a contract whose source reads calldata besides its parameters, with `msg.data` or in inline
-    assembly. The theorem is about calldata that is exactly a selector and its encoded arguments, but
+    assembly, or sets a calldata variable in inline assembly, which Solidity code then reads through, or
+    can do so with a function pointer (`Ratsol.Solc.readCalldataPointers`). The theorem is about calldata that is exactly a selector and its encoded arguments, but
     a caller may add bytes after them. The code `solc` writes for the parameters does not look at
     those, and reverts if the arguments are too short or not values of their types; code that reads
-    calldata itself may do anything with them. -/
-def checkCalldata (c : Contract) : Except String Unit :=
+    calldata itself may do anything with them. `checkReads` looks at the Yul for the same. This check comes
+    first because it can name the place in the source. -/
+def checkCalldata (c : Contract) : Except String Unit := do
   unless c.calldataReads.isEmpty do
     throw s!"its source, or a library or free function compiled with it, reads calldata directly \
       ({", ".intercalate (c.calldataReads.map (·.render))}), and a specification says nothing about calldata with \
       more than a function's arguments"
+  unless c.calldataWrites.isEmpty do
+    throw s!"its source, or a library or free function compiled with it, sets a calldata variable in inline \
+      assembly ({", ".intercalate (c.calldataWrites.map (·.render))}), and could then read calldata after a \
+      function's arguments, which a specification says nothing about"
+  unless c.calldataPointers.isEmpty || c.assembly.isEmpty do
+    throw s!"its source, or a library or free function compiled with it, has \
+      {", ".intercalate (c.assembly.map (·.render))} and a pointer to a function with a calldata \
+      parameter or return value ({", ".intercalate (c.calldataPointers.map (·.render))}). Inline assembly can \
+      change what such a pointer calls, and the function could then read calldata that is not a valid argument"
+
+/-- Refuses a contract if the runtime code of one of its functions reads other calldata than the function's
+    selector and arguments (`Ratsol.Verify.Calldata.outsideArguments`), wherever its pointer comes from.
+    `receive` and `fallback` need no check: their theorems are about every calldata that runs them. -/
+def checkReads (c : Contract) (runtime : List Ratsol.Yul.Cst.Stmt) : Except String Unit := do
+  for f in c.decls.functions do
+    let words := (Ratsol.Layout.expandTypes c.decls.structs f.params).length
+    if let some what := Calldata.outsideArguments runtime (Ratsol.Abi.selector f.signature) words then
+      let places := if c.assembly.isEmpty then "" else
+        s!". Inline assembly can cause this: {", ".intercalate (c.assembly.map (·.render))}"
+      throw s!"the code of {f.signature} {what}, and a specification says nothing about calldata with \
+        more than a function's arguments{places}"
 
 /-- Reads `solc`'s output `outText` for contract `name` and the specification `spec`. `texts` are the
     texts of the source files, by name, for the lines in reasons. -/
@@ -260,6 +285,7 @@ def prepare (outText : String) (name : String) (spec : String)
       (checkCode constructs creation.code runtime.code deployment)
   checkCode (deployment := false)
   let _ ← orStop r .unsupported outside (Ratsol.Yul.readRuntime artifacts.irOptimized)
+  orStop r .unsupported "the contract is outside the supported subset" (checkReads contract runtime.code)
   orStop r .error "solc's output" (checkImmutables iface runtime.code)
   let readsAddress := (stmtsCalls creation.code ++ stmtsCalls runtime.code).contains "address"
   let (iface, checked) ← orStop r .error "the specification does not check"

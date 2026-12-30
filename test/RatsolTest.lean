@@ -126,6 +126,7 @@ import RatsolTest.VC.Ternary
 import RatsolTest.VC.Solver
 import RatsolTest.Verify.Result
 import RatsolTest.Verify.Environment
+import RatsolTest.Verify.Calldata
 import RatsolTest.Verify.Input
 import RatsolTest.Verify.Skeleton
 import RatsolTest.Verify.Source
