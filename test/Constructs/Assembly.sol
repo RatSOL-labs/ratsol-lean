@@ -119,3 +119,15 @@ contract AssemblyCalldata {
         total = t;
     }
 }
+
+// there is no return data to copy, so on the EVM `run` always fails
+contract AssemblyReturnDataCopy {
+    uint256 private total;
+
+    function run(uint256 x) external {
+        total = x;
+        assembly {
+            returndatacopy(0, 0, 1)
+        }
+    }
+}

@@ -66,19 +66,20 @@ private def children : Json → List Json
 
 /-- What a call of a function of the type `t_function_<kind>_...` is, and its Yul. The builtin
     functions of Solidity have a kind each; `external` is a call through a contract's type, and
-    `delegatecall` one of a library that is deployed on its own. -/
+    `delegatecall` one of a library that is deployed on its own. With `returndatacopy`, `solc` reads what
+    a call returned, and passes on the reason if it failed. -/
 def callKinds : List (String × String × List String) := [
-  ("external", "an external call", ["call", "staticcall", "gas", "extcodesize"]),
-  ("delegatecall", "a call of a deployed library", ["delegatecall", "gas", linkerSymbol]),
-  ("barecall", "`call`", ["call", "gas"]),
-  ("barestaticcall", "`staticcall`", ["staticcall", "gas"]),
-  ("baredelegatecall", "`delegatecall`", ["delegatecall", "gas"]),
-  ("transfer", "`transfer`", ["call", "gas"]), ("send", "`send`", ["call", "gas"]),
-  ("creation", "`new`", ["create", "create2", "datasize", "dataoffset", "datacopy"]),
+  ("external", "an external call", ["call", "staticcall", "gas", "extcodesize", "returndatacopy"]),
+  ("delegatecall", "a call of a deployed library", ["delegatecall", "gas", linkerSymbol, "returndatacopy"]),
+  ("barecall", "`call`", ["call", "gas", "returndatacopy"]),
+  ("barestaticcall", "`staticcall`", ["staticcall", "gas", "returndatacopy"]),
+  ("baredelegatecall", "`delegatecall`", ["delegatecall", "gas", "returndatacopy"]),
+  ("transfer", "`transfer`", ["call", "gas", "returndatacopy"]), ("send", "`send`", ["call", "gas"]),
+  ("creation", "`new`", ["create", "create2", "datasize", "dataoffset", "datacopy", "returndatacopy"]),
   ("selfdestruct", "`selfdestruct`", ["selfdestruct"]),
-  ("sha256", "`sha256`", ["staticcall", "gas"]),
-  ("ripemd160", "`ripemd160`", ["staticcall", "gas"]),
-  ("ecrecover", "`ecrecover`", ["staticcall", "gas"]),
+  ("sha256", "`sha256`", ["staticcall", "gas", "returndatacopy"]),
+  ("ripemd160", "`ripemd160`", ["staticcall", "gas", "returndatacopy"]),
+  ("ecrecover", "`ecrecover`", ["staticcall", "gas", "returndatacopy"]),
   ("gasleft", "`gasleft()`", ["gas"]), ("blockhash", "`blockhash`", ["blockhash"]),
   ("blobhash", "`blobhash`", ["blobhash"])]
 
