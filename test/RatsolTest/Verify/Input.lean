@@ -170,6 +170,9 @@ def argumentsCopy : String := "codecopy(128, 500, sub(codesize(), 500)) "
   some ("its constructor, or code that it can run, reads the creation code in inline assembly (codesize)" ++ unsaid)
 #guard initcodeRefused (.ok [.bool]) [assembly "codecopy"] runtimeCopy ==
   some ("its constructor, or code that it can run, reads the creation code in inline assembly (codecopy)" ++ unsaid)
+-- twice at the same place, named once
+#guard initcodeRefused (.ok []) [assembly "codesize", assembly "codesize"] runtimeCopy ==
+  initcodeRefused (.ok []) [assembly "codesize"] runtimeCopy
 -- any other assembly is refused only with parameters, which may be outside the subset
 #guard initcodeRefused (.ok []) [assembly "mload"] runtimeCopy == none
 #guard [.ok [.uint 256], .error "a string"].all fun params =>
