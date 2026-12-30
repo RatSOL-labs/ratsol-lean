@@ -14,6 +14,7 @@ A `PROVED` result is a theorem the Lean kernel accepted. This page lists what ha
 | [The Lean kernel](#the-lean-kernel-and-its-axioms) and three axioms | A false statement is accepted | Lean's own kernel; `leanchecker` replays the proof |
 | [keccak256 has no collision](#keccak256) on the slots a theorem names | A theorem about a mapping says nothing | Cannot be proved; it is a hypothesis in the theorem's statement |
 | [`solc`, from Yul to bytecode](#from-yul-to-bytecode) | The deployed code does not do what its Yul does | Not checked by RatSOL |
+| [The constructor returns the runtime code](#from-the-constructor-to-the-deployed-code) | The contract on chain has other code than the one the theorem is about | A check that refuses constructors that can return other code; proved for five examples |
 
 **Not trusted:** the proof automation (`vc_meets`, `vc_deployment`, `vc_solver`), the SMT solver cvc5, lean-smt, and whoever wrote the contract. A mistake in one of them leaves a goal open or gives a proof the kernel rejects.
 
@@ -85,11 +86,19 @@ The differential test compares its `keccak256` with the EVM's. The SHA-256 of th
 
 ## From Yul to bytecode
 
-The theorem is about `solc`'s Yul. That the bytecode does what the Yul does, optimizer included, is trusted. So is, for a deployment, that the creation code returns the runtime bytecode, which is proved only for Owner, Vault, Tally, Token and Range. The result has the keccak256 of both bytecodes: code compiled by another `solc`, or with other settings, has another hash, and the result is not about it.
+The theorem is about `solc`'s Yul. That the bytecode does what the Yul does, optimizer included, is trusted. The result has the keccak256 of both bytecodes: code compiled by another `solc`, or with other settings, has another hash, and the result is not about it.
+
+## From the constructor to the deployed code
+
+A result is about the runtime code `solc` writes. The code at the contract's address is what the constructor returns. That this is the runtime bytecode, with the values of the immutables in it, is trusted, with or without an invariant. It is proved only for Owner, Vault, Tally, Token and Range. The theorem about the deployment does not say it: it is about the storage the constructor leaves and the values of the immutables.
+
+The code `solc` writes returns the runtime bytecode, but `return` in inline assembly deploys any bytes instead, and `stop` deploys none. So a contract is `UNSUPPORTED` if its constructor can run one of them (see [VERIFYING.md](VERIFYING.md#code-that-the-constructor-returns)). If the source has inline assembly, the Yul of the creation code must also end by copying and returning the runtime object, with no other `return` and no `stop`. `selfdestruct`, `delegatecall` and `create` in a constructor are `UNSUPPORTED` as well. Assembly can still change the memory where `solc` keeps the immutables before it writes them into the code. That gives them other values, and the theorems about the functions hold for all values.
+
+These checks are a program, not a theorem (`checkReturn` in `Ratsol/Verify/Input.lean`, `Ratsol/Solc/Creation.lean`), so they are trusted.
 
 ## What a DISPROVED result relies on
 
-A counterexample is replayed before it is reported: `ratsol-core` runs the call on the semantics and evaluates the specification on it. `Ratsol.Replay.replay_violated` proves that a call found in violation refutes the function's statement, under the same keccak256 hypothesis, and for entries `m[a][b]` with keys that are values of the call, that their slots do not collide with other slots (`NestedSlotsApart`), and for a mapping to structs of several slots, `MemberSlotsInjective`. So such a result relies on the semantics, the parser, the translation and `solc` as above, and also on compiled code, `ffi.KEC` included, to compute the replay as Lean defines it. The solver that proposed the call is not trusted.
+A counterexample is replayed before it is reported: `ratsol-core` runs the call on the semantics and evaluates the specification on it. `Ratsol.Replay.replay_violated` proves that a call found in violation refutes the function's statement, under the same keccak256 hypothesis, and for entries `m[a][b]` with keys that are values of the call, that their slots do not collide with other slots (`NestedSlotsApart`), and for a mapping to structs of several slots, `MemberSlotsInjective`. So such a result relies on the semantics, the parser, the translation, `solc` and the constructor as above, and also on compiled code, `ffi.KEC` included, to compute the replay as Lean defines it. The solver that proposed the call is not trusted.
 
 ## Repeating a result
 

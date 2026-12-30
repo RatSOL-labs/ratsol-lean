@@ -122,3 +122,133 @@ contract AssemblyNextToConstructor {
         }
     }
 }
+
+// `return` in the assembly of a constructor deploys the bytes it returns. Here they are CALLER SELFDESTRUCT, in
+// place of the runtime code `solc` writes, which a result is about.
+contract ReturnInConstructor {
+    address private owner;
+
+    constructor() {
+        owner = msg.sender;
+        assembly {
+            mstore(0, shl(240, 0x33ff))
+            return(0, 2)
+        }
+    }
+
+    function run(address newOwner) external {
+        require(msg.sender == owner);
+        owner = newOwner;
+    }
+}
+
+// only for whoever deploys it with `true`
+contract ReturnInConstructorIf {
+    address private owner;
+
+    constructor(bool other) {
+        owner = msg.sender;
+        if (other) {
+            assembly {
+                mstore(0, shl(240, 0x33ff))
+                return(0, 2)
+            }
+        }
+    }
+
+    function run(address newOwner) external {
+        require(msg.sender == owner);
+        owner = newOwner;
+    }
+}
+
+// an account without code
+contract StopInModifierOfConstructor {
+    uint256 private fee;
+
+    modifier stops() {
+        _;
+        if (msg.sender != address(0)) {
+            assembly {
+                stop()
+            }
+        }
+    }
+
+    constructor() stops {}
+
+    function run(uint8 x) external {
+        fee = x;
+    }
+}
+
+function _deployOther(bool other) returns (uint256) {
+    if (other) {
+        assembly {
+            mstore(0, shl(240, 0x33ff))
+            return(0, 2)
+        }
+    }
+    return 1;
+}
+
+contract ReturnForBaseConstructor is WithFee(_deployOther(msg.sender != address(0))) {
+    function run(uint8 x) external {
+        fee = x;
+    }
+}
+
+contract EndsInBase {
+    constructor() {
+        _end();
+    }
+
+    function _end() internal virtual {}
+}
+
+contract ReturnInOverride is EndsInBase {
+    uint256 private fee;
+
+    function _end() internal override {
+        _deployOther(msg.sender != address(0));
+    }
+
+    function run(uint8 x) external {
+        fee = x;
+    }
+}
+
+// right for a call, but not in a constructor
+contract ReturnInSharedFunction {
+    uint256 private fee;
+
+    constructor() {
+        if (msg.sender != address(0)) run(7);
+    }
+
+    function run(uint8 x) public {
+        assembly {
+            sstore(fee.slot, x)
+            stop()
+        }
+    }
+}
+
+// a constructor with assembly that does not end the deployment, next to a function with `return`
+contract ReturnInFunctionOnly {
+    uint256 private fee;
+
+    constructor() {
+        assembly {
+            sstore(fee.slot, 7)
+        }
+    }
+
+    function run(uint8 x) external returns (uint256) {
+        assembly {
+            sstore(fee.slot, x)
+            mstore(0, x)
+            return(0, 32)
+        }
+    }
+}

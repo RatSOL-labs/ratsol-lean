@@ -39,6 +39,6 @@ These proofs write each deployment out by hand. `Ratsol.Spec.deployment` (`Ratso
 What `DeploymentEstablishes` does not say:
 
 - what happens if more bytes follow the encoded arguments, which whoever deploys the contract can add. `solc`'s own code ignores them. `ratsol-core` refuses a contract with an invariant whose constructor could read them in inline assembly: with `codesize` or `codecopy`, or, if it has parameters, with any assembly, since `solc` copies the added bytes to memory too (see [VERIFYING.md](VERIFYING.md#bytes-after-the-constructors-arguments));
-- that the code returned is `solc`'s runtime bytecode: the invariant is about the storage, and the `*DeployCode` theorems prove the code for the examples;
+- that the code returned is `solc`'s runtime bytecode: the invariant is about the storage, and the `*DeployCode` theorems prove the code for the examples. For other contracts it is trusted, and `ratsol-core` refuses a constructor that can return other code from inline assembly (see [VERIFYING.md](VERIFYING.md#code-that-the-constructor-returns));
 - that a deployment succeeds: a constructor that always reverts establishes any invariant;
 - that `params` are the constructor's parameters: `readConstructorParams` reads them from the AST of the same compilation, outside the theorem. Only value types are supported (`uintN`, `intN`, `bytesN`, `address`, `bool`); any other parameter, such as a `string` or an array, is refused with the reason.
