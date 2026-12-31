@@ -23,6 +23,7 @@ python3 scripts/check_constructs.py   # checks what `ratsol verify` says about e
 lake exe crossCheck         # compares Lean's storage layout, selectors and event topics with the solc JSON snapshots
 lake exe specCheck          # checks each example's specification and prints its SHA-256
 python3 scripts/check_specs.py ../ratsol-examples  # checks the specification snapshots and their hashes
+lake exe recheckForgeries   # checks that `ratsol-core` accepts none of several forged proofs
 lake exe counterexampleReplays  # replays a counterexample for each mutant (see VERIFYING.md)
 lake exe ratsol-core verify ...  # verifies a contract (see VERIFYING.md; ratsol-cli runs it)
 lake exe ratsol-core spec-new ...  # writes a skeleton specification (see SPECIFICATIONS.md; ratsol-cli runs it)
@@ -30,7 +31,7 @@ lake exe ratsol-core spec-new ...  # writes a skeleton specification (see SPECIF
 
 ## The solver's library
 
-The SMT solver that `vc_meets` can close open goals with (see [Closing open goals with an SMT solver](VERIFYING.md#closing-open-goals-with-an-smt-solver)) comes from [lean-smt](https://github.com/ufmg-smite/lean-smt) and [lean-cvc5](https://github.com/abdoo8080/lean-cvc5), pinned in `lake-manifest.json`. Building lean-cvc5 downloads a static build of cvc5 and links it into a library that Lake loads for the modules that use the solver; `lean` run by hand on such a file needs `--load-dynlib=.lake/packages/cvc5/.lake/build/lib/libcvc5_cvc5.dylib` (`.so` on Linux). `smt` is required before `evmyul` in `lakefile.lean` so that the semantics' Mathlib version is the one used.
+The SMT solver that `vc_meets` can close open goals with (see [Closing open goals with an SMT solver](VERIFYING.md#closing-open-goals-with-an-smt-solver)) comes from [lean-smt](https://github.com/ufmg-smite/lean-smt) and [lean-cvc5](https://github.com/RatSOL-labs/lean-cvc5), pinned in `lake-manifest.json`. `lakefile.lean` requires RatSOL-labs' fork of lean-cvc5 itself, so that Lake takes it instead of the one lean-smt names. The fork only changes the build: it has the SHA-256 of each archive it downloads, and stops if a file is another one. Building it downloads a static build of cvc5 and links it into a library that Lake loads for the modules that use the solver; `lean` run by hand on such a file needs `--load-dynlib=.lake/packages/cvc5/.lake/build/lib/libcvc5_cvc5.dylib` (`.so` on Linux). `smt` is required before `evmyul` in `lakefile.lean` so that the semantics' Mathlib version is the one used.
 
 ## Testing the semantics
 
