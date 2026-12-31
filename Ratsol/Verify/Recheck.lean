@@ -19,7 +19,8 @@ It accepts the first if
 - everything the theorem and its proof depend on is safe, and the axioms among it are in
   `Ratsol.allowedAxioms`;
 - every expression of the proved module carries the cached data that its shape gives: the range of
-  its loose bound variables, and the flags for free variables and metavariables (`checkConstants`).
+  its loose bound variables, and the flags for free variables, metavariables and universe
+  parameters, on the expression and on each universe level inside it (`checkConstants`).
 
 Of the first module only the imports and the constants are read, never the entries of environment
 extensions, which can hold code that Lean runs on import. That the proofs are right is left to
@@ -29,11 +30,13 @@ The last check matters because the kernel trusts that data. An `.olean` stores, 
 the range of its loose bound variables; the kernel's `instantiate` skips a subterm whose stored range
 is below the substitution's depth (`src/kernel/instantiate.cpp` in Lean 4.37.1). A file whose stored
 range is too small could therefore keep a bound variable from being substituted, and `leanchecker`
-reads that stored value. No safe Lean code builds an expression with data that its shape does not
-give, so an honest file always passes; only a crafted file can differ. Recomputing the range and the
-flags from the shape, bottom up, and comparing them to the stored data refuses any difference. The
-hash is not checked: a wrong hash only makes an equality test miss its cache, which the kernel then
-settles by comparing the expressions, so it cannot let an unsound proof pass.
+reads that stored value. The flags work the same way: a cleared universe-parameter flag, on an
+expression or a level, would keep a parameter from being substituted. No safe Lean code builds an
+expression with data that its shape does not give, so an honest file always passes; only a crafted
+file can differ. Recomputing the range and the flags from the shape, bottom up, and comparing them
+to the stored data refuses any difference. The hash is not checked: a wrong hash only makes an
+equality test answer that two equal expressions differ, which can make a check fail but never wrongly
+succeed, so it cannot let an unsound proof pass.
 
 This protects against a wrong result of the process that loaded the library. It does not protect
 against code that changes Lean, Ratsol or `ratsol-core` on disk.
@@ -48,50 +51,62 @@ abbrev Constants := Std.HashMap Name ConstantInfo
 
 /-- The data that an expression caches and the kernel trusts: the range of its loose bound variables
     (one more than the largest de Bruijn index that is not bound inside it), and whether it contains
-    a free variable, an expression metavariable, or a level metavariable. The expression's shape
-    determines all four, and `Facts.of` recomputes them from it. -/
+    a free variable, an expression metavariable, a level metavariable, or a level parameter. The
+    expression's shape determines them all, and `Facts.of` recomputes them from it. -/
 structure Facts where
   range : Nat
   hasFVar : Bool
   hasExprMVar : Bool
   hasLevelMVar : Bool
+  hasLevelParam : Bool
   deriving BEq, Inhabited
 
-/-- Whether a universe level contains a metavariable, from its shape. -/
-def levelHasMVar : Level → Bool
-  | .zero => false
-  | .succ a => levelHasMVar a
-  | .max a b | .imax a b => levelHasMVar a || levelHasMVar b
-  | .param _ => false
-  | .mvar _ => true
+/-- Whether a universe level contains a metavariable, and whether it contains a parameter, from its
+    shape. The kernel trusts both: `instantiate` and `getUndefParam` leave a level unchanged when the
+    matching flag is clear (`src/kernel/level.cpp` in Lean 4.37.1), so a flag cleared by hand would
+    stop a parameter or a metavariable from being substituted. -/
+def levelFacts : Level → Bool × Bool
+  | .zero => (false, false)
+  | .succ a => levelFacts a
+  | .max a b | .imax a b => let (m₁, p₁) := levelFacts a; let (m₂, p₂) := levelFacts b; (m₁ || m₂, p₁ || p₂)
+  | .param _ => (false, true)
+  | .mvar _ => (true, false)
 
-/-- A leaf's facts: no loose bound variable, and the three flags as given. -/
-def Facts.leaf (hasFVar hasExprMVar hasLevelMVar : Bool) : Facts :=
-  { range := 0, hasFVar, hasExprMVar, hasLevelMVar }
+/-- A leaf's facts: no loose bound variable, and the flags as given. -/
+def Facts.leaf (hasFVar hasExprMVar hasLevelMVar hasLevelParam : Bool) : Facts :=
+  { range := 0, hasFVar, hasExprMVar, hasLevelMVar, hasLevelParam }
+
+/-- Combines the facts of two parts: the larger range, and the flags of either. -/
+def Facts.merge (a b : Facts) : Facts :=
+  { range := max a.range b.range, hasFVar := a.hasFVar || b.hasFVar, hasExprMVar := a.hasExprMVar || b.hasExprMVar,
+    hasLevelMVar := a.hasLevelMVar || b.hasLevelMVar, hasLevelParam := a.hasLevelParam || b.hasLevelParam }
 
 /-- The facts of an application or a projection: the flags of the parts, and for the range the
     largest, since a child's loose bound variables stay loose in the parent. -/
 def Facts.node (parts : List Facts) : Facts :=
-  parts.foldl (init := .leaf false false false) fun a b =>
-    { range := max a.range b.range, hasFVar := a.hasFVar || b.hasFVar,
-      hasExprMVar := a.hasExprMVar || b.hasExprMVar, hasLevelMVar := a.hasLevelMVar || b.hasLevelMVar }
+  parts.foldl .merge (.leaf false false false false)
 
 /-- The facts of a binder over `body`, whose other parts (a domain, and a value for `let`) are
     `others`: the flags of all the parts, and for the range the largest, but the body's range less
     one, since its outermost bound variable is the one this binder binds. -/
 def Facts.binder (body : Facts) (others : List Facts) : Facts :=
-  let n := Facts.node ({ body with range := body.range - 1 } :: others)
-  n
+  Facts.node ({ body with range := body.range - 1 } :: others)
+
+/-- The facts a list of universe levels gives: no range, the metavariable and parameter flags ored. -/
+def Facts.ofLevels (us : List Level) : Facts :=
+  us.foldl (init := .leaf false false false false) fun a u =>
+    let (m, p) := levelFacts u
+    { a with hasLevelMVar := a.hasLevelMVar || m, hasLevelParam := a.hasLevelParam || p }
 
 /-- The facts that `e`'s shape gives. Not memoized: for small expressions and the tests. -/
 partial def Facts.of (e : Expr) : Facts :=
   match e with
-  | .bvar i => { range := i + 1, hasFVar := false, hasExprMVar := false, hasLevelMVar := false }
-  | .fvar _ => .leaf true false false
-  | .mvar _ => .leaf false true false
-  | .sort u => .leaf false false (levelHasMVar u)
-  | .const _ us => .leaf false false (us.any levelHasMVar)
-  | .lit _ => .leaf false false false
+  | .bvar i => { range := i + 1, hasFVar := false, hasExprMVar := false, hasLevelMVar := false, hasLevelParam := false }
+  | .fvar _ => .leaf true false false false
+  | .mvar _ => .leaf false true false false
+  | .sort u => .ofLevels [u]
+  | .const _ us => .ofLevels us
+  | .lit _ => .leaf false false false false
   | .mdata _ b => .of b
   | .proj _ _ b => .of b
   | .app f a => .node [.of f, .of a]
@@ -102,43 +117,76 @@ partial def Facts.of (e : Expr) : Facts :=
 /-- `e`'s cached data, as the kernel reads it. -/
 def Facts.cached (e : Expr) : Facts :=
   { range := e.looseBVarRange, hasFVar := e.hasFVar, hasExprMVar := e.hasExprMVar,
-    hasLevelMVar := e.hasLevelMVar }
+    hasLevelMVar := e.hasLevelMVar, hasLevelParam := e.hasLevelParam }
 
-/-- Recomputes the facts of `e` from its shape, visiting each shared subterm once, and throws if any
-    subterm's cached data is not what its shape gives. The cache holds only the facts, four small
-    numbers a node, not a rebuilt expression, so it adds little to the memory of reading the file. -/
-unsafe def checkFacts (cache : IO.Ref (Std.HashMap USize Facts)) (e : Expr) : IO Facts := do
+/-- Checks that the level's own cached metavariable and parameter flags are what its shape gives,
+    and those of the levels inside it, visiting each shared level once. Returns the pair. -/
+unsafe def checkLevel (seen : IO.Ref (Std.HashSet USize)) (l : Level) : IO (Bool × Bool) := do
+  let addr := ptrAddrUnsafe l
+  if (← seen.get).contains addr then return (l.hasMVar, l.hasParam)
+  let r ← match l with
+    | .zero | .param _ | .mvar _ => pure (levelFacts l)
+    | .succ a => checkLevel seen a
+    | .max a b | .imax a b => do
+      let (m₁, p₁) ← checkLevel seen a
+      let (m₂, p₂) ← checkLevel seen b
+      pure (m₁ || m₂, p₁ || p₂)
+  if r != (l.hasMVar, l.hasParam) then
+    throw <| .userError "a universe level carries a cached flag (for a metavariable or a parameter) that its shape does not give"
+  seen.modify (·.insert addr)
+  return r
+
+/-- Recomputes the facts of `e` from its shape and throws if any subterm's cached data is not what its
+    shape gives. Each shared subterm is visited once: a verified node goes into `seenE`, and the next
+    time it is met its own cached data, now known right, is read instead of descending into it again.
+    The caches hold only pointers, so they add little to the memory of reading the file. -/
+unsafe def checkFacts (seenE seenL : IO.Ref (Std.HashSet USize)) (e : Expr) : IO Facts := do
   let addr := ptrAddrUnsafe e
-  if let some f := (← cache.get)[addr]? then return f
+  if (← seenE.get).contains addr then return Facts.cached e
   let f ← match e with
-    | .bvar _ | .fvar _ | .mvar _ | .sort _ | .const _ _ | .lit _ => pure (.of e)
-    | .mdata _ b | .proj _ _ b => checkFacts cache b
-    | .app g a => return .node [← checkFacts cache g, ← checkFacts cache a]
-    | .lam _ t b _ | .forallE _ t b _ => return .binder (← checkFacts cache b) [← checkFacts cache t]
-    | .letE _ t v b _ => return .binder (← checkFacts cache b) [← checkFacts cache t, ← checkFacts cache v]
+    | .bvar _ | .fvar _ | .mvar _ | .lit _ => pure (.of e)
+    | .sort u => do let (m, p) ← checkLevel seenL u; pure (.leaf false false m p)
+    | .const _ us => do
+      let mut acc := Facts.leaf false false false false
+      for u in us do
+        let (m, p) ← checkLevel seenL u
+        acc := { acc with hasLevelMVar := acc.hasLevelMVar || m, hasLevelParam := acc.hasLevelParam || p }
+      pure acc
+    | .mdata _ b | .proj _ _ b => checkFacts seenE seenL b
+    | .app g a => do let x ← checkFacts seenE seenL g; let y ← checkFacts seenE seenL a; pure (.node [x, y])
+    | .lam _ t b _ | .forallE _ t b _ => do
+      let x ← checkFacts seenE seenL t; let y ← checkFacts seenE seenL b; pure (.binder y [x])
+    | .letE _ t v b _ => do
+      let x ← checkFacts seenE seenL t; let y ← checkFacts seenE seenL v; let z ← checkFacts seenE seenL b
+      pure (.binder z [x, y])
   if f != Facts.cached e then
-    throw <| .userError "an expression carries cached data (its range of loose bound variables, or a \
-      flag for a free variable or a metavariable) that its shape does not give"
-  cache.modify (·.insert addr f)
+    throw <| .userError "an expression carries cached data (its range of loose bound variables, or a flag \
+      for a free variable, a metavariable or a universe parameter) that its shape does not give"
+  seenE.modify (·.insert addr)
   return f
 
-/-- Checks the cached data of every expression of each constant's type and value. One shared cache
-    serves all of them, so a subterm that several constants share is visited once.
+/-- Checks the cached data of every expression of each constant's type and value. The two caches,
+    one for expressions and one for levels, serve all of them, so a subterm that several constants
+    share is visited once.
 
     The kernel trusts this data. An `.olean` stores, in every expression, the range of its loose
     bound variables; `instantiate` skips a subterm whose stored range is below the substitution's
     depth (`src/kernel/instantiate.cpp` in Lean 4.37.1), so a file whose stored range is too small
-    could keep a bound variable from being substituted. The flags guide the kernel the same way.
-    No safe Lean code builds an expression whose data its shape does not give, so an honest file
-    always passes; only a crafted one can differ.
+    could keep a bound variable from being substituted. The flags guide the kernel the same way: a
+    cleared level-parameter flag would stop a universe parameter from being substituted
+    (`instantiate_lparams` in the same file), on the expression and on each level inside it. No safe
+    Lean code builds an expression whose data its shape does not give, so an honest file always
+    passes; only a crafted one can differ.
 
-    The cached hash is not checked. A wrong hash only makes an equality test miss its cache, which
-    the kernel then settles by comparing the expressions, so it cannot let an unsound proof pass. -/
+    The cached hash is not checked. A wrong hash only makes an equality test answer that two equal
+    expressions differ, which can make a check fail but never wrongly succeed, so it cannot let an
+    unsound proof pass. -/
 unsafe def checkConstants (constants : Array ConstantInfo) : IO Unit := do
-  let cache ← IO.mkRef {}
+  let seenE ← IO.mkRef {}
+  let seenL ← IO.mkRef {}
   for c in constants do
-    discard <| checkFacts cache c.type
-    if let some value := c.value? (allowOpaque := true) then discard <| checkFacts cache value
+    discard <| checkFacts seenE seenL c.type
+    if let some value := c.value? (allowOpaque := true) then discard <| checkFacts seenE seenL value
 
 /-- The imports and the constants of the module in `file`. -/
 unsafe def readModule (file : System.FilePath) : IO (Array Import × Constants) := do

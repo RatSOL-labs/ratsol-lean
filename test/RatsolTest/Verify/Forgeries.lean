@@ -18,10 +18,10 @@ namespace RatsolTest.Verify.Forgeries
 open Lean Ratsol.Verify
 
 /-! `checkConstants` refuses an expression whose cached data its shape does not give. No safe Lean
-code builds such an expression, so a forged `.olean` is the only source of one, and no test can hand
-the check one; the honest files further down exercise the accepting side. These guards instead pin
-the recomputation that the check compares against: `Facts.of e` must give what Lean cached in `e`,
-and must give the ranges and flags expected for a few hand-built shapes. -/
+code builds such an expression, so only a crafted `.olean` carries one; `cachedDataForgeries` below
+writes one by changing a byte of an honest file. These guards pin the recomputation the check
+compares against: `Facts.of e` must give what Lean cached in `e`, and the ranges and flags expected
+for a few hand-built shapes. -/
 
 section
 open Recheck
@@ -29,14 +29,19 @@ open Recheck
 #guard Facts.of (.bvar 3) == Facts.cached (.bvar 3)
 #guard Facts.of (.lam `x (.sort .zero) (.bvar 2) .default) == Facts.cached (.lam `x (.sort .zero) (.bvar 2) .default)
 #guard Facts.of (.app (.bvar 1) (.bvar 4)) == Facts.cached (.app (.bvar 1) (.bvar 4))
+#guard Facts.of (.sort (.param `u)) == Facts.cached (.sort (.param `u))
 -- a loose bound variable keeps its range through an application
 #guard (Facts.of (.app (.bvar 1) (.bvar 4))).range == 5
 -- a binder binds the body's outermost variable, so the range drops by one under it
 #guard (Facts.of (.lam `x (.sort .zero) (.bvar 2) .default)).range == 2
 #guard (Facts.of (.lam `x (.sort .zero) (.bvar 0) .default)).range == 0
--- metavariables in a level are seen
-#guard levelHasMVar (.mvar ⟨`u⟩)
-#guard !levelHasMVar (.succ .zero)
+-- a sort over a parameter is marked as having a universe parameter, one over a metavariable as not
+#guard (Facts.of (.sort (.param `u))).hasLevelParam && !(Facts.of (.sort (.param `u))).hasLevelMVar
+#guard (Facts.of (.sort (.mvar ⟨`u⟩))).hasLevelMVar && !(Facts.of (.sort (.mvar ⟨`u⟩))).hasLevelParam
+-- the metavariable and parameter flags a level's shape gives
+#guard levelFacts (.mvar ⟨`u⟩) == (true, false)
+#guard levelFacts (.param `u) == (false, true)
+#guard levelFacts (.max (.succ .zero) (.param `u)) == (false, true)
 end
 
 /-- `solc`'s output, as far as the statement reads it. -/
@@ -159,14 +164,73 @@ unsafe def refused (sysroot dir : System.FilePath) (f : Forgery) : IO Bool := do
   unless ok do IO.println s!"  {r.status.name}: {reason}"
   return ok
 
+/-- The eight bytes of `n`, least significant first. -/
+def leBytes (n : UInt64) : Array UInt8 := ((List.range 8).map fun i => (n >>> (8 * i.toUInt64)).toUInt8).toArray
+
+/-- Writes a one-axiom module whose type is `e` to an `.olean`, replaces every stored 8-byte word equal
+    to `old` with `new`, reads it back, and runs `checkConstants`. With `old == new` (an honest file,
+    nothing forged) it must be accepted; otherwise it must be refused. At least one word must change,
+    or the forgery hit nothing. This is how a malicious library could change the cached data that no
+    constructor in the running program would produce. -/
+unsafe def cachedForgery (dir : System.FilePath) (what : String) (e : Expr) (old new : UInt64) : IO Bool := do
+  let f := dir / "c.olean"
+  let m : ModuleData := { (Inhabited.default : ModuleData) with
+    constNames := #[`c], constants := #[.axiomInfo { name := `c, levelParams := [`u], type := e, isUnsafe := false }] }
+  saveModuleData f `C m
+  let mut b ← IO.FS.readBinFile f
+  let o := leBytes old
+  let nw := leBytes new
+  let mut hits := 0
+  let mut i := 0
+  while i + 8 ≤ b.size do
+    if (List.range 8).all fun k => b.get! (i + k) == o[k]! then
+      hits := hits + 1
+      for k in List.range 8 do b := b.set! (i + k) nw[k]!
+    i := i + 8
+  IO.FS.writeBinFile f b
+  let refused ← try
+      let (d, _) ← readModuleData f
+      Recheck.checkConstants d.constants
+      pure false
+    catch _ => pure true
+  let ok := hits ≥ 1 && (if old == new then !refused else refused)
+  IO.println s!"{if ok then "ok" else "FAIL"}: cached data, {what} (words changed {hits})"
+  return ok
+
+/-- Forgeries that change the cached data of an `.olean`. Returns how many were not refused as they
+    should be. Each case is a byte of an honest file changed so that one datum no longer matches the
+    shape; `cachedForgery` checks that `checkConstants` then refuses it (and still accepts the honest
+    one). The bit positions are those of `Expr.Data` and `Level.Data` in Lean 4.37.1. -/
+unsafe def cachedDataForgeries : IO Nat :=
+  IO.FS.withTempDir fun dir => do
+    let raw (e : Expr) : UInt64 := (e.data : Expr.Data)
+    let rawLevel (l : Level) : UInt64 := (l.data : Level.Data)
+    let clearRange (d : UInt64) : UInt64 := d &&& (((1 : UInt64) <<< 44) - 1)   -- looseBVarRange is bits 44+
+    let app := Expr.app (.bvar 1) (.bvar 4)
+    let lam := Expr.lam `x (.sort .zero) (.bvar 2) .default
+    let sortP := Expr.sort (.param `u)
+    let param : Level := .param `u
+    let cases : List (String × Expr × UInt64 × UInt64) :=
+      [ ("honest, nothing changed", app, raw app, raw app),
+        ("loose-bvar range of an application", app, raw app, clearRange (raw app)),
+        ("loose-bvar range under a binder", lam, raw lam, clearRange (raw lam)),
+        ("universe-parameter flag of a sort", sortP, raw sortP, raw sortP ^^^ ((1 : UInt64) <<< 43)),
+        ("universe-parameter flag of a level", Expr.const `c [param], rawLevel param, rawLevel param ^^^ ((1 : UInt64) <<< 33)) ]
+    let mut fails := 0
+    for (what, e, old, new) in cases do
+      unless ← cachedForgery dir what e old new do fails := fails + 1
+    IO.println s!"{cases.length - fails} of {cases.length} cached-data forgeries handled"
+    return fails
+
 unsafe def run : IO UInt32 := do
   let some sysroot ← IO.getEnv "LEAN_SYSROOT"
     | IO.eprintln "run this with `lake exe recheckForgeries`"; return 2
   let mut failures := 0
   for f in forgeries do
     unless ← IO.FS.withTempDir fun dir => refused sysroot dir f do failures := failures + 1
-  IO.println s!"{forgeries.length - failures} of {forgeries.length} forgeries refused"
-  return if failures == 0 then 0 else 1
+  IO.println s!"{forgeries.length - failures} of {forgeries.length} statement forgeries refused"
+  let dataFails ← cachedDataForgeries
+  return if failures == 0 && dataFails == 0 then 0 else 1
 
 end RatsolTest.Verify.Forgeries
 
