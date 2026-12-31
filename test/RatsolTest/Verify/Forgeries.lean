@@ -17,6 +17,28 @@ namespace RatsolTest.Verify.Forgeries
 
 open Lean Ratsol.Verify
 
+/-! `checkConstants` refuses an expression whose cached data its shape does not give. No safe Lean
+code builds such an expression, so a forged `.olean` is the only source of one, and no test can hand
+the check one; the honest files further down exercise the accepting side. These guards instead pin
+the recomputation that the check compares against: `Facts.of e` must give what Lean cached in `e`,
+and must give the ranges and flags expected for a few hand-built shapes. -/
+
+section
+open Recheck
+-- the recomputed facts agree with Lean's own cached data on honest expressions
+#guard Facts.of (.bvar 3) == Facts.cached (.bvar 3)
+#guard Facts.of (.lam `x (.sort .zero) (.bvar 2) .default) == Facts.cached (.lam `x (.sort .zero) (.bvar 2) .default)
+#guard Facts.of (.app (.bvar 1) (.bvar 4)) == Facts.cached (.app (.bvar 1) (.bvar 4))
+-- a loose bound variable keeps its range through an application
+#guard (Facts.of (.app (.bvar 1) (.bvar 4))).range == 5
+-- a binder binds the body's outermost variable, so the range drops by one under it
+#guard (Facts.of (.lam `x (.sort .zero) (.bvar 2) .default)).range == 2
+#guard (Facts.of (.lam `x (.sort .zero) (.bvar 0) .default)).range == 0
+-- metavariables in a level are seen
+#guard levelHasMVar (.mvar ⟨`u⟩)
+#guard !levelHasMVar (.succ .zero)
+end
+
 /-- `solc`'s output, as far as the statement reads it. -/
 def output : String :=
   "{\"contracts\":{\"V.sol\":{\"V\":{\"evm\":{\"bytecode\":{\"object\":\"6001\"},\

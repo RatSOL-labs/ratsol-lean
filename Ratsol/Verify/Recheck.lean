@@ -17,11 +17,23 @@ It accepts the first if
 - it has each expected theorem, as a theorem, with the same type;
 - each definition of the module that the type depends on is the same in both;
 - everything the theorem and its proof depend on is safe, and the axioms among it are in
-  `Ratsol.allowedAxioms`.
+  `Ratsol.allowedAxioms`;
+- every expression of the proved module carries the cached data that its shape gives: the range of
+  its loose bound variables, and the flags for free variables and metavariables (`checkConstants`).
 
 Of the first module only the imports and the constants are read, never the entries of environment
 extensions, which can hold code that Lean runs on import. That the proofs are right is left to
 `leanchecker`, which must read the same file.
+
+The last check matters because the kernel trusts that data. An `.olean` stores, in every expression,
+the range of its loose bound variables; the kernel's `instantiate` skips a subterm whose stored range
+is below the substitution's depth (`src/kernel/instantiate.cpp` in Lean 4.37.1). A file whose stored
+range is too small could therefore keep a bound variable from being substituted, and `leanchecker`
+reads that stored value. No safe Lean code builds an expression with data that its shape does not
+give, so an honest file always passes; only a crafted file can differ. Recomputing the range and the
+flags from the shape, bottom up, and comparing them to the stored data refuses any difference. The
+hash is not checked: a wrong hash only makes an equality test miss its cache, which the kernel then
+settles by comparing the expressions, so it cannot let an unsound proof pass.
 
 This protects against a wrong result of the process that loaded the library. It does not protect
 against code that changes Lean, Ratsol or `ratsol-core` on disk.
@@ -33,6 +45,100 @@ open Lean
 
 /-- The constants a module declares, by name. -/
 abbrev Constants := Std.HashMap Name ConstantInfo
+
+/-- The data that an expression caches and the kernel trusts: the range of its loose bound variables
+    (one more than the largest de Bruijn index that is not bound inside it), and whether it contains
+    a free variable, an expression metavariable, or a level metavariable. The expression's shape
+    determines all four, and `Facts.of` recomputes them from it. -/
+structure Facts where
+  range : Nat
+  hasFVar : Bool
+  hasExprMVar : Bool
+  hasLevelMVar : Bool
+  deriving BEq, Inhabited
+
+/-- Whether a universe level contains a metavariable, from its shape. -/
+def levelHasMVar : Level → Bool
+  | .zero => false
+  | .succ a => levelHasMVar a
+  | .max a b | .imax a b => levelHasMVar a || levelHasMVar b
+  | .param _ => false
+  | .mvar _ => true
+
+/-- A leaf's facts: no loose bound variable, and the three flags as given. -/
+def Facts.leaf (hasFVar hasExprMVar hasLevelMVar : Bool) : Facts :=
+  { range := 0, hasFVar, hasExprMVar, hasLevelMVar }
+
+/-- The facts of an application or a projection: the flags of the parts, and for the range the
+    largest, since a child's loose bound variables stay loose in the parent. -/
+def Facts.node (parts : List Facts) : Facts :=
+  parts.foldl (init := .leaf false false false) fun a b =>
+    { range := max a.range b.range, hasFVar := a.hasFVar || b.hasFVar,
+      hasExprMVar := a.hasExprMVar || b.hasExprMVar, hasLevelMVar := a.hasLevelMVar || b.hasLevelMVar }
+
+/-- The facts of a binder over `body`, whose other parts (a domain, and a value for `let`) are
+    `others`: the flags of all the parts, and for the range the largest, but the body's range less
+    one, since its outermost bound variable is the one this binder binds. -/
+def Facts.binder (body : Facts) (others : List Facts) : Facts :=
+  let n := Facts.node ({ body with range := body.range - 1 } :: others)
+  n
+
+/-- The facts that `e`'s shape gives. Not memoized: for small expressions and the tests. -/
+partial def Facts.of (e : Expr) : Facts :=
+  match e with
+  | .bvar i => { range := i + 1, hasFVar := false, hasExprMVar := false, hasLevelMVar := false }
+  | .fvar _ => .leaf true false false
+  | .mvar _ => .leaf false true false
+  | .sort u => .leaf false false (levelHasMVar u)
+  | .const _ us => .leaf false false (us.any levelHasMVar)
+  | .lit _ => .leaf false false false
+  | .mdata _ b => .of b
+  | .proj _ _ b => .of b
+  | .app f a => .node [.of f, .of a]
+  | .lam _ t b _ => .binder (.of b) [.of t]
+  | .forallE _ t b _ => .binder (.of b) [.of t]
+  | .letE _ t v b _ => .binder (.of b) [.of t, .of v]
+
+/-- `e`'s cached data, as the kernel reads it. -/
+def Facts.cached (e : Expr) : Facts :=
+  { range := e.looseBVarRange, hasFVar := e.hasFVar, hasExprMVar := e.hasExprMVar,
+    hasLevelMVar := e.hasLevelMVar }
+
+/-- Recomputes the facts of `e` from its shape, visiting each shared subterm once, and throws if any
+    subterm's cached data is not what its shape gives. The cache holds only the facts, four small
+    numbers a node, not a rebuilt expression, so it adds little to the memory of reading the file. -/
+unsafe def checkFacts (cache : IO.Ref (Std.HashMap USize Facts)) (e : Expr) : IO Facts := do
+  let addr := ptrAddrUnsafe e
+  if let some f := (← cache.get)[addr]? then return f
+  let f ← match e with
+    | .bvar _ | .fvar _ | .mvar _ | .sort _ | .const _ _ | .lit _ => pure (.of e)
+    | .mdata _ b | .proj _ _ b => checkFacts cache b
+    | .app g a => return .node [← checkFacts cache g, ← checkFacts cache a]
+    | .lam _ t b _ | .forallE _ t b _ => return .binder (← checkFacts cache b) [← checkFacts cache t]
+    | .letE _ t v b _ => return .binder (← checkFacts cache b) [← checkFacts cache t, ← checkFacts cache v]
+  if f != Facts.cached e then
+    throw <| .userError "an expression carries cached data (its range of loose bound variables, or a \
+      flag for a free variable or a metavariable) that its shape does not give"
+  cache.modify (·.insert addr f)
+  return f
+
+/-- Checks the cached data of every expression of each constant's type and value. One shared cache
+    serves all of them, so a subterm that several constants share is visited once.
+
+    The kernel trusts this data. An `.olean` stores, in every expression, the range of its loose
+    bound variables; `instantiate` skips a subterm whose stored range is below the substitution's
+    depth (`src/kernel/instantiate.cpp` in Lean 4.37.1), so a file whose stored range is too small
+    could keep a bound variable from being substituted. The flags guide the kernel the same way.
+    No safe Lean code builds an expression whose data its shape does not give, so an honest file
+    always passes; only a crafted one can differ.
+
+    The cached hash is not checked. A wrong hash only makes an equality test miss its cache, which
+    the kernel then settles by comparing the expressions, so it cannot let an unsound proof pass. -/
+unsafe def checkConstants (constants : Array ConstantInfo) : IO Unit := do
+  let cache ← IO.mkRef {}
+  for c in constants do
+    discard <| checkFacts cache c.type
+    if let some value := c.value? (allowOpaque := true) then discard <| checkFacts cache value
 
 /-- The imports and the constants of the module in `file`. -/
 unsafe def readModule (file : System.FilePath) : IO (Array Import × Constants) := do
@@ -95,6 +201,8 @@ unsafe def compare (proved expected : System.FilePath) (theorems : List Name) :
       if c matches .axiomInfo _ then
         unless Ratsol.allowedAxioms.contains c.name do
           return some s!"{name} depends on the axiom {c.name}"
+  try checkConstants provedConstants.values.toArray
+  catch e => return some (toString e)
   return none
 
 /-- `ratsol-core recheck <proved.olean> <expected.olean> <theorem>...`, which `ratsol-core verify` runs
