@@ -13,12 +13,12 @@ package «ratsol-lean» where
 require smt from git "https://github.com/ufmg-smite/lean-smt" @ "412049cbdcb2c2c099462254dcecb7b7ae20d55e"
 
 -- Pinned Yul/EVM semantics: RatSOL-labs fork of Nethermind's EVMYulLean (Apache-2.0).
--- `ratsol-v0.7` = upstream 047f630 + kernel-provable zero padding + switch runs only the matching case
+-- `ratsol-v0.8` = upstream 047f630 + kernel-provable zero padding + switch runs only the matching case
 -- + port to Lean and Mathlib v4.37.1 + a block stops at break, continue and leave + a switch without
 -- default gets an empty default + more builtins in the Yul notation + revert keeps its revert data
 -- + Yul codesize, codecopy, datasize, dataoffset and datacopy read the code's bytes and data objects
--- + Yul setimmutable and loadimmutable.
-require evmyul from git "https://github.com/RatSOL-labs/EVMYulLean" @ "ratsol-v0.7"
+-- + Yul setimmutable and loadimmutable + the C code of SHA-256 and keccak256 is in the fork.
+require evmyul from git "https://github.com/RatSOL-labs/EVMYulLean" @ "ratsol-v0.8"
 
 @[default_target]
 lean_lib Ratsol
