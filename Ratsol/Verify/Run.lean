@@ -14,8 +14,7 @@ Lean is the one of the toolchain `ratsol-core` was started with: `lake exe ratso
 The file's proof may close goals with an SMT solver (`Ratsol.VC.Solver`), which calls cvc5's library
 from lean-cvc5: `lean` loads it (`--load-dynlib`), and the solver's native code runs in the process
 that also checks the proof. So `lean` writes the file's `.olean` too, and before a result is
-`PROVED`, `leanchecker` replays the file's declarations through the kernel in a process that does
-not load the library.
+`PROVED`, `recheck` checks that file in processes that do not load the library.
 
 The result is `PROVED` only if all of these hold, and `UNKNOWN` otherwise:
 
@@ -26,7 +25,10 @@ The result is `PROVED` only if all of these hold, and `UNKNOWN` otherwise:
 - if the specification has an invariant, the theorem that the deployment establishes it is reported
   proved, and its axioms, reported by its name too, are among `Ratsol.allowedAxioms`. The theorem
   about the functions only says that every call keeps the invariant;
-- `leanchecker` accepts the file's declarations.
+- without the library, the file's `.olean` has these theorems, with the statements and the
+  definitions that Lean gives them in a file without proofs, and they depend only on
+  `Ratsol.allowedAxioms` (`Ratsol.Verify.Recheck`);
+- `leanchecker` accepts the declarations of the same `.olean`.
 
 When a function is not proved, the reason gives, for each goal left open that the solver was tried
 on, why the solver did not close it: it found a model, it gave up, its proof could not be rebuilt in
@@ -182,19 +184,50 @@ def solverLibrary : IO (Option System.FilePath) := do
       if ← (lib / name).pathExists then return some (lib / name)
   return none
 
-/-- `r`, a `PROVED` result, if `leanchecker` accepts the declarations of the `.olean` in `workDir`,
-    replayed through the kernel in a process that does not load the solver's library; `UNKNOWN`
-    otherwise. -/
-def recheck (sysroot workDir : System.FilePath) (r : Result) : IO Result := do
-  let leanPath := (← IO.getEnv "LEAN_PATH").getD ""
-  let path := System.SearchPath.toString (System.SearchPath.parse leanPath ++ [workDir])
-  let checker := sysroot / "bin" / "leanchecker"
-  let out ← IO.Process.output
-    { cmd := checker.toString, args := #[moduleName], env := #[("LEAN_PATH", some path)] }
-  if out.exitCode == 0 then return r
-  return { r with status := .unknown, reason := some s!"leanchecker did not accept the proof when it \
-    replayed it through the kernel without the solver's library (exit code {out.exitCode}):\n\
-    {firstLines (out.stdout ++ out.stderr).trimAscii.toString}" }
+/-- The directory in the working directory for the files of `recheck`. -/
+def recheckDir : String := "recheck"
+
+/-- The module name of the file with the statements alone. -/
+def statementModule : String := "Statement"
+
+/-- `r`, a `PROVED` result for `p`, if the `.olean` in `workDir` proves the expected theorems, checked
+    in processes that do not load the solver's library; `UNKNOWN` otherwise.
+
+    What the first process left in `workDir` is not relied on: the texts are written again, to a new
+    directory, and of the results only `Verify.olean` is copied there. `leanchecker` would also read
+    `Verify.olean.server` and `Verify.olean.private`, and replay the declarations of the last one
+    instead, which `compare` does not see. -/
+def recheck (sysroot workDir : System.FilePath) (p : Prepared) (outText : String) (r : Result) :
+    IO Result := do
+  let refused (why : String) : Result :=
+    { r with status := .unknown, reason := some s!"Lean reported a proof, but it was not accepted \
+        when it was checked again without the solver's library: {why}" }
+  let dir := workDir / recheckDir
+  try
+    IO.FS.createDir dir
+    IO.FS.writeFile (dir / yulFile) p.yul
+    IO.FS.writeFile (dir / specFile) p.spec
+    if p.deploymentParams?.isSome then IO.FS.writeFile (dir / outputFile) outText
+    let statement := dir / s!"{statementModule}.lean"
+    IO.FS.writeFile statement (statementSource p)
+    let proved := dir / s!"{moduleName}.olean"
+    IO.FS.writeBinFile proved (← IO.FS.readBinFile (workDir / s!"{moduleName}.olean"))
+    let expected := dir / s!"{statementModule}.olean"
+    let run (what : String) (cmd : System.FilePath) (args : Array String)
+        (env : Array (String × Option String) := #[]) : IO (Option Result) := do
+      let out ← IO.Process.output { cmd := cmd.toString, args, env }
+      if out.exitCode == 0 then return none
+      return some <| refused s!"{what} (exit code {out.exitCode}):\n\
+        {firstLines (out.stdout ++ out.stderr).trimAscii.toString}"
+    if let some no ← run "Lean did not accept the statement alone" (sysroot / "bin" / "lean")
+        #[s!"--root={dir}", "-o", expected.toString, statement.toString] then return no
+    if let some no ← run "the file does not prove the expected theorem" (← IO.appPath)
+        (#["recheck", proved.toString, expected.toString] ++ theoremNames p) then return no
+    let path := System.SearchPath.parse ((← IO.getEnv "LEAN_PATH").getD "") ++ [dir]
+    if let some no ← run "leanchecker did not accept the proof" (sysroot / "bin" / "leanchecker")
+        #[moduleName] #[("LEAN_PATH", some (System.SearchPath.toString path))] then return no
+    return r
+  catch e => return refused s!"{e}"
 
 /-- The heartbeat limit of a verification that sets none (Lean's `maxHeartbeats`, in thousands). -/
 def defaultMaxHeartbeats : Nat := 10000000
@@ -226,6 +259,7 @@ def verify (outText name spec : String) (o : Options) (texts : List (String × B
           of LEAN_PATH: build ratsol-lean with `lake build` and run ratsol-core with \
           `lake exe ratsol-core`"
     try
+      if ← (o.workDir / recheckDir).pathExists then IO.FS.removeDirAll (o.workDir / recheckDir)
       IO.FS.writeFile (o.workDir / yulFile) p.yul
       IO.FS.writeFile (o.workDir / specFile) p.spec
       if p.deploymentParams?.isSome then IO.FS.writeFile (o.workDir / outputFile) outText
@@ -237,7 +271,8 @@ def verify (outText name spec : String) (o : Options) (texts : List (String × B
         (o.workDir / s!"{moduleName}.olean").toString, file.toString] }
       let run := readMessages out.exitCode out.stdout out.stderr
       let r := interpret p run
-      let r ← if r.status == .proved then recheck (System.FilePath.mk sysroot) o.workDir r else pure r
+      let r ← if r.status == .proved then
+          recheck (System.FilePath.mk sysroot) o.workDir p outText r else pure r
       match o.solver, r.status with
       | some s, .unknown => disprove s o.workDir p (run.ofKind "function") r
       | _, _ => return r

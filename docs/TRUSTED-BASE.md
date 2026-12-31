@@ -12,11 +12,12 @@ A `PROVED` result is a theorem the Lean kernel accepted. This page lists what ha
 | The storage layout and ABI rules | The theorem names the wrong slot or selector | Compared with `solc`'s output on every run |
 | [`ratsol-core`](#ratsol-core-and-ratsol-cli) and `ratsol-cli` | The report does not match what Lean checked | Unit tests and end-to-end tests |
 | [The Lean kernel](#the-lean-kernel-and-its-axioms) and three axioms | A false statement is accepted | Lean's own kernel; `leanchecker` replays the proof |
+| [cvc5's library does no harm](#cvc5s-library) while Lean runs | Its code changes Lean or `ratsol-core` on disk, and any result can be wrong | Its archive has a pinned SHA-256; what it could do to the proof alone is checked again without it |
 | [keccak256 has no collision](#keccak256) on the slots a theorem names | A theorem about a mapping says nothing | Cannot be proved; it is a hypothesis in the theorem's statement |
 | [`solc`, from Yul to bytecode](#from-yul-to-bytecode) | The deployed code does not do what its Yul does | Not checked by RatSOL |
 | [The constructor returns the runtime code](#from-the-constructor-to-the-deployed-code) | The contract on chain has other code than the one the theorem is about | A check that refuses constructors that can return other code; proved for five examples |
 
-**Not trusted:** the proof automation (`vc_meets`, `vc_deployment`, `vc_solver`), the SMT solver cvc5, lean-smt, and whoever wrote the contract. A mistake in one of them leaves a goal open or gives a proof the kernel rejects.
+**Not trusted:** the proof automation (`vc_meets`, `vc_deployment`, `vc_solver`), the answers of the SMT solver cvc5, lean-smt, and whoever wrote the contract. A mistake in one of them leaves a goal open or gives a proof the kernel rejects. That cvc5's library is not malicious is another matter: see [cvc5's library](#cvc5s-library).
 
 ## The semantics
 
@@ -67,7 +68,21 @@ The theorem also takes the contract's interface: its state variables, immutables
 
 A result is `PROVED` only if Lean exits with code 0 and no error, and the theorem depends on nothing but Lean's standard axioms, `propext`, `Classical.choice` and `Quot.sound`. An unfinished proof (`sorryAx`) and native evaluation (`native_decide`, `bv_decide`) are refused, so the Lean compiler is not trusted for the proof itself.
 
-cvc5's native code runs inside the Lean process that checks the proof. So `leanchecker` replays the proof's declarations through the kernel in another process, without that code. The list of axioms comes from the first process: `leanchecker` checks the declarations, and does not list the axioms again.
+### cvc5's library
+
+cvc5's native code runs inside the Lean process that checks the proof, with the rights of whoever runs `ratsol`. An answer of cvc5 that is wrong does no harm, because the kernel checks its proof. Code made to deceive could do anything in that process, such as declare another theorem under the expected name, or report axioms that are not the real ones. Two things stand against that.
+
+**The archives are pinned.** cvc5's library comes from a release archive on GitHub, whose owner can replace it. `lakefile.lean` requires [RatSOL-labs/lean-cvc5](https://github.com/RatSOL-labs/lean-cvc5), a fork of lean-cvc5 whose build has the SHA-256 of each archive it downloads and stops if a file is another one. This says that the library is the one of when the hash was written down, not that anyone read its code. The archives of `ratsol` 0.2.2 and before are not checked.
+
+**The proof is checked again without the library** (`Ratsol/Verify/Recheck.lean`, `recheck` in `Ratsol/Verify/Run.lean`). `lean` writes the proof to a file, `Verify.olean`, and before a result is `PROVED`, processes that do not load the library check a copy of it:
+
+1. Lean elaborates the statements again, without proofs, from the texts `ratsol-core` has in memory.
+2. `ratsol-core` compares the two files. The proof's file must import the same modules and declare the expected theorems, with the same statements and the same definitions behind them, `contractDeploys` included. All the axioms they depend on must be the three above, and nothing they depend on may be `unsafe`.
+3. `leanchecker` replays the declarations of the proof's file through the kernel.
+
+`lake exe recheckForgeries` makes forged files, such as another theorem under the expected name, a hidden axiom or a changed specification, and checks that each is refused.
+
+This second check does not protect against code that changes the files of Lean, Ratsol or `ratsol-core` on disk, that leaves another process running, or that writes a file which breaks the program that reads it. Against those there is only the hash. Other packages that the build downloads ready-made (Mathlib's cache, ProofWidgets, and lean-auto with the prover zipperposition) have no pinned hash.
 
 ## keccak256
 

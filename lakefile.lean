@@ -113,6 +113,13 @@ lean_exe counterexampleReplays where
   root := `RatsolTest.Replay.Main
   srcDir := "test"
 
+-- Forged proofs: files that a program inside the process that checks a proof could leave behind, none of
+-- which `ratsol-core` may accept.
+lean_exe recheckForgeries where
+  root := `RatsolTest.Verify.Forgeries
+  srcDir := "test"
+  needs := #[RatsolSolver]
+
 -- The Lean side of `ratsol verify` (ratsol-cli): reads solc's output and a specification, asks Lean
 -- to check the theorem that the contract's Yul meets it, and writes the result as JSON.
 lean_exe «ratsol-core» where
