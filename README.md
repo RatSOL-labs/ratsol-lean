@@ -65,7 +65,7 @@ lake exe cache get       # first time only: downloads the Mathlib build cache
 lake build               # builds the library and checks every proof in test/
 ```
 
-`lake build` fails if any proof stops checking, or if a theorem marked with `#assert_proved` depends on an axiom outside the policy below. [`docs/TESTING.md`](docs/TESTING.md) lists the other checks. To use your build with `ratsol`, see [Installation](https://github.com/RatSOL-labs/ratsol-cli#installation) in `ratsol-cli`.
+`lake build` fails if any proof stops checking, or if a theorem marked with `#assert_proved` depends on an axiom outside the policy below. It checks several proofs at once, and some need up to about 9 GB of memory: [CONTRIBUTING.md](CONTRIBUTING.md#building) says how to build less. [`docs/TESTING.md`](docs/TESTING.md) lists the other checks. To use your build with `ratsol`, see [Installation](https://github.com/RatSOL-labs/ratsol-cli#installation) in `ratsol-cli`.
 
 ## Axiom policy
 

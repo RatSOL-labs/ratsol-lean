@@ -28,7 +28,7 @@ lake build RatsolTest.Owner.VC
 ## Testing
 
 - Add a test that fails without the fix: a proof or a check in `test/RatsolTest/`, or a contract in [`test/Constructs/`](test/Constructs/README.md) with its row in the table.
-- Run the checks of [`docs/TESTING.md`](docs/TESTING.md) that your change can affect. For a contract in `test/Constructs/`:
+- Run the checks of [`docs/TESTING.md`](docs/TESTING.md) that your change can affect. For a contract in `test/Constructs/`, which needs `ratsol`, `solc` 0.8.39 and `cvc5`:
 
   ```bash
   python3 scripts/check_constructs.py ForLoop

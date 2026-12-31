@@ -1,5 +1,7 @@
 Fixes RatSOL-labs/ratsol-cli#
 
+<!-- A correction of the documentation needs no issue and no test: remove what does not apply. -->
+
 ## What was wrong, and how this fixes it
 
 
@@ -8,7 +10,7 @@ Fixes RatSOL-labs/ratsol-cli#
 
 - [ ] A test fails without this change and passes with it
 - [ ] The change fixes this issue and nothing else
-- [ ] `lake build Ratsol ratsol-core` passes
+- [ ] `lake build Ratsol RatsolSolver ratsol-core` passes
 - [ ] Modules of `RatsolTest` and other checks that I ran:
 - [ ] No new axiom, `sorry` or `native_decide`
 
