@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Report a problem
+    url: https://github.com/RatSOL-labs/ratsol-cli/issues/new/choose
+    about: The issues of every RatSOL repository are in ratsol-cli.
+  - name: Wrong PROVED, or a security problem
+    url: https://github.com/RatSOL-labs/ratsol-cli/security/advisories/new
+    about: Report it privately. Please do not open an issue.
