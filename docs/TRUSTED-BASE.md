@@ -20,13 +20,13 @@ A `PROVED` result is a theorem the Lean kernel accepted. This page lists what ha
 
 ## The semantics
 
-The theorems run the contract on [RatSOL-labs/EVMYulLean](https://github.com/RatSOL-labs/EVMYulLean), a fork of Nethermind's formal model of Yul and the EVM. `lakefile.lean` pins it by the tag `ratsol-v0.7`, and `lake-manifest.json` by commit. `ratsol` 0.2.0 uses this version, and 0.1.0 uses `ratsol-v0.6`. The fork starts from upstream commit `047f630`, and what the fork changed in the semantics can be reviewed as one diff:
+The theorems run the contract on [RatSOL-labs/EVMYulLean](https://github.com/RatSOL-labs/EVMYulLean), a fork of Nethermind's formal model of Yul and the EVM. `lakefile.lean` pins it by the tag `ratsol-v0.8`, and `lake-manifest.json` by commit. `ratsol` 0.2.0 and 0.2.1 use `ratsol-v0.7`, and 0.1.0 uses `ratsol-v0.6`. The fork starts from upstream commit `047f630`, and what the fork changed in the semantics can be reviewed as one diff:
 
 ```bash
-git diff upstream-047f630 ratsol-v0.7 -- EvmYul
+git diff upstream-047f630 ratsol-v0.8 -- EvmYul
 ```
 
-For `ratsol` 0.1.0, compare with `ratsol-v0.6` instead. The changes port it to a newer Lean, fix bugs of the Yul interpreter, keep the data of a `revert`, let creation code read its own bytes, keep the values of immutables (since `ratsol-v0.7`), and define zero padding so that the kernel can compute it.
+For an older `ratsol`, compare with its tag instead; the semantics of `ratsol-v0.7` and `ratsol-v0.8` is the same. The changes port it to a newer Lean, fix bugs of the Yul interpreter, keep the data of a `revert`, let creation code read its own bytes, keep the values of immutables (since `ratsol-v0.7`), and define zero padding so that the kernel can compute it.
 
 What supports it, in the fork's `docs/` and in this repository:
 
@@ -84,6 +84,8 @@ cvc5's native code runs inside the Lean process that checks the proof. So `leanc
 | The replay of a counterexample on a contract with a mapping | The call might break the specification only with the wrong slots |
 
 The differential test compares its `keccak256` with the EVM's. The SHA-256 of the specification and of the Yul is computed by `Ratsol/Spec/Sha256.lean`, not by C code.
+
+Since `ratsol-v0.8` the C code is in the fork, in `third_party/`, with the commits it was copied from; `lake exe hashTests` there checks it against known answers. With `ratsol` 0.1.0, 0.2.0 and 0.2.1, the build clones it from two other repositories at their latest commit.
 
 ## From Yul to bytecode
 
