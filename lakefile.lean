@@ -7,6 +7,10 @@ package «ratsol-lean» where
   -- Lake warns once per Mathlib import in every module and the build traces grow very large.
   allowNonModules := true
 
+-- cvc5's library for lean-smt: RatSOL-labs' fork of lean-cvc5 (Apache-2.0), whose build checks the SHA-256
+-- of each archive it downloads. Required here so that Lake takes it instead of the one lean-smt names.
+require cvc5 from git "https://github.com/RatSOL-labs/lean-cvc5" @ "ratsol-v0.1"
+
 -- SMT solver whose proofs are rebuilt in Lean (lean-smt, with cvc5 through lean-cvc5). It comes
 -- before the semantics: Lake takes the version of a package both require (Mathlib) from the later
 -- requirement, the semantics'.
