@@ -82,7 +82,7 @@ cvc5's native code runs inside the Lean process that checks the proof, with the 
 
 `lake exe recheckForgeries` makes forged files, such as another theorem under the expected name, a hidden axiom or a changed specification, and checks that each is refused.
 
-This second check does not protect against code that changes the files of Lean, Ratsol or `ratsol-core` on disk, that leaves another process running, or that writes a file which breaks the program that reads it. Against those there is only the hash. Other packages that the build downloads ready-made (Mathlib's cache, ProofWidgets, and lean-auto with the prover zipperposition) have no pinned hash.
+This second check does not protect against code that changes the files of Lean, Ratsol or `ratsol-core` on disk, that leaves another process running, or that writes a file which breaks the program that reads it. In particular, an `.olean` stores, inside each expression, level and name, the data Lean computed as it built them: a hash, the range of loose bound variables, and flags such as whether a free variable occurs. `compare` reads this data as the file gives it and does not recompute it, so a forged file could carry wrong values; whether the kernel can be made to accept an unsound proof that way is left to `leanchecker`, which reads the same file. Against all of these there is only the hash. Other packages that the build downloads ready-made (Mathlib's cache, ProofWidgets, and lean-auto with the prover zipperposition) have no pinned hash.
 
 ## keccak256
 
