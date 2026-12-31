@@ -8,7 +8,7 @@ RatSOL aims to give Solidity smart contracts, including contracts written by AI,
 
 > **Status:** public beta (0.x). This repository has no releases of its own: each release of [`ratsol-cli`](https://github.com/RatSOL-labs/ratsol-cli) is made for one commit of it, which `ratsol setup` installs, and the [release notes](https://github.com/RatSOL-labs/ratsol-cli/blob/main/CHANGELOG.md) cover both.
 
-**To verify contracts, install [`ratsol-cli`](https://github.com/RatSOL-labs/ratsol-cli#installation).** This repository is for reading how the proofs work, and for working on them. To report a problem, open an issue [in `ratsol-cli`](https://github.com/RatSOL-labs/ratsol-cli/issues/new/choose).
+**To verify contracts, install [`ratsol-cli`](https://github.com/RatSOL-labs/ratsol-cli#installation).** This repository is for reading how the proofs work, and for working on them. To report a problem, open an issue [in `ratsol-cli`](https://github.com/RatSOL-labs/ratsol-cli/issues/new/choose), or, for a wrong `PROVED` or a security problem, follow [SECURITY.md](SECURITY.md).
 
 ## How it works
 
@@ -95,6 +95,10 @@ The Yul and EVM semantics is [RatSOL-labs/EVMYulLean](https://github.com/RatSOL-
 
 - [`ratsol-cli`](https://github.com/RatSOL-labs/ratsol-cli): the `ratsol` command.
 - [`ratsol-examples`](https://github.com/RatSOL-labs/ratsol-examples): example contracts, specifications, and intentionally buggy variants.
+
+## Contributing
+
+Fixes for open issues are welcome: see [CONTRIBUTING.md](CONTRIBUTING.md). Report a wrong `PROVED` or a security problem privately, as [SECURITY.md](SECURITY.md) says.
 
 ## License
 
