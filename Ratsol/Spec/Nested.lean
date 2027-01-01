@@ -7,8 +7,9 @@ import Ratsol.Spec.Term
 every pair of addresses (`Ratsol.Layout.NestedMapping`). So the theorem about a function assumes it for
 the entries its specification names, and this module lists them:
 
-- `Formula.nestedEntries`: the entries a formula reads, with their keys. A key is `msg.sender`, a
-  parameter, a state variable or a `forall` variable (`Term.isNestedKey`);
+- `Formula.nestedEntries`: the entries a formula reads, with their keys. A key is `msg.sender`,
+  `address(this)`, `address(0)`, a parameter, a state variable, an immutable or a `forall` variable
+  (`Term.isNestedKey`);
 - `closedEntries`: those whose keys the call determines (no `forall` variable), each once, with a state
   variable read before the call;
 - `slotFacts`: what is assumed of a list of entries: each is `apart` from the static slots and from
@@ -27,9 +28,9 @@ structure NestedEntry where
   outer : Term
   inner : Term
 
-/-- The terms that can be a key of `m[a][b]`. -/
+/-- The terms that can be a key of `m[a][b]`. The only number that is an address is 0, for `address(0)`. -/
 def Term.isNestedKey : Term → Bool
-  | .sender | .param _ | .bound _ | .field _ _ | .self | .immutableField _ => true
+  | .sender | .param _ | .bound _ | .field _ _ | .self | .immutableField _ | .lit 0 => true
   | _ => false
 
 /-- Whether a key is the variable of a `forall`. -/
@@ -45,6 +46,7 @@ def Term.keyBefore : Term → Term
 /-- Whether two keys are written alike. -/
 def Term.sameKey : Term → Term → Bool
   | .sender, .sender | .self, .self => true
+  | .lit m, .lit n => m == n
   | .param i, .param j | .bound i, .bound j => i == j
   | .field o f, .field o' f' => o == o' && decide (f = f')
   | .immutableField f, .immutableField f' => decide (f = f')

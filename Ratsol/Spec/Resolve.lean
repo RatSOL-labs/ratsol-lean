@@ -37,8 +37,8 @@ values, comparisons, connectives):
   takes a proposition and two numbers, two addresses or two `bytesN` of the same `N`;
 - `m[k]` needs a mapping state variable with `address` keys and `uint256` values, and an address `k`;
 - `m[a][b]` needs a mapping state variable from `address` to such a mapping, and two addresses `a` and
-  `b`, each of which is `msg.sender`, `address(this)`, a parameter, a state variable, an immutable or a
-  `forall` variable;
+  `b`, each of which is `msg.sender`, `address(this)`, `address(0)`, a parameter, a state variable, an
+  immutable or a `forall` variable;
 - `m[k].x` needs a mapping state variable from `address` to a struct, an address `k` and a member `x` of a
   value type, or the path to one in a struct inside the struct. These are the only mappings supported so far;
 - numbers are integers, so a `uintN` and an `intN` can be added and compared;
@@ -378,8 +378,8 @@ def Scope.nestedKey (s : Scope) (x : String) (r : Typed) : Except String Term :=
   match r with
   | .addr key =>
     if !key.isNestedKey then
-      .error s!"a key of '{x}' must be msg.sender, address(this), a parameter, a state variable, \
-        an immutable or a forall variable"
+      .error s!"a key of '{x}' must be msg.sender, address(this), address(0), a parameter, a state \
+        variable, an immutable or a forall variable"
     else if key.isBound && (!s.ensures || s.readGhosts) then
       .error s!"a forall variable can be a key of '{x}' only in ensures"
     else .ok key

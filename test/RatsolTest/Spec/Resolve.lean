@@ -341,6 +341,11 @@ example : nestedOf "ensures allowance[msg.sender][to] == x; ensures forall (addr
 example : nestedOf "ensures balances[to] == x;" =
     .ok (.tt, .eq (.entry false 0 (.param 0)) (.param 1)) := rfl
 
+-- `address(0)` can be a key, and an entry named twice is one entry.
+example : nestedOf "ensures allowance[address(0)][to] == 0; ensures allowance[address(0)][to] <= x;" =
+    .ok (.apart 4 1 (.lit 0) (.param 0), .and (.eq (.nested false 1 (.lit 0) (.param 0)) (.lit 0))
+      (.le (.nested false 1 (.lit 0) (.param 0)) (.param 1))) := rfl
+
 example : nestedErr "spec C { function f(address to, uint256 x) { ensures allowance[to] == 0; } }" =
     "line 1, column 46: 'allowance' is a mapping inside a mapping: only its entries allowance[a][b] can be read" := rfl
 example : nestedErr "spec C { invariant sum(allowance) == 0; }" =
@@ -354,7 +359,7 @@ example : nestedErr "spec C { function f(address to, uint256 x) { ensures ids[to
 example : nestedErr "spec C { function f(address to, uint256 x) { ensures allowance[to][x] == 0; } }" =
     "line 1, column 46: a key of 'allowance' must be an address, not a number" := rfl
 example : nestedErr "spec C { function f(address to, uint256 x) { ensures allowance[to][x == 0 ? to : owner] == 0; } }" =
-    "line 1, column 46: a key of 'allowance' must be msg.sender, address(this), a parameter, a state variable, an immutable or a forall variable" := rfl
+    "line 1, column 46: a key of 'allowance' must be msg.sender, address(this), address(0), a parameter, a state variable, an immutable or a forall variable" := rfl
 example : nestedErr "spec C { function f(address to, uint256 x) { ensures allowance[to][to][to] == 0; } }" =
     "line 1, column 46: only a state variable can be indexed" := rfl
 example : nestedErr "spec C { function f(address to, uint256 x) { reverts_if forall (address a) allowance[a][to] == 0; } }" =
