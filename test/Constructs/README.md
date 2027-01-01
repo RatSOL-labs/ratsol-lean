@@ -125,6 +125,12 @@ The table leaves out what the examples of [`ratsol-examples`](https://github.com
 | `for` | `AssemblyLoop` | UNSUPPORTED | UNSUPPORTED | as now |  |
 | `calldataload` | `AssemblyCalldata` | UNSUPPORTED | UNSUPPORTED | as now |  |
 | `returndatacopy` | `AssemblyReturnDataCopy` | UNSUPPORTED | UNSUPPORTED | as now | There is no return data, so on the EVM every call reverts. The model would copy a zero and go on |
+| `mload` of memory that no gas pays for | `FarLoad` | UNSUPPORTED | UNSUPPORTED | as now | On the EVM every call runs out of gas, whatever it has. The model has no gas and would go on. The same holds for the next four |
+| `log0` of such memory | `FarLog` | UNSUPPORTED | UNSUPPORTED | as now |  |
+| `return` of such memory | `FarReturn` | UNSUPPORTED | UNSUPPORTED | as now |  |
+| `mcopy` from such memory | `FarCopy` | UNSUPPORTED | UNSUPPORTED | as now |  |
+| `new bytes` with such a length | `FarAllocation` | UNSUPPORTED | UNSUPPORTED | as now |  |
+| `log0` of no bytes at such an address | `FarWithoutLength` | PROVED | DISPROVED | as now | Costs nothing on the EVM |
 | calldata array set by assembly | `CalldataArrayPointer` | UNSUPPORTED | UNSUPPORTED | as now | A specification cannot mention calldata after the arguments: `run` reverts for every call without it, and not for every call with it. The same holds for the next six |
 | calldata array of fixed size set by assembly | `CalldataFixedArrayPointer` | UNSUPPORTED | UNSUPPORTED | as now |  |
 | calldata struct set by assembly in a modifier | `CalldataPointerInModifier` | UNSUPPORTED | UNSUPPORTED | as now |  |
@@ -149,6 +155,7 @@ The table leaves out what the examples of [`ratsol-examples`](https://github.com
 | `stop` in a function that the constructor calls too | `ReturnInSharedFunction` | UNSUPPORTED | UNSUPPORTED | as now | `run` alone is as specified |
 | `return` in a function, next to a constructor with other assembly | `ReturnInFunctionOnly` | PROVED | DISPROVED | as now |  |
 | `returndatacopy` in a constructor | `ReturnDataCopyInConstructor` | UNSUPPORTED | UNSUPPORTED | as now | On the EVM every deployment fails |
+| `log0` in a constructor, of memory that no gas pays for | `FarLogInConstructor` | UNSUPPORTED | UNSUPPORTED | as now | On the EVM every deployment fails |
 
 ### Contracts and libraries
 
@@ -221,6 +228,11 @@ The reason of an `UNSUPPORTED` result names the construct, with its file and lin
 | `AssemblyLoop` | `` a `for` loop in assembly (Assembly.sol:105) `` |
 | `AssemblyCalldata` | `` reads calldata directly (calldataload (Assembly.sol:117)) `` |
 | `AssemblyReturnDataCopy` | `` `returndatacopy` in assembly (Assembly.sol:130) `` |
+| `FarLoad` | `` `mload` in assembly (FarMemory.sol:11) `` |
+| `FarLog` | `` `log0` in assembly (FarMemory.sol:22) `` |
+| `FarReturn` | `` `return` in assembly (FarMemory.sol:33) `` |
+| `FarCopy` | `` `mcopy` in assembly (FarMemory.sol:44) `` |
+| `FarAllocation` | `` calldatacopy in the runtime code, which can come from `new` for an array (FarMemory.sol:53) `` |
 | `CalldataArrayPointer` | `` sets a calldata variable in inline assembly (a.offset (CalldataPointer.sol:32), a.length (CalldataPointer.sol:33)) `` |
 | `CalldataFixedArrayPointer` | `` sets a calldata variable in inline assembly (a (CalldataPointer.sol:47)) `` |
 | `CalldataPointerInModifier` | `` sets a calldata variable in inline assembly (p (CalldataPointer.sol:60)) `` |
@@ -241,6 +253,7 @@ The reason of an `UNSUPPORTED` result names the construct, with its file and lin
 | `ReturnInOverride` | `` ends the deployment in inline assembly (return (Deployment.sol:189)) `` |
 | `ReturnInSharedFunction` | `` ends the deployment in inline assembly (stop (Deployment.sol:232)) `` |
 | `ReturnDataCopyInConstructor` | `` `returndatacopy` in assembly (Deployment.sol:262) `` |
+| `FarLogInConstructor` | `` `log0` in assembly (FarMemory.sol:64) `` |
 | `FallbackWithData` | `` it has a `fallback` function (Contracts.sol:114) that takes the calldata as a parameter `` |
 | `LoopInConstructor` | `` a `for` loop (Contracts.sol:80) `` |
 | `StorageBaseSlot` | `` `StorageBaseSlot` sets its storage base slot (`layout at`), which is outside the supported subset (Contracts.sol:84) `` |

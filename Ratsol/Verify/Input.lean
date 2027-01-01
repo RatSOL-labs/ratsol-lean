@@ -7,6 +7,7 @@ import Ratsol.Yul.Lower
 import Ratsol.Verify.Result
 import Ratsol.Verify.Environment
 import Ratsol.Verify.Calldata
+import Ratsol.Verify.Memory
 
 /-!
 # From `solc`'s output and a specification to what Lean is asked to prove
@@ -27,7 +28,8 @@ specification text. In order:
 5. Its runtime and creation code must not use what the model has only a default for, such as the
    block's timestamp, other contracts, loops or recursion (`checkCode`), and its Yul must be in the
    subset the parser reads (`UNSUPPORTED` otherwise). Its creation code must return `solc`'s runtime
-   code (`checkReturn`) (`UNSUPPORTED` otherwise). The runtime code of a function must read no
+   code (`checkReturn`) (`UNSUPPORTED` otherwise). Neither may use memory so far out that no gas pays for
+   it (`checkMemory`) (`UNSUPPORTED` otherwise). The runtime code of a function must read no
    calldata but its selector and arguments, if the source has inline assembly (`checkReads`)
    (`UNSUPPORTED` otherwise).
 6. The specification must check against the contract's interface (`ERROR` otherwise). If it has an
@@ -333,6 +335,52 @@ def checkReads (c : Contract) (selectors : List (String × Nat)) (runtime : List
         more than a function's arguments. Inline assembly can cause this: \
         {", ".intercalate (c.assembly.map (·.render))}"
 
+/-- An expression of inline assembly, from its AST node. What is not read counts as an unknown variable. -/
+partial def assemblyExpr (j : Json) : Ratsol.Yul.Cst.Expr :=
+  let string (k : String) : String := (Constructs.str? j k).getD ""
+  match string "nodeType" with
+  | "YulLiteral" => match string "kind" with
+    | "number" => .lit (.number (string "value"))
+    | "bool" => .lit (.bool (string "value" == "true"))
+    | _ => .var ""
+  | "YulFunctionCall" =>
+    let f := ((j.getObjVal? "functionName").toOption.bind (Constructs.str? · "name")).getD ""
+    .call f ((Constructs.arr j "arguments").map assemblyExpr)
+  | _ => .var ""
+
+/-- Refuses a contract whose runtime or creation code uses memory that no gas pays for
+    (`Ratsol.Verify.Memory.farAccesses`): on the EVM it fails there, and in the semantics it goes on.
+
+    The Yul does not say where in the source an access comes from, so the reason names what can be the cause.
+    That is the same builtin in inline assembly: the calls that are far by the numbers in them, or, if there
+    are none, all but those that are near by the numbers in them. If there is no such call, the code around the
+    access is `solc`'s, and its address or length comes from `new` or from a variable that inline assembly
+    sets: `assembly` are its blocks. `code` is the source that the contract may run (`codeNodes`). -/
+def checkMemory (assembly : List Found) (code : List Json) (constructs : List Construct)
+    (creation runtime : List Ratsol.Yul.Cst.Stmt) (sources : Sources := []) : Except String Unit := do
+  -- the calls in inline assembly, by name and place, each with the memory it uses
+  let calls := (code.flatMap (nodesOfType "YulFunctionCall")).filterMap fun j =>
+    match assemblyExpr j with
+    | .call f args => some ((⟨s!"`{f}` in assembly", sources.at j⟩ : Found), Memory.places f (args.map (Memory.valueOf [])))
+    | _ => none
+  let isFar (f : Found) : Bool := calls.any fun (g, ps) => g == f && ps.any Memory.isFar
+  let isNear (f : Found) : Bool := calls.all fun (g, ps) => g != f || ps.all Memory.isNear
+  let check (part : String) (constructs : List Construct) (code : List Ratsol.Yul.Cst.Stmt) : List String :=
+    let (named, other) := (Memory.farAccesses code).partitionMap fun f =>
+      let found := (constructs.filter (·.yul == [f])).map (·.found)
+      let certain := found.filter isFar
+      let possible := if certain.isEmpty then found.filter (!isNear ·) else certain
+      if possible.isEmpty then .inr f else .inl possible
+    let sources := (constructs.filter (·.yul.contains newArray)).map (·.found) ++ assembly
+    let cause := if sources.isEmpty then "" else s!", which can come from {" or ".intercalate (sources.map (·.render))}"
+    named.map (fun fs => " or ".intercalate (fs.map (·.render))) ++
+      if other.isEmpty then [] else [s!"{", ".intercalate other} in the {part} code{cause}"]
+  let found := (check "runtime" (constructs.filter (·.runtime)) runtime ++
+    check "creation" (constructs.filter (·.creation)) creation).eraseDups
+  unless found.isEmpty do
+    throw s!"it can use memory after the first 2^30 bytes ({"; ".intercalate found}). On the EVM that always runs \
+      out of gas, but gas is not modelled, so a result would be about a call that goes on"
+
 /-- The statements of `code` with those of the blocks among them in place, in the order they run. -/
 partial def flatten (code : List Ratsol.Yul.Cst.Stmt) : List Ratsol.Yul.Cst.Stmt :=
   code.flatMap fun
@@ -473,6 +521,9 @@ def prepare (outText : String) (name : String) (spec : String)
   orStop r .unsupported "the contract is outside the supported subset"
     (checkReturn creationAssembly (!contract.assembly.isEmpty) creation c.sources)
   let _ ← orStop r .unsupported outside (Ratsol.Yul.readRuntime artifacts.irOptimized)
+  let code ← orStop r .error "solc's output" (codeNodes c.out chain)
+  orStop r .unsupported "the contract is outside the supported subset"
+    (checkMemory contract.assembly code constructs creation.code runtime.code c.sources)
   orStop r .unsupported "the contract is outside the supported subset"
     (checkReads contract iface.selectors runtime.code)
   orStop r .error "solc's output" (checkImmutables iface runtime.code)

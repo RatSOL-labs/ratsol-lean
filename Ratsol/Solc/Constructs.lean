@@ -21,7 +21,7 @@ namespace Ratsol.Solc
 
 open Lean (Json)
 
-/-- A construct in the source, and the Yul it accounts for: builtins, `forLoop` and `recursion`. -/
+/-- A construct in the source, and the Yul it accounts for: builtins, `forLoop`, `recursion` and `newArray`. -/
 structure Construct where
   found : Found
   yul : List String
@@ -38,6 +38,9 @@ def forLoop : String := "for"
 /-- Stands for a function that calls itself, directly or through others, among the names of Yul
     builtins. No Yul identifier has a space. -/
 def recursion : String := "a recursive function"
+
+/-- Stands for memory for a new array, whose length the source gives, among the names of Yul builtins. -/
+def newArray : String := "a new array"
 
 /-- The builtin for the address of a library that is deployed on its own. -/
 def linkerSymbol : String := "linkersymbol"
@@ -76,6 +79,7 @@ def callKinds : List (String × String × List String) := [
   ("baredelegatecall", "`delegatecall`", ["delegatecall", "gas", "returndatacopy"]),
   ("transfer", "`transfer`", ["call", "gas", "returndatacopy"]), ("send", "`send`", ["call", "gas"]),
   ("creation", "`new`", ["create", "create2", "datasize", "dataoffset", "datacopy", "returndatacopy"]),
+  ("objectcreation", "`new` for an array", [newArray]),
   ("selfdestruct", "`selfdestruct`", ["selfdestruct"]),
   ("sha256", "`sha256`", ["staticcall", "gas", "returndatacopy"]),
   ("ripemd160", "`ripemd160`", ["staticcall", "gas", "returndatacopy"]),
