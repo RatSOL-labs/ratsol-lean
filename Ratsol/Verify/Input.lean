@@ -237,7 +237,7 @@ def namesIn : Syntax.Expr → List String
   | .index a b | .bin _ a b => namesIn a ++ namesIn b
   | .member e _ | .old e | .not e | .all _ _ e => namesIn e
   | .cond c a b => namesIn c ++ namesIn a ++ namesIn b
-  | .num _ | .bool _ | .sender | .value | .self | .result | .max _ | .min _ => []
+  | .num _ | .bool _ | .sender | .value | .self | .zeroAddress | .result | .max _ | .min _ => []
 
 /-- Refuses a specification `spec` that reads one of the variables `hidden`, whose name means something else
     in the contract (`Ratsol.Solc.hiddenVariables`), such as a constant. `n > cap` would then be about a

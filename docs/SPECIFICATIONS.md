@@ -25,7 +25,7 @@ spec Owner {
 This is version 0 of the language. A function has three kinds of clauses: `requires`, assumed of the storage
 before the call; `reverts_if`, which says exactly when the call reverts (several are joined with
 `||`); and `ensures`, which holds after a call that does not revert (several are joined with `&&`).
-Expressions are made of `msg.sender`, `msg.value`, `address(this)`, the parameters, the state variables (a packed
+Expressions are made of `msg.sender`, `msg.value`, `address(this)`, `address(0)`, the parameters, the state variables (a packed
 variable is read as its own field), the immutables, `m[k]` for a mapping from `address` to `uint256`, `m[a][b]` for a
 mapping from `address` to such a mapping, `old(e)` (the
 value of `e` before the call, in `ensures` and `emits`), `result` (the single return value; several have names, see [below](#several-return-values)), `forall (T x) e`
@@ -42,8 +42,10 @@ function that reverts on a zero divisor needs a `reverts_if` for it. `a ** b` is
 tighter than `*` and associates to the right, as in Solidity; a negative exponent, which Solidity does
 not allow, gives 1. A `bool` is true when it is not 0. A `bytesN` is the number its bytes write,
 whatever its place in a word; it can only be compared, with `==` and `!=`, to another `bytesN` of the
-same size, and has no literals. A `constant` of the contract has no name in a specification: write its
-value. A key of `m[a][b]` is `msg.sender`, `address(this)`, a parameter, a state variable, an immutable or,
+same size, and has no literals. `address(0)`, which is not in a release yet, is the only address with a
+literal: it can be compared with another address, be an argument of `emits` and be a key of a mapping, but it is not
+the number 0, so `to == 0` is an error. A `constant` of the contract has no name in a specification: write its
+value. A key of `m[a][b]` is `msg.sender`, `address(this)`, `address(0)`, a parameter, a state variable, an immutable or,
 in `ensures` and `emits`, a variable of a `forall`; an invariant cannot read `m[a][b]`, and `sum` is only of a
 mapping from `address` to `uint256`. A fourth kind of clause, `emits`, lists [events](#events). Not in v0: revert data, other mappings
 and calls. So a custom error is like any other revert: `reverts_if` says when the call reverts, not
@@ -193,7 +195,7 @@ on integers. `ghost uint256 x = n;` declares a ghost variable: a value that is n
 `n` at deployment, that a function changes with `update x = e;` (read like `ensures`, with `x` its
 value before the call) and keeps when it has no `update`. A ghost variable is read only in
 invariants and updates, and an invariant reads only the state: the storage, the sums, the immutables,
-`address(this)` and the ghost variables, not `msg.sender`, `msg.value`, parameters, `result` or `old`. For example:
+`address(this)`, `address(0)` and the ghost variables, not `msg.sender`, `msg.value`, parameters, `result` or `old`. For example:
 
 ```
 spec Vault {

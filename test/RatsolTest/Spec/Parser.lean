@@ -113,6 +113,14 @@ example : expr "type(int24).min < type(int).max" = .ok
     (.bin .lt (.min (.int 24)) (.max (.int 256))) := by decide
 example : expr "result == true" = .ok (.bin .eq .result (.bool true)) := by decide
 
+-- `address(0)`, the only address written as a number.
+example : expr "m[address(0)] == 0 && to != address(0x0)" = .ok
+    (.bin .and (.bin .eq (.index (n "m") .zeroAddress) (.num 0)) (.bin .ne (n "to") .zeroAddress)) := by decide
+example : expr "to != address(1)" =
+    .error "line 1, column 39: expected address(this) or address(0)" := by decide
+example : expr "to == address(x)" =
+    .error "line 1, column 39: expected address(this) or address(0)" := by decide
+
 -- `-e` is `0 - e`, and binds tighter than `*`.
 example : expr "-a * b - -5" = .ok (.bin .sub (.bin .mul (.bin .sub (.num 0) (n "a")) (n "b"))
     (.bin .sub (.num 0) (.num 5))) := by decide

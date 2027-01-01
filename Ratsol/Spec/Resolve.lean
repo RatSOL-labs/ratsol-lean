@@ -29,16 +29,16 @@ An immutable has a value type and is read from the word its declaration names in
 (`immutableTerm`).
 
 Types. Every expression is a number (`uintN` and `intN` values, `msg.value`, literals, arithmetic), an
-address (`msg.sender`, `address(this)`, `address` values), a `bytesN` or a proposition (`bool` values, comparisons,
-connectives):
+address (`msg.sender`, `address(this)`, `address(0)`, `address` values), a `bytesN` or a proposition (`bool`
+values, comparisons, connectives):
 
 - `+ - *` and `< <= > >=` take numbers; `==` and `!=` take two numbers, two addresses, two `bytesN` of
   the same `N` or two propositions (then `==` is `↔`); `&& || ! ==>` take propositions; `c ? a : b`
   takes a proposition and two numbers, two addresses or two `bytesN` of the same `N`;
 - `m[k]` needs a mapping state variable with `address` keys and `uint256` values, and an address `k`;
 - `m[a][b]` needs a mapping state variable from `address` to such a mapping, and two addresses `a` and
-  `b`, each of which is `msg.sender`, `address(this)`, a parameter, a state variable, an immutable or a
-  `forall` variable;
+  `b`, each of which is `msg.sender`, `address(this)`, `address(0)`, a parameter, a state variable, an
+  immutable or a `forall` variable;
 - `m[k].x` needs a mapping state variable from `address` to a struct, an address `k` and a member `x` of a
   value type, or the path to one in a struct inside the struct. These are the only mappings supported so far;
 - numbers are integers, so a `uintN` and an `intN` can be added and compared;
@@ -72,7 +72,7 @@ Sums, ghost variables and invariants.
   function that does not revert; `e` is a number, read as in `ensures`. A ghost variable a function
   does not update keeps its value. A function updates each ghost variable at most once.
 - `invariant e;` is a proposition about one state: the contract's storage and the ghost variables.
-  It may read state variables, immutables, `address(this)`, sums, ghost variables and `forall`
+  It may read state variables, immutables, `address(this)`, `address(0)`, sums, ghost variables and `forall`
   variables, but not `msg.sender`,
   `msg.value`, parameters, `result` or `old`. The invariants combine with `∧` into `Checked.invariant`
   (`true` for none); `Ratsol.Spec.Statement` says how the theorems use it.
@@ -378,8 +378,8 @@ def Scope.nestedKey (s : Scope) (x : String) (r : Typed) : Except String Term :=
   match r with
   | .addr key =>
     if !key.isNestedKey then
-      .error s!"a key of '{x}' must be msg.sender, address(this), a parameter, a state variable, \
-        an immutable or a forall variable"
+      .error s!"a key of '{x}' must be msg.sender, address(this), address(0), a parameter, a state \
+        variable, an immutable or a forall variable"
     else if key.isBound && (!s.ensures || s.readGhosts) then
       .error s!"a forall variable can be a key of '{x}' only in ensures"
     else .ok key
@@ -405,6 +405,7 @@ def resolve (s : Scope) : Expr → Except String Typed
   | .self =>
     if s.ownAddress then .ok (.addr .self)
     else .error "address(this) needs an interface that says that the contract's address matters"
+  | .zeroAddress => .ok (.addr (.lit 0))
   | .result =>
     if !s.ensures then .error "result is only allowed in ensures and update"
     else match s.structResult, s.returns with
