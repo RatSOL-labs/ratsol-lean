@@ -80,6 +80,8 @@ inductive Expr where
   | value
   /-- `address(this)`. -/
   | self
+  /-- `address(0)`. -/
+  | zeroAddress
   /-- `result`: the function's return value. -/
   | result
   /-- A parameter, a bound variable, a state variable or an immutable, or the member of one by its path,

@@ -29,8 +29,8 @@ An immutable has a value type and is read from the word its declaration names in
 (`immutableTerm`).
 
 Types. Every expression is a number (`uintN` and `intN` values, `msg.value`, literals, arithmetic), an
-address (`msg.sender`, `address(this)`, `address` values), a `bytesN` or a proposition (`bool` values, comparisons,
-connectives):
+address (`msg.sender`, `address(this)`, `address(0)`, `address` values), a `bytesN` or a proposition (`bool`
+values, comparisons, connectives):
 
 - `+ - *` and `< <= > >=` take numbers; `==` and `!=` take two numbers, two addresses, two `bytesN` of
   the same `N` or two propositions (then `==` is `↔`); `&& || ! ==>` take propositions; `c ? a : b`
@@ -72,7 +72,7 @@ Sums, ghost variables and invariants.
   function that does not revert; `e` is a number, read as in `ensures`. A ghost variable a function
   does not update keeps its value. A function updates each ghost variable at most once.
 - `invariant e;` is a proposition about one state: the contract's storage and the ghost variables.
-  It may read state variables, immutables, `address(this)`, sums, ghost variables and `forall`
+  It may read state variables, immutables, `address(this)`, `address(0)`, sums, ghost variables and `forall`
   variables, but not `msg.sender`,
   `msg.value`, parameters, `result` or `old`. The invariants combine with `∧` into `Checked.invariant`
   (`true` for none); `Ratsol.Spec.Statement` says how the theorems use it.
@@ -405,6 +405,7 @@ def resolve (s : Scope) : Expr → Except String Typed
   | .self =>
     if s.ownAddress then .ok (.addr .self)
     else .error "address(this) needs an interface that says that the contract's address matters"
+  | .zeroAddress => .ok (.addr (.lit 0))
   | .result =>
     if !s.ensures then .error "result is only allowed in ensures and update"
     else match s.structResult, s.returns with

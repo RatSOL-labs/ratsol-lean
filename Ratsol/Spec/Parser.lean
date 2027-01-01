@@ -41,8 +41,8 @@ Expressions, from the loosest to the tightest binding operator:
 | `!`, `-` (prefix), `m[k]`, `e.path` (postfix) | |
 
 The primary expressions are numbers, `true`, `false`, `msg.sender`, `msg.value`, `address(this)`,
-`result`, `old(e)`, `type(T).max`, `type(T).min`, `sum(m)` for a path `m`, paths, `(e)` and `forall (T x) e`,
-whose body extends as far to the right as possible. `sum`, `ghost`, `invariant`, `update`, `emits`, `if`,
+`address(0)`, `result`, `old(e)`, `type(T).max`, `type(T).min`, `sum(m)` for a path `m`, paths, `(e)` and
+`forall (T x) e`, whose body extends as far to the right as possible. `sum`, `ghost`, `invariant`, `update`, `emits`, `if`,
 `receive` and `fallback` are not keywords: `sum` followed by `(` is a sum, and the others only start a
 declaration, a block or a clause. As in Solidity, `?:` binds looser than `||`, and comparisons looser
 than arithmetic.
@@ -236,6 +236,9 @@ def primary : Nat → P Expr
     | ⟨.ident "msg", p⟩ :: _ => .error ⟨p, "expected msg.sender or msg.value"⟩
     | ⟨.ident "address", _⟩ :: ⟨.sym "(", _⟩ :: ⟨.ident "this", _⟩ :: ⟨.sym ")", _⟩ :: ts =>
       .ok (.self, ts)
+    | ⟨.ident "address", _⟩ :: ⟨.sym "(", _⟩ :: ⟨.number 0, _⟩ :: ⟨.sym ")", _⟩ :: ts =>
+      .ok (.zeroAddress, ts)
+    | ⟨.ident "address", p⟩ :: ⟨.sym "(", _⟩ :: _ => .error ⟨p, "expected address(this) or address(0)"⟩
     | ⟨.ident "old", _⟩ :: ts => do
       let ((), ts) ← symbol eof "(" ts
       let (e, ts) ← expr fuel ts
