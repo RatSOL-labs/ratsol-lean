@@ -1,6 +1,6 @@
 # The proofs of the examples
 
-What is proved about the contracts in [`ratsol-examples`](https://github.com/RatSOL-labs/ratsol-examples), and about three small ones kept here (Events, Emits and Allowances). Each is proved to meet its specification by `vc_meets`, with nothing written for the contract. Owner, Vault, Tally, Token and Range also have theorems about their whole runtime dispatcher, written by hand and proved by `vc_prove`.
+What is proved about the contracts in [`ratsol-examples`](https://github.com/RatSOL-labs/ratsol-examples), and about four small ones kept here (Events, Emits, Allowances and ZeroAddress). Each is proved to meet its specification by `vc_meets`, with nothing written for the contract. Owner, Vault, Tally, Token and Range also have theorems about their whole runtime dispatcher, written by hand and proved by `vc_prove`.
 
 ## How each example is checked
 
@@ -206,6 +206,10 @@ A contract that emits events can be proved like any other. `log0` to `log4` appe
 ## Allowances
 
 `test/RatsolTest/Allowance/Allowance.sol` has `mapping(address => mapping(address => uint256)) allowance` next to `balances`, whose sum its specification keeps equal to `supply`. The specification reads `allowance[a][b]` with every kind of key: `approve` sets `allowance[msg.sender][spender]` and keeps every other one, `revokeForOwner` uses a key read from storage (`allowance[owner][spender]`), and `transferFrom` lowers `allowance[from][msg.sender]` and moves the balance. `allowance_meets` (`VC.lean` there) is `by vc_meets`. Control: `AllowanceBuggy`, whose `approve` swaps the two keys and whose `transferFrom` does not lower the allowance, does not meet the specification: the replay of a call confirms each bug.
+
+## The zero address
+
+`test/RatsolTest/ZeroAddress/ZeroAddress.sol` has `address(0)` where a token has it: `mint` and `approve` reject it, `mint` and `burn` emit it as the sender or the receiver, `renounce` stores it as the owner, and `zeroBalance` reads `balanceOf[address(0)]`. Its specification writes it in `reverts_if`, `ensures`, `emits` and an invariant, and as a key of `balanceOf` and `allowance`. `zeroAddress_meets` (`VC.lean` there) is `by vc_meets`, with the solver. Control: `ZeroAddressBuggy` has one mistake in each of these functions. `ratsol verify` disproves it, and its counterexamples for `mint` and `approve` have the zero address as the argument.
 
 ## ERC20: transfers, allowances and events together
 

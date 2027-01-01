@@ -25,6 +25,8 @@ SOURCES = [
     TEST / "Emits" / "EmitsBuggy.sol",
     TEST / "Allowance" / "Allowance.sol",
     TEST / "Allowance" / "AllowanceBuggy.sol",
+    TEST / "ZeroAddress" / "ZeroAddress.sol",
+    TEST / "ZeroAddress" / "ZeroAddressBuggy.sol",
 ]
 SOLC_VERSION = "0.8.39"
 

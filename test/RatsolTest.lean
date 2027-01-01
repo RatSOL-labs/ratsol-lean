@@ -114,6 +114,9 @@ import RatsolTest.Emits.VC
 import RatsolTest.Allowance.Code
 import RatsolTest.Allowance.Interface
 import RatsolTest.Allowance.VC
+import RatsolTest.ZeroAddress.Code
+import RatsolTest.ZeroAddress.Interface
+import RatsolTest.ZeroAddress.VC
 import RatsolTest.VC.Meets
 import RatsolTest.VC.Establishes
 import RatsolTest.VC.Deployment

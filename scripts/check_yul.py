@@ -11,8 +11,8 @@ and compares the output with the snapshot byte for byte, except that the snapsho
 one newline (`forge inspect` prints an extra one). Exits non-zero on any difference.
 With --update it writes the current output to the snapshots instead.
 The snapshots in MulDiv, Sqrt and Log2 under test/RatsolTest are checked by
-check_openzeppelin_yul.py, and the ones in SignedOps, Events, Emits
-and Allowance by check_test_yul.py.
+check_openzeppelin_yul.py, and the ones in SignedOps, Events, Emits,
+Allowance and ZeroAddress by check_test_yul.py.
 """
 import pathlib
 import subprocess
