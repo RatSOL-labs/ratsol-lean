@@ -34,6 +34,10 @@ If `vc_meets` leaves goals open, `contractMeets` fails and is admitted, so `cont
 depends on `sorryAx`: the file still reports every function and the axioms. The same goes for
 `vc_deployment` and `contractDeploys`.
 
+`statementSource` writes a second file, with the same imports, the same definitions and the same
+statements, and no proof. Lean checks it in a process that does not load the solver's library, and
+`Ratsol.Verify.Recheck` compares what the first file proved with it.
+
 Nothing from the input is written into the file except as string literals (`String.quote`): a
 source unit's name, for instance, is chosen by whoever runs `solc`, and may contain the characters
 that end a comment and let the rest of the name be read as Lean commands.
@@ -106,10 +110,8 @@ def interfaceTerm (i : Interface) : String :=
     that returns a struct of many members. It only limits the search for the proof. -/
 def maxRecDepth : Nat := 4096
 
-/-- The part of the Lean file about the deployment of contract `name`, whose constructor has
-    parameters of the types `params`. -/
-def deploymentSource (name : String) (params : List Ratsol.Abi.SolType) (maxHeartbeats : Nat) :
-    String :=
+/-- What the theorem about the deployment of contract `name` is about. -/
+def deploymentDefinitions (name : String) : String :=
   s!"
 /-- solc's standard JSON output, as received. -/
 def contractOutput : String := include_str {outputFile.quote}
@@ -121,7 +123,13 @@ def contractCreation : ByteArray :=
 /-- The runtime bytecode in solc's output. -/
 def contractRuntime : ByteArray :=
   solc_bytecode% contractOutput {name.quote} \"deployedBytecode\"
+"
 
+/-- The part of the Lean file about the deployment of contract `name`, whose constructor has
+    parameters of the types `params`. -/
+def deploymentSource (name : String) (params : List Ratsol.Abi.SolType) (maxHeartbeats : Nat) :
+    String :=
+  s!"{deploymentDefinitions name}
 set_option maxHeartbeats {maxHeartbeats} in
 set_option maxRecDepth {maxRecDepth} in
 set_option ratsol.vc.jsonReport true in
@@ -133,12 +141,8 @@ theorem contractDeploys :
 #report_axioms contractDeploys
 "
 
-/-- The Lean file for `p`, with `maxHeartbeats` for each proof, by `vc_meets` and, for a
-    specification with an invariant, by `vc_deployment`. -/
-def source (p : Prepared) (maxHeartbeats : Nat) : String :=
-  let deployment := match p.deploymentParams? with
-    | some params => deploymentSource p.name params maxHeartbeats
-    | none => ""
+/-- The start of both Lean files for `p`: the imports, and what `contractVerified` is about. -/
+def definitions (p : Prepared) : String :=
   s!"import Ratsol.Spec.Verified
 import Ratsol.Spec.Deployment
 import Ratsol.Yul.Elab
@@ -167,7 +171,15 @@ def contractSpec : String := include_str {specFile.quote}
     else the specification or the code depends on, read from solc's output. -/
 def contractInterface : Interface :=
   {interfaceTerm p.iface}
+"
 
+/-- The Lean file for `p`, with `maxHeartbeats` for each proof, by `vc_meets` and, for a
+    specification with an invariant, by `vc_deployment`. -/
+def source (p : Prepared) (maxHeartbeats : Nat) : String :=
+  let deployment := match p.deploymentParams? with
+    | some params => deploymentSource p.name params maxHeartbeats
+    | none => ""
+  s!"{definitions p}
 /-- The runtime code the parser reads from the Yul. -/
 def contractCode : EvmYul.Yul.Ast.YulContract := yul_runtime% contractYul
 
@@ -182,12 +194,32 @@ set_option Elab.async false in
 theorem contractMeets : Meets contractInterface contractCode contractSpec := by
   vc_meets
 
-theorem contractVerified : Verified contractInterface contractYul contractSpec :=
+theorem contractVerified :
+    {theoremStatement} :=
   verified_of_meets contractCode_read contractMeets
 
 #report_axioms contractVerified
 {deployment}
 end {generatedNamespace}
 "
+
+/-- The Lean file with the statements of the theorems that `source p` proves, without the proofs. -/
+def statementSource (p : Prepared) : String :=
+  let deployment := match p.deploymentParams? with
+    | some params => s!"{deploymentDefinitions p.name}
+theorem contractDeploys :
+    {deploymentStatement params} := sorry
+"
+    | none => ""
+  s!"{definitions p}
+theorem contractVerified :
+    {theoremStatement} := sorry
+{deployment}
+end {generatedNamespace}
+"
+
+/-- The full names of the theorems that `source p` must prove. -/
+def theoremNames (p : Prepared) : List String :=
+  theoremName :: if p.deploymentParams?.isSome then [deploymentName] else []
 
 end Ratsol.Verify

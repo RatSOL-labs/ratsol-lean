@@ -138,6 +138,22 @@ def withInvariant : Prepared := { hostile with invariant := true }
 #guard occurrences withInvariant "x-/" == 0
 #guard occurrences withInvariant "#eval" == 0
 
+-- the file without proofs starts as the other one and states the same theorems
+def statementOccurrences (p : Prepared) (text : String) : Nat :=
+  ((statementSource p).splitOn text).length - 1
+
+#guard (statementSource hostile).startsWith (definitions hostile)
+#guard (source hostile 1).startsWith (definitions hostile)
+#guard occurrences hostile s!"theorem contractVerified :\n    {theoremStatement} :=" == 1
+#guard statementOccurrences hostile s!"theorem contractVerified :\n    {theoremStatement} := sorry" == 1
+#guard statementOccurrences hostile "contractDeploys" == 0
+#guard statementOccurrences withInvariant (deploymentDefinitions "Vault") == 1
+#guard occurrences withInvariant (deploymentDefinitions "Vault") == 1
+#guard statementOccurrences withInvariant
+  s!"theorem contractDeploys :\n    {deploymentStatement []} := sorry" == 1
+#guard theoremNames hostile == [theoremName]
+#guard theoremNames withInvariant == [theoremName, deploymentName]
+
 -- the constructor's parameters are those of the contract
 #guard occurrences { withInvariant with constructorParams := .ok [.uint 128, .address] }
   " contractInterface [Ratsol.Abi.SolType.uint 128, Ratsol.Abi.SolType.address] contractYul " == 1

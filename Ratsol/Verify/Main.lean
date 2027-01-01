@@ -1,4 +1,5 @@
 import Ratsol.Verify.Run
+import Ratsol.Verify.Recheck
 import Ratsol.Verify.Skeleton
 
 /-!
@@ -44,6 +45,9 @@ lake exe ratsol-core spec-new --solc-output <out.json> --contract <Name> --outpu
 Writes a skeleton specification for the contract (`Ratsol.Spec.Skeleton`), from the same output of
 `solc`. `<result.json>` gets a JSON object: `text` is the skeleton, or `null` if there is none, and
 then `status` (`ERROR` or `UNSUPPORTED`) and `reason` say why. Nothing is proved.
+
+`verify` also runs `ratsol-core recheck` (`Ratsol.Verify.Recheck`), which is not meant to be called
+from elsewhere.
 
 Both commands exit with 0 when they wrote a result, whatever its status, and with 2 on a usage error.
 -/
@@ -132,4 +136,7 @@ def run (args : List String) : IO UInt32 := do
 
 end Ratsol.Verify.Main
 
-def main (args : List String) : IO UInt32 := Ratsol.Verify.Main.run args
+unsafe def main (args : List String) : IO UInt32 :=
+  match args with
+  | "recheck" :: rest => Ratsol.Verify.Recheck.main rest
+  | _ => Ratsol.Verify.Main.run args

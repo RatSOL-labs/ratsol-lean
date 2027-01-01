@@ -84,6 +84,19 @@ def dispatched (body : String) (functions := "") : String :=
 -- a call that does not return ends the path
 #guard outside "f() sstore(0, calldataload(99)) function f() { revert(0, 0) }" == none
 #guard outside "if caller() { f() } sstore(0, calldataload(99)) function f() { revert(0, 0) }" == after 99
+-- arguments run from the last to the first: one before a call that does not return does not run, one after it does
+#guard outside "sstore(f(), g(99)) function f() -> r { return(0, 0) } function g(p) -> r { r := calldataload(p) }" == after 99
+#guard outside "sstore(g(99), f()) function f() -> r { return(0, 0) } function g(p) -> r { r := calldataload(p) }" == none
+#guard outside "h(f(), g(99)) function f() -> r { stop() } function g(p) -> r { sstore(0, calldataload(p)) } \
+  function h(a, b) { }" == after 99
+#guard outside "h(g(99), f()) function f() -> r { stop() } function g(p) -> r { sstore(0, calldataload(p)) } \
+  function h(a, b) { }" == none
+-- also inside another call, a condition, and a function that is called
+#guard ["sstore(0, add(1, h(f(), g(99))))", "if h(f(), g(99)) { }", "switch h(f(), g(99)) case 0 { }",
+  "let x := h(f(), g(99))", "let y := k()", "sstore(k(), 0)", "for { } h(f(), g(99)) { } { }", "for { } caller() { pop(k()) } { }",
+  "for { } caller() { } { pop(k()) }", "for { pop(k()) } 1 { } { }", "pop(h(f(), sload(g(99))))", "pop(h(sload(f()), g(99)))"].all fun code =>
+  outside (code ++ " function f() -> r { revert(0, 0) } function g(p) -> r { sstore(0, calldataload(p)) } \
+    function h(a, b) -> r { } function k() -> r { r := h(f(), g(99)) }") == after 99
 -- `solc`'s call of a function pointer: only the function with the pointer's number runs, if it is known
 #guard outside "d(1, 4) function d(id, p) { switch id case 1 { g(p) } case 2 { h(p) } } \
   function g(p) { sstore(0, p) } function h(p) { sstore(0, calldataload(add(p, 32))) }" == none
