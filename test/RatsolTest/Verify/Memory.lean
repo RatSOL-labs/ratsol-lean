@@ -90,6 +90,14 @@ def uses : List (String × String × String) := [
 #guard far "let p := shl(200, 1) for { } sload(0) { p := add(p, 32) } { mstore(p, 0) }" == ["mstore"]
 #guard far "for { let i := 0 } lt(i, 3) { i := add(i, 1) } { mstore(shl(200, 1), i) }" == ["mstore"]
 #guard far "for { let i := 0 } lt(i, 99) { i := add(i, 32) } { mstore(add(128, i), 0) }" == []
+-- what follows the loop, and its body, run only if the condition lets them
+#guard far "for { } f() { } { } log0(not(0), 1) function f() -> r { revert(0, 0) }" == []
+#guard far "for { } 0 { } { log0(not(0), 1) }" == []
+-- of many values, those too far out are not lost among the others
+#guard far ("let p := 0 if sload(99) { p := shl(200, 1) } " ++
+  String.join ((List.range 80).map fun i => s!"if sload({i}) \{ p := {i} } ") ++ "log0(p, 1)") == ["log0"]
+-- `solc` calls a function pointer through a function that a call through a pointer can run again
+#guard far "d(1, 0) function d(id, p) { switch id case 1 { d(2, not(0)) } case 2 { log0(p, 1) } }" == ["log0"]
 -- recursion ends
 #guard far "f(1) function f(n) { if n { f(sub(n, 1)) } log0(n, 1) }" == []
 
@@ -100,6 +108,9 @@ def uses : List (String × String × String) := [
 #guard far "revert(0, 0) log0(not(0), 1)" == []
 #guard far "function f() { log0(not(0), 1) }" == []
 #guard far "f() log0(not(0), 1) function f() { revert(0, 0) }" == []
+-- arguments are evaluated from the last to the first
+#guard far "sstore(f(), mload(not(0))) function f() -> r { return(0, 0) }" == ["mload"]
+#guard far "sstore(mload(not(0)), f()) function f() -> r { return(0, 0) }" == []
 -- `solc` refuses a length above 2^64 - 1, and a check by the source
 #guard far "let n := shl(100, 1) if gt(n, 0xffffffffffffffff) { revert(0, 0) } calldatacopy(128, 0, n)" == []
 #guard far "let p := 0 if sload(0) { p := shl(200, 1) } if gt(p, 100) { revert(0, 0) } log0(p, 1)" == []

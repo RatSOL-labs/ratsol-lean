@@ -46,13 +46,17 @@ def one (n : Nat) : Val := [⟨n, n⟩]
 def upTo (n : Nat) : Val := [⟨0, n⟩]
 def unknown : Val := upTo (2 ^ 256 - 1)
 
-/-- More ranges than this for one word are taken together. -/
+/-- More ranges than this for one word are taken together: those that start after `limit`, and the others. -/
 def maxRanges : Nat := 64
 
 def ofRanges (rs : List Range) : Val :=
   let rs := rs.eraseDups
   if rs.length ≤ maxRanges then rs
-  else [⟨rs.foldl (fun n r => min n r.lo) (2 ^ 256 - 1), rs.foldl (fun n r => max n r.hi) 0⟩]
+  else
+    let (far, near) := rs.partition (limit < ·.lo)
+    [near, far].filterMap fun
+      | [] => none
+      | r :: rs => some (rs.foldl (init := r) fun a b => ⟨min a.lo b.lo, max a.hi b.hi⟩)
 
 def Val.mayBe (v : Val) (n : Nat) : Bool := v.any fun r => r.lo ≤ n && n ≤ r.hi
 def Val.mayBeOther (v : Val) (ns : List Nat) : Bool := v.any fun r => !r.isOne || !ns.contains r.lo
@@ -185,6 +189,10 @@ structure Context where
   /-- The calls that are being looked at. -/
   calls : List (String × List Val) := []
 
+/-- A function that is called inside itself more often than this has unknown arguments from there on, so that
+    recursion ends. The code `solc` writes for function pointers can look like recursion. -/
+def maxNested : Nat := 3
+
 structure Seen where
   /-- The calls looked at already, with the values they return; `none` for one that does not return. -/
   results : List ((String × List Val) × Option (List Val)) := []
@@ -211,13 +219,14 @@ def bind (xs : List String) (vs : List Val) : Env :=
   if xs.length == vs.length then xs.zip vs else xs.map (·, unknown)
 
 mutual
-/-- The values of an expression; `none` if the call ends in it. -/
+/-- The values of an expression; `none` if the call ends in it. Yul evaluates arguments from the last to the
+    first. -/
 partial def eval (env : Env) : Cst.Expr → M (Option (List Val))
   | .call f args => do
     let mut values := []
-    for a in args do
+    for a in args.reverse do
       let some vs ← eval env a | return none
-      values := values ++ [match vs with | [v] => v | _ => unknown]
+      values := (match vs with | [v] => v | _ => unknown) :: values
     match (← read).functions.lookup f with
     | some g => call f g values
     | none =>
@@ -226,11 +235,11 @@ partial def eval (env : Env) : Cst.Expr → M (Option (List Val))
       return if ends.contains f then none else some [builtin f values]
   | e => return some [valueOf env e]
 
-/-- The values that the function `g`, named `f`, returns; `none` if it does not. For a call of it inside
-    itself, its arguments and what it returns are unknown. -/
+/-- The values that the function `g`, named `f`, returns; `none` if it does not. What the same call returns
+    inside itself is unknown. -/
 partial def call (f : String) (g : Function) (args : List Val) : M (Option (List Val)) := do
   let context ← read
-  let args := if context.calls.any (·.1 == f) then args.map fun _ => unknown else args
+  let args := if maxNested < context.calls.countP (·.1 == f) then args.map fun _ => unknown else args
   let key := (f, args)
   if context.calls.contains key then return some (g.rets.map fun _ => unknown)
   if let some r := (← get).results.lookup key then return r
@@ -289,8 +298,9 @@ partial def execStmt (env : Env) : Cst.Stmt → M Outcome
     -- what the loop assigns to has its value from before in the first round, and then may be anything
     let vars := (p ++ b).flatMap assigned
     let inside := inside.map fun (x, v) => (x, if vars.contains x then ofRanges (v ++ unknown) else v)
+    let some vs ← eval inside c | return { next := none, leaves := start.leaves }
     let mut leaves := []
-    if (← eval inside c).isSome then
+    if (vs.headD unknown).mayBeOther [0] then
       leaves := (← execBlock inside b).leaves
       let _ ← execBlock inside p
     let inScope (e : Env) : Env := e.filter fun (x, _) => env.any (·.1 == x)

@@ -43,7 +43,7 @@ On the EVM, a call that uses `w` words of memory pays `3 * w + w * w / 512` gas 
 `Ratsol/Verify/Memory.lean` follows the values through the Yul: numbers, arithmetic, variables, functions and branches, where one branch that leads to such an access is enough. It looks at `mload`, `mstore`, `mstore8`, `keccak256`, `calldatacopy`, `codecopy`, `datacopy`, `mcopy`, `log0` to `log4`, `return`, `revert` and `setimmutable`; the other builtins that use memory are refused anyway. It counts the address and the length together, also where the sum passes 2^256. An access with the length 0 costs nothing at any address, and is not refused.
 
 - **Not refused:** an address or a length that is not known, such as one that depends on a parameter or is read from storage or memory. [TRUSTED-BASE.md](TRUSTED-BASE.md#what-the-model-leaves-out) lists what this leaves.
-- **Refused although it is right:** a contract where one branch sets an address that far out, and a later check stops that call before the access. Only some of these checks are followed.
+- **Refused although it is right:** a contract where one branch sets an address that far out, and a later check stops that call before the access. Only some of these checks are followed. The same goes for an address and a length that depend on each other, if the length is 0 whenever the address is that far out.
 
 The reason names the calls in inline assembly that can be the cause, with file and line. If `solc` wrote the access, it names what the address or the length can come from: `new` for an array, or the blocks of inline assembly.
 
