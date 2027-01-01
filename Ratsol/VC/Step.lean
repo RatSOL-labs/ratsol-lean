@@ -299,7 +299,9 @@ macro_rules
     | decide | vc_mem_disch | (simp; done) | vc_omega | vc_mem_omega)
 
 /-- `vc_simp [extra lemmas]`: one step of symbolic execution that stops at the `if`s whose
-    condition it cannot decide (see the module docstring). -/
+    condition it cannot decide (see the module docstring). `Fin.val_eq_zero_iff` is off: it would turn
+    `caller.val = 0`, that the caller is the zero address, into an equation of addresses, which
+    `vc_omega` does not read. -/
 syntax (name := vcSimp) "vc_simp" " [" Lean.Parser.Tactic.simpArg,* "]" : tactic
 
 macro_rules
@@ -345,6 +347,7 @@ macro_rules
         Ratsol.Spec.getD_find?_eq_slotWord, Ratsol.Spec.slotWord_updateStorage,
         Ratsol.VC.slotWord_mod, Ratsol.VC.addr_val_mod, Ratsol.VC.mod_addr_of_lt, Ratsol.VC.andMask,
         Ratsol.VC.ofUInt256_ofNat_val, Ratsol.VC.selectorOf_mod,
+        -Fin.val_eq_zero_iff,
         -Ratsol.UInt256.signextend_ofNat, -Ratsol.UInt256.slt_ofNat, -Ratsol.UInt256.sgt_ofNat,
         Ratsol.VC.signextend_eq_signExtend, Ratsol.VC.slt_eq_signedValue,
         Ratsol.VC.sgt_eq_signedValue, Ratsol.VC.reduceSignedValue, Ratsol.VC.signExtend_mod,
