@@ -9,8 +9,8 @@ import Ratsol.VC.Solver
 `vc_meets` proves `ZeroAddress.spec`, which has `address(0)` in an invariant, in `reverts_if`, `ensures` and
 `emits`, and as a key of both kinds of mapping (`zeroAddress_meets`). It asks the solver, as `ratsol-core` does: in
 `burn`, an entry at the caller and one at `address(0)` are the same if the caller is the zero address, which
-`vc_omega` does not see. Control: `mint` of
-`ZeroAddressBuggy.sol`, which does not check its receiver, is not proved.
+`vc_omega` does not see. Control: `mint` of `ZeroAddressBuggy.sol`, which does not check its receiver, is
+not proved.
 -/
 
 namespace RatsolTest.ZeroAddress

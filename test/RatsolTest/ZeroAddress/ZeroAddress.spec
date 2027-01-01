@@ -1,4 +1,5 @@
-// Specification of ZeroAddress.sol: address(0) in every kind of clause, and as a key of a mapping.
+// Specification of ZeroAddress.sol: address(0) in an invariant, in reverts_if, ensures and emits,
+// and as a key of both mappings.
 spec ZeroAddress {
   invariant balanceOf[address(0)] == 0;
 
