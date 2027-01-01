@@ -222,7 +222,8 @@ structure Outcome where
   leaves : List Env := []
 
 mutual
-/-- The values of an expression; `none` if the call ends in it. -/
+/-- The values of an expression; `none` if the call ends in it. Yul evaluates arguments from the last to the
+    first, so those before one that ends the call do not run, and those after it do. -/
 partial def eval (env : Env) : Cst.Expr → M (Option (List Val))
   | .lit l => return some [match Lower.literalValue l with
     | .ok n => .known [n]
@@ -232,10 +233,10 @@ partial def eval (env : Env) : Cst.Expr → M (Option (List Val))
     return some [v]
   | .call f args => do
     let mut values := []
-    for a in args do
+    for a in args.reverse do
       match ← eval env a with
       | none => return none
-      | some [v] => values := values ++ [v]
+      | some [v] => values := v :: values
       | some _ => throw s!"has an argument of {f} that is not one value"
     match (← read).functions.lookup f with
     | some g => call f g values
