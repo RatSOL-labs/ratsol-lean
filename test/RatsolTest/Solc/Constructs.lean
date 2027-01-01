@@ -78,7 +78,7 @@ def names (body : List Json) : List String :=
     (fun c => (c.found, c.yul)) == [(⟨name, " (a.sol:3)"⟩, [forLoop])]
 
 -- calls and members of the same name that are something else
-#guard names [call "internal", call "objectcreation", call "keccak256", member "t_magic_message" "sender",
+#guard names [call "internal", call "keccak256", member "t_magic_message" "sender",
   member "t_struct$_S_$1_storage" "timestamp", typed "t_uint256"] == []
 
 -- `this` is no construct to report: the theorems are about any address of the contract

@@ -39,6 +39,11 @@ These are tests and a review, not a proof that the model is the EVM.
 ### What the model leaves out
 
 - **Gas.** It is not modelled, so nothing is said about running out of gas.
+- **Memory too far out to pay for.** On the EVM, the cost of memory grows with the square of the highest address in use, so an access far enough out fails whatever gas the call has. In the semantics it does not. A contract is `UNSUPPORTED` if its Yul is known to use memory after the first 2^30 bytes, which costs more than 2^41 gas (on `main`, not in a release yet; see [VERIFYING.md](VERIFYING.md#memory-that-no-gas-pays-for)). "Known" means that the code itself makes the address or the length that large. These are not refused, and a result about them can be `PROVED` although the call runs out of gas on chain:
+  - an address or a length that depends on a parameter, such as `log0(add(x, shl(200, 1)), 1)` or `new bytes(n)`, or on storage, memory or a hash. That includes a free memory pointer that assembly sets far out, where `solc` reads it back from memory;
+  - one below 2^30 that is still too much for a block: on Ethereum, a few million bytes.
+
+  The check is a program, not a theorem, so it is trusted (`Ratsol/Verify/Memory.lean`).
 - **The environment.** The state holds one account, in a default block and transaction. A contract that reads the rest, or calls another contract, is `UNSUPPORTED`, and so is one with loops or recursion, which the proofs do not go through (see [VERIFYING.md](VERIFYING.md#what-the-model-leaves-out)).
 - **Failing reads of return data.** On the EVM, `returndatacopy` fails if it reads past the end of the return data. In the semantics it does not, so a contract that uses it is `UNSUPPORTED`.
 
