@@ -27,6 +27,16 @@ require evmyul from git "https://github.com/RatSOL-labs/EVMYulLean" @ "ratsol-v0
 @[default_target]
 lean_lib Ratsol
 
+-- The `solc` releases `ratsol verify` supports, with the hashes of their binaries. Lean reads the file
+-- with `include_str`, which Lake does not see.
+input_file solcVersions where
+  path := "solc-versions.json"
+  text := true
+
+-- The module that reads it, outside `Ratsol` so that a new release does not rebuild the whole library.
+lean_lib SolcVersions where
+  needs := #[solcVersions]
+
 -- The solver `vc_meets` can close open goals with (lean-smt and cvc5), outside `Ratsol`: importing
 -- it costs every module that imports `Ratsol`, and an executable cannot link it next to Lean's
 -- runtime (both carry CaDiCaL). Lean files that use it import it, and `lean` loads cvc5's library.
