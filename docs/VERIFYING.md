@@ -97,7 +97,7 @@ Except for what reads or could read calldata (see above), nothing is refused tha
 A proof is about the Yul of the contract, so it is right whichever release wrote it. Releases differ in how the optimizer writes the Yul, and so in whether the automation finds the proof; if it does not, the result is `UNKNOWN`. Two cases are known:
 
 - **Before 0.8.25, `solc` copies a `string` or `bytes` in memory with a `for` loop**, and loops are not supported. Later releases use `mcopy`. A function that returns a `string` constant has such a copy, and so has `abi.encodePacked` with a `bytes` argument.
-- **Before 0.8.26, OpenZeppelin's `mulDiv` and `sqrt` have another definition** than the one the theorems cover (see [Library functions](LIBRARIES.md)).
+- **Before 0.8.26, OpenZeppelin's `mulDiv` and `sqrt` have another definition** than the one the theorems cover (see [Library functions](LIBRARIES.md)). Symbolic execution then goes through the body of the function, which can use up the heartbeats, and the functions after that one are `notTried`. So the whole contract can be left without a proof, its plain getters included: with 0.8.25, `MulDivShares` runs out of heartbeats in `deposit`, and `price`, `assets` and `shares` are not tried. A run can also go on for hours: `SqrtFloor` with 0.8.25 was stopped after about 2.5 hours of CPU time, without a result.
 
 `scripts/check_solc_versions.py` checks that the examples are `PROVED` and their mutants `DISPROVED` with the oldest release, the first one for Cancun and the latest.
 
