@@ -26,7 +26,8 @@ specification text. In order:
    layout and selectors must agree with `solc`'s (`ERROR` otherwise). A `fallback` must not take the
    calldata as a parameter (`unselected`), and its source must not read calldata besides its
    parameters, nor set a calldata variable in inline assembly (`checkCalldata`) (`UNSUPPORTED` otherwise).
-5. Its runtime and creation code must not use what the model has only a default for, such as the
+5. Its code must not use a builtin that the EVM version it is compiled for lacks (`checkEvmVersion`)
+   (`ERROR` otherwise). Its runtime and creation code must not use what the model has only a default for, such as the
    block's timestamp, other contracts, loops or recursion (`checkCode`), and its Yul must be in the
    subset the parser reads (`UNSUPPORTED` otherwise). Its creation code must return `solc`'s runtime
    code (`checkReturn`) (`UNSUPPORTED` otherwise). Neither may use memory so far out that no gas pays for
@@ -507,6 +508,7 @@ def prepare (outText : String) (name : String) (spec : String)
   let outside := "the Yul is outside the subset the parser reads"
   let creation ← orStop r .unsupported outside (Ratsol.Yul.readObject artifacts.irOptimized)
   let runtime ← orStop r .unsupported outside creation.deployed
+  orStop r .error "solc's output" (checkEvmVersion c.compiler.evmVersion (creation.code ++ runtime.code))
   -- before the parser refuses a builtin, since this reason names what the source has
   let constructs := constructs c.out c.source name c.sources
   let checkCode (deployment : Bool) :=

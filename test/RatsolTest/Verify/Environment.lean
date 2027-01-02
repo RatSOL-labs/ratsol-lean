@@ -72,6 +72,21 @@ def statement (f call : String) : String :=
     "for { } 1 { sstore(0, timestamp()) } { }", "for { } 1 { } { sstore(0, timestamp()) }"].all
   fun code => refused "" code == some "the runtime code uses timestamp (block.timestamp)"
 
+/-! ## Builtins that the EVM version does not have -/
+
+/-- Why `code`, compiled for `evmVersion`, is refused, or `none` if it is not. -/
+def refusedFor (evmVersion code : String) : Option String :=
+  match Ratsol.Yul.readObject (object code "") >>= (checkEvmVersion evmVersion ·.code) with
+  | .ok _ => none
+  | .error e => some e
+
+#guard [("mcopy", "mcopy(0, 32, 32)"), ("tload", "sstore(0, tload(0))"), ("tstore", "if 1 { tstore(0, 1) }"),
+    ("blobhash", "pop(blobhash(0))"), ("blobbasefee", "function f() -> r { r := blobbasefee() }")].all
+  fun (f, code) => refusedFor "cancun" code == none &&
+    refusedFor "shanghai" code == some s!"the code uses {f}, which the EVM version shanghai does not have"
+-- a function of inline assembly, as `solc` names it
+#guard refusedFor "shanghai" "function usr$mcopy(a) { sstore(a, 1) } usr$mcopy(0)" == none
+
 /-! ## Loops and recursion -/
 
 def loop : Construct := ⟨⟨"a `for` loop", " (a.sol:7)"⟩, [forLoop], true, true⟩

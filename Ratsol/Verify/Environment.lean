@@ -119,6 +119,19 @@ def refusedIn (code : List Cst.Stmt) (allowed : List String := []) : List (Strin
   let calls := stmtsCalls code ++ if hasRecursion code then [recursion] else []
   refused.filter fun (f, _) => calls.contains f && !allowed.contains f
 
+/-- The builtins that Cancun added to Yul. -/
+def cancunBuiltins : List String := ["blobbasefee", "blobhash", "mcopy", "tload", "tstore"]
+
+/-- Fails if `code`, compiled for `evmVersion`, uses a builtin that this EVM version does not have: the
+    semantics models Cancun, where it would do something. `solc` does not write such code, and a function
+    of that name in inline assembly has another name in its output. -/
+def checkEvmVersion (evmVersion : String) (code : List Cst.Stmt) : Except String Unit := do
+  if evmVersion == "cancun" then return
+  let calls := stmtsCalls code
+  let used := cancunBuiltins.filter calls.contains
+  unless used.isEmpty do
+    throw s!"the code uses {", ".intercalate used}, which the EVM version {evmVersion} does not have"
+
 /-- Fails if the runtime or the creation code uses something of `refused`. The reason names the
     constructs of the source it comes from, with their places, and then the builtins none of them
     accounts for.
