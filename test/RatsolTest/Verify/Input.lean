@@ -47,16 +47,33 @@ def output (c : Json) (others : List (String × String) := []) (errors : Json :=
 #guard stopsWith (output (entry) [("b.sol", "C")]) ==
   some ("ERROR", "several contracts are named C, in a.sol, b.sol")
 
-#guard stopsWith (output (entry (version := "0.8.26+commit.8a97fa7a"))) ==
-  some ("ERROR", "the contract was compiled by solc 0.8.26+commit.8a97fa7a; ratsol verify \
-    supports only solc 0.8.39+commit.ce47f2c8")
+/-- Whether `prepare` accepts the compiler: it then stops later, since these outputs have no Yul. -/
+def acceptsCompiler (version evm : String) : Bool :=
+  (stopsWith (output (entry (version := version) (evm := evm)))).any (·.2.startsWith "solc's output: irOptimized")
+
+-- every release from 0.8.20 to 0.8.39, each for its own EVM version only
+#guard SolcVersions.supported.map (·.version) == (List.range 20).map (s!"0.8.{· + 20}")
+#guard SolcVersions.supported.all fun v =>
+  let other := if v.evmVersion == "cancun" then "shanghai" else "cancun"
+  v.longVersion.startsWith s!"{v.version}+commit." && acceptsCompiler v.longVersion v.evmVersion &&
+    !acceptsCompiler v.longVersion other
+#guard SolcVersions.supported.filterMap (fun v => if v.evmVersion == "shanghai" then some v.version else none) ==
+  ["0.8.20", "0.8.21", "0.8.22", "0.8.23"]
+
+-- older and newer releases, and another build of a supported version
+#guard ["0.8.19+commit.7dd6d404", "0.9.0+commit.e1c1dafd", "0.8.26+commit.00000000"].all fun v =>
+  stopsWith (output (entry (version := v))) == some ("ERROR", s!"the contract was compiled by solc {v}; \
+    ratsol verify supports only the releases of solc 0.8.20 to 0.8.39")
 
 #guard (stopsWith (output (entry (viaIR := false)))).map (·.2.startsWith
   "the contract was not compiled via IR") == some true
 
 #guard stopsWith (output (entry (evm := "osaka"))) ==
-  some ("ERROR", "the contract was compiled for the EVM version osaka; ratsol verify supports \
-    only cancun, the version its semantics models")
+  some ("ERROR", "the contract was compiled for the EVM version osaka; with solc 0.8.39, ratsol verify \
+    supports only cancun")
+#guard stopsWith (output (entry (version := "0.8.20+commit.a1b79de6"))) ==
+  some ("ERROR", "the contract was compiled for the EVM version cancun; with solc 0.8.20, ratsol verify \
+    supports only shanghai")
 
 -- the specification's hash is known from the start, and the contract once it is found
 #guard match prepare (output (entry (evm := "osaka"))) "C" "x" with
