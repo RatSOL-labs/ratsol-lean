@@ -29,7 +29,7 @@ The arithmetic of `vc_meets` treats `x * y / d` as one number: it knows that it 
 
 When every caller passes the same constant, `solc` specializes the function for it, once for each combination of constants in the contract. These forms are covered too: a constant factor, as in `mulDiv(paid, 1e18, bought)`, a constant divisor, as in a fee of `mulDiv(amount, rate, 10_000)`, and both. For a constant divisor `d = 2 ^ k * o` with `o` odd, the shifts by `k` and the inverse of `o` are constants in the code. `Ratsol/Yul/MulDivConstant.lean` proves for any constants that pass a check (`Divisor.valid`: that `o` times the inverse is 1 modulo `2 ^ 256`, for example) that the call returns the quotient or reverts with `Panic(0x11)`; the kernel computes the check for each contract. `MulDivRates` in `test/RatsolTest/MulDiv` has five such functions.
 
-Limits: a constant 1 or `type(uint256).max`, as the divisor or a factor, gives another body, which is not covered: such a contract is `UNKNOWN`. Other versions or settings of `solc`, and other versions of OpenZeppelin, can also give another definition; the kernel check then fails, and the theorem does not apply.
+Limits: a constant 1 or `type(uint256).max`, as the divisor or a factor, gives another body, which is not covered: such a contract is `UNKNOWN`. `solc` 0.8.26 to 0.8.39 write the same definition. The releases before 0.8.26 keep the constant 2 in a variable, which is another definition and is not covered. Other settings of `solc` and other versions of OpenZeppelin can also give another one. The kernel check then fails, and the theorem does not apply.
 
 ## `sqrt`: a square root by Newton's method
 
@@ -44,6 +44,8 @@ function root(uint256 a) returns (uint256) {
   ensures a < (result + 1) * (result + 1);
 }
 ```
+
+As for `mulDiv`, the definition is the one `solc` 0.8.26 to 0.8.39 write; earlier releases give another one, which is not covered.
 
 This also covers `Rounding.Ceil`, and roots of a checked product such as `Math.sqrt(x * y)`, the first liquidity of a constant product pool (`SqrtPool`). A condition that needs the root itself, such as `supply + √(x * y)` not fitting in a word, cannot be written in a `reverts_if`.
 

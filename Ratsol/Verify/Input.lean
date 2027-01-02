@@ -8,6 +8,7 @@ import Ratsol.Verify.Result
 import Ratsol.Verify.Environment
 import Ratsol.Verify.Calldata
 import Ratsol.Verify.Memory
+import SolcVersions
 
 /-!
 # From `solc`'s output and a specification to what Lean is asked to prove
@@ -18,14 +19,15 @@ or returns what the theorem is stated about: the contract's Yul text, its interf
 specification text. In order:
 
 1. The output must be JSON without errors from `solc`, and name the contract exactly once.
-2. The contract must be compiled by the pinned compiler with the pinned settings (`pinned`): the
-   proofs are about the Yul this compiler produces, on the EVM version the semantics models.
+2. The contract must be compiled by a supported release of `solc`, via IR, for the EVM version that goes
+   with the release (`checkCompiler`).
 3. Its Yul, bytecode and metadata are read and hashed for the report.
 4. Its declarations must be in the supported subset (`UNSUPPORTED` otherwise), and Lean's storage
    layout and selectors must agree with `solc`'s (`ERROR` otherwise). A `fallback` must not take the
    calldata as a parameter (`unselected`), and its source must not read calldata besides its
    parameters, nor set a calldata variable in inline assembly (`checkCalldata`) (`UNSUPPORTED` otherwise).
-5. Its runtime and creation code must not use what the model has only a default for, such as the
+5. Its code must not use a builtin that the EVM version it is compiled for lacks (`checkEvmVersion`)
+   (`ERROR` otherwise). Its runtime and creation code must not use what the model has only a default for, such as the
    block's timestamp, other contracts, loops or recursion (`checkCode`), and its Yul must be in the
    subset the parser reads (`UNSUPPORTED` otherwise). Its creation code must return `solc`'s runtime
    code (`checkReturn`) (`UNSUPPORTED` otherwise). Neither may use memory so far out that no gas pays for
@@ -52,15 +54,6 @@ namespace Ratsol.Verify
 
 open Lean (Json)
 open Ratsol.Solc Ratsol.Spec
-
-/-- The compiler `ratsol verify` supports: version, `viaIR` and EVM version. -/
-structure Pin where
-  version : String
-  viaIR : Bool
-  evmVersion : String
-
-/-- `solc` 0.8.39, via-IR, for Cancun (the only EVM version the semantics models). -/
-def pinned : Pin := ⟨"0.8.39+commit.ce47f2c8", true, "cancun"⟩
 
 /-- What Lean is asked to prove, and what the report says about it. -/
 structure Prepared where
@@ -107,19 +100,24 @@ def findContract (r : Result) (out : Json) (name : String) : Except Result Strin
     let sources := ", ".intercalate (several.map (·.1))
     stop r .error s!"several contracts are named {name}, in {sources}"
 
-/-- Checks the compiler against `pinned`. -/
-def checkPinned (r : Result) (c : Compiler) : Except Result Unit := do
-  unless c.version == pinned.version do
-    stop r .error s!"the contract was compiled by solc {c.version}; ratsol verify supports only \
-      solc {pinned.version}"
-  unless c.viaIR == pinned.viaIR do
+/-- Checks that the contract was compiled by a supported release of `solc`, via IR, for the EVM version
+    that goes with it (`SolcVersions.supported`). -/
+def checkCompiler (r : Result) (c : Compiler) : Except Result Unit := do
+  let releases := SolcVersions.supported
+  let some release := releases.find? (·.longVersion == c.version)
+    | let range := match releases.head?, releases.getLast? with
+        | some first, some last => s!"{first.version} to {last.version}"
+        | _, _ => "of no version"
+      stop r .error s!"the contract was compiled by solc {c.version}; ratsol verify supports only the \
+        releases of solc {range}"
+  unless c.viaIR do
     stop r .error "the contract was not compiled via IR (viaIR); ratsol verify proves properties \
       of the Yul solc produces, which the legacy pipeline does not use"
-  unless c.evmVersion == pinned.evmVersion do
-    stop r .error s!"the contract was compiled for the EVM version {c.evmVersion}; ratsol verify \
-      supports only {pinned.evmVersion}, the version its semantics models"
+  unless c.evmVersion == release.evmVersion do
+    stop r .error s!"the contract was compiled for the EVM version {c.evmVersion}; with solc \
+      {release.version}, ratsol verify supports only {release.evmVersion}"
 
-/-- Contract `name` in `solc`'s output, compiled by the pinned compiler. -/
+/-- Contract `name` in `solc`'s output, compiled by a supported compiler. -/
 structure Compiled where
   /-- `solc`'s whole output. -/
   out : Json
@@ -144,7 +142,7 @@ def readCompiled (r : Result) (outText name : String) (texts : List (String × B
   let entry ← orStop r .error "solc's output" (contractEntry out source name)
   let compiler ← orStop r .error "solc's output" (readCompiler entry)
   let r := { r with compiler := some compiler }
-  checkPinned r compiler
+  checkCompiler r compiler
   if refersToLibrary entry then
     let calls := (constructs out source name sources).filter (·.yul.contains linkerSymbol)
     let places := calls.map fun c => c.found.render
@@ -510,6 +508,7 @@ def prepare (outText : String) (name : String) (spec : String)
   let outside := "the Yul is outside the subset the parser reads"
   let creation ← orStop r .unsupported outside (Ratsol.Yul.readObject artifacts.irOptimized)
   let runtime ← orStop r .unsupported outside creation.deployed
+  orStop r .error "solc's output" (checkEvmVersion c.compiler.evmVersion (creation.code ++ runtime.code))
   -- before the parser refuses a builtin, since this reason names what the source has
   let constructs := constructs c.out c.source name c.sources
   let checkCode (deployment : Bool) :=

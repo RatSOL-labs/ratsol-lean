@@ -86,6 +86,7 @@ The axioms are only one part of what a result relies on. [`docs/TRUSTED-BASE.md`
 | `Ratsol/Math/` | Facts about numbers behind `mulDiv`, `sqrt`, `log2` and signed arithmetic |
 | `Ratsol/Replay/` | Replaying a counterexample on the semantics |
 | `Ratsol/Verify/` | `ratsol-core` |
+| `SolcVersions.lean`, `solc-versions.json` | The supported releases of `solc` |
 | `schema/` | The JSON result that `ratsol-cli` reads |
 | `test/`, `difftest/`, `scripts/` | Tests and checks |
 
