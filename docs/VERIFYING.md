@@ -94,7 +94,12 @@ Except for what reads or could read calldata (see above), nothing is refused tha
 - **From 0.8.24 on, the EVM version is `cancun`**, the one the semantics models. It is not the default of the later releases.
 - **Before 0.8.24, it is `shanghai`**, since these releases do not know `cancun`. Cancun changed what `selfdestruct` does, which is refused anyway, and added the builtins `mcopy`, `tload`, `tstore`, `blobhash` and `blobbasefee`. `solc` does not write them for Shanghai, and `checkEvmVersion` (`Ratsol/Verify/Environment.lean`) makes code that has one an `ERROR`.
 
-Nothing in the proofs depends on the release: they are about the Yul, whoever wrote it. What differs between releases is how the optimizer writes it, and so whether the automation finds the proof. `scripts/check_solc_versions.py` checks that the examples are `PROVED` and their mutants `DISPROVED` with the oldest release, the first one for Cancun and the latest.
+A proof is about the Yul of the contract, so it is right whichever release wrote it. Releases differ in how the optimizer writes the Yul, and so in whether the automation finds the proof; if it does not, the result is `UNKNOWN`. Two cases are known:
+
+- **Before 0.8.25, `solc` copies a `string` or `bytes` in memory with a `for` loop**, and loops are not supported. Later releases use `mcopy`. A function that returns a `string` constant has such a copy, and so has `abi.encodePacked` with a `bytes` argument.
+- **Before 0.8.26, OpenZeppelin's `mulDiv` and `sqrt` have another definition** than the one the theorems cover (see [Library functions](LIBRARIES.md)).
+
+`scripts/check_solc_versions.py` checks that the examples are `PROVED` and their mutants `DISPROVED` with the oldest release, the first one for Cancun and the latest.
 
 ## Closing open goals with an SMT solver
 
