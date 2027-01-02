@@ -67,7 +67,7 @@ The theorem also takes the contract's interface: its state variables, immutables
 
 ## ratsol-core and ratsol-cli
 
-`ratsol-core` is compiled Lean code, so the Lean compiler is trusted to run it as written. It writes the file Lean checks, with its statement, and turns Lean's messages into the result. `ratsol-cli` is trusted for one thing: that the Yul and the bytecode in a result come from one run of the pinned `solc`.
+`ratsol-core` is compiled Lean code, so the Lean compiler is trusted to run it as written. It writes the file Lean checks, with its statement, and turns Lean's messages into the result. `ratsol-cli` is trusted for one thing: that the Yul and the bytecode in a result come from one run of an official `solc` binary.
 
 ## The Lean kernel and its axioms
 
@@ -111,7 +111,7 @@ Since `ratsol-v0.8` the C code is in the fork, in `third_party/`, with the commi
 
 ## From Yul to bytecode
 
-The theorem is about `solc`'s Yul. That the bytecode does what the Yul does, optimizer included, is trusted. The result has the keccak256 of both bytecodes: code compiled by another `solc`, or with other settings, has another hash, and the result is not about it.
+The theorem is about `solc`'s Yul. That the bytecode does what the Yul does, optimizer included, is trusted. The result has the keccak256 of both bytecodes: code compiled by another `solc`, or with other settings, has another hash, and the result is not about it. An older release of `solc` has more [known bugs](https://docs.soliditylang.org/en/latest/bugs.html), some of them in this step.
 
 ## From the constructor to the deployed code
 
